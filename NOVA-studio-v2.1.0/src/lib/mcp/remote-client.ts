@@ -79,6 +79,7 @@ export class RemoteMcpClient {
   private transport?: RemoteTransport;
   private connected = false;
   private connecting?: Promise<McpServerDiscovery>;
+  private connectionEpoch = 0;
   private oauthConfig?: McpOAuthConfig;
 
   constructor(
@@ -161,29 +162,46 @@ export class RemoteMcpClient {
 
   private async connectOnce(): Promise<McpServerDiscovery> {
     if (this.connected && this.client) return this.discovery();
-    this.client = this.createClient();
-    this.transport = this.createTransport();
+    const epoch = this.connectionEpoch;
+    const client = this.createClient();
+    const transport = this.createTransport();
+    this.client = client;
+    this.transport = transport;
     try {
-      await this.client.connect(this.transport, {
+      await client.connect(transport, {
         timeout: timeoutFor(this.entry),
       });
+      if (epoch !== this.connectionEpoch) {
+        throw new Error("MCP connection was closed while connecting.");
+      }
       this.connected = true;
-      return await this.discovery();
+      const discovery = await this.discover(client);
+      if (epoch !== this.connectionEpoch) {
+        throw new Error("MCP connection was closed during discovery.");
+      }
+      return discovery;
     } catch (error) {
+      if (epoch !== this.connectionEpoch) {
+        // close() owns the current lifecycle now; never clear a newer client.
+        await client.close().catch(() => {});
+        throw error;
+      }
       if (UnauthorizedError.isInstance(error)) {
-        // Keep the started transport alive: finishAuthorization() must complete
-        // the OAuth exchange on the same transport that received the challenge.
+        // Keep the challenged transport alive: finishAuthorization() must
+        // complete the OAuth exchange on the same transport.
+        this.connected = false;
         throw new McpNeedsAuthError();
       }
 
-      // Failed handshakes and discovery requests must not strand sockets or
-      // overwrite live transport references when the caller retries connect().
-      const failedClient = this.client;
-      this.client = undefined;
-      this.transport = undefined;
-      this.connected = false;
+      if (this.client === client) {
+        this.client = undefined;
+        this.transport = undefined;
+        this.connected = false;
+      }
+      // A failed handshake/discovery must not strand sockets. Preserve the
+      // original error if transport shutdown itself also fails.
       try {
-        await failedClient?.close();
+        await client.close();
       } catch {
         // Preserve the original connection/discovery error.
       }
@@ -239,12 +257,16 @@ export class RemoteMcpClient {
     if (!this.client || !this.connected) {
       throw new Error("MCP server is not connected.");
     }
-    const listed = await this.client.listTools(undefined, {
+    return this.discover(this.client);
+  }
+
+  private async discover(client: Client): Promise<McpServerDiscovery> {
+    const listed = await client.listTools(undefined, {
       timeout: timeoutFor(this.entry),
       cacheMode: "refresh",
     });
     return {
-      instructions: this.client.getInstructions(),
+      instructions: client.getInstructions(),
       tools: listed.tools.map(normalizeTool),
     };
   }
@@ -283,6 +305,9 @@ export class RemoteMcpClient {
   }
 
   async close(): Promise<void> {
+    // Invalidate in-flight handshakes before closing their transport. A late
+    // connect/discovery response must never resurrect a deliberately closed client.
+    this.connectionEpoch += 1;
     this.connected = false;
     const client = this.client;
     this.client = undefined;
