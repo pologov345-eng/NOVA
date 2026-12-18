@@ -143,10 +143,11 @@ function assertCredentialOAuthEndpoint(url: URL, label: string): void {
     url.protocol !== "https:" ||
     url.username ||
     url.password ||
-    url.hash
+    url.hash ||
+    hasSensitiveOAuthQueryParameter(url)
   ) {
     throw new Error(
-      `${label} must use HTTPS and contain no URL credentials or fragment.`,
+      `${label} must use HTTPS and contain no URL credentials, secret query parameters, or fragment.`,
     );
   }
 }
