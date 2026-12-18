@@ -190,8 +190,23 @@ export function createHostProjectPermissionSession(input: {
   return createProjectPermissionBroker({
     decision: projectPermissionDecisionAdapter,
     audit: {
-      record: (event) =>
-        recordBrokerAudit(event, input.platform, input.runtime, requestEntries),
+      record: (event) => {
+        try {
+          recordBrokerAudit(
+            event,
+            input.platform,
+            input.runtime,
+            requestEntries,
+          );
+        } catch (error) {
+          // A failed durable audit must not leave an orphaned request-to-entry
+          // mapping in a long-lived conversation permission session.
+          if ("request" in event) {
+            requestEntries.delete(event.request.requestId);
+          }
+          throw error;
+        }
+      },
     },
   }).openSession({
     conversationId: input.conversationId,
