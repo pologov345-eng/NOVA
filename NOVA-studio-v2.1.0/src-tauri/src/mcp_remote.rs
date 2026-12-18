@@ -397,6 +397,42 @@ fn request_carries_credentials(headers: &HashMap<String, String>, body: Option<&
     .any(|marker| body.contains(marker))
 }
 
+fn url_query_carries_credentials(url: &reqwest::Url) -> bool {
+    const SENSITIVE_QUERY_KEYS: &[&str] = &[
+        "access_token",
+        "api_key",
+        "apikey",
+        "auth",
+        "authorization",
+        "client_secret",
+        "code_verifier",
+        "credential",
+        "password",
+        "refresh_token",
+        "secret",
+        "signature",
+        "token",
+        "x_amz_credential",
+        "x_amz_security_token",
+        "x_amz_signature",
+    ];
+
+    url.query_pairs().any(|(name, _)| {
+        let normalized = name
+            .chars()
+            .filter(|character| character.is_ascii_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect::<String>();
+        SENSITIVE_QUERY_KEYS.iter().any(|key| {
+            let normalized_key = key
+                .chars()
+                .filter(|character| character.is_ascii_alphanumeric())
+                .collect::<String>();
+            normalized == normalized_key
+        })
+    })
+}
+
 fn classify_reqwest_error(error: &reqwest::Error) -> String {
     if error.is_timeout() {
         "MCP remote request timed out".to_string()
@@ -585,7 +621,8 @@ pub async fn mcp_remote_connect(
             expected_epoch,
             origin: &origin,
             insecure_http: url.scheme() == "http",
-            request_has_credentials: request_carries_credentials(&headers, body.as_deref()),
+            request_has_credentials: request_carries_credentials(&headers, body.as_deref())
+                || url_query_carries_credentials(&url),
         },
         flow.clone(),
     )?;
@@ -796,6 +833,23 @@ mod tests {
         ] {
             assert!(request_carries_credentials(&safe, Some(body)));
         }
+    }
+
+    #[test]
+    fn loopback_http_rejects_credentials_in_url_query() {
+        let credential_url = reqwest::Url::parse(
+            "http://127.0.0.1:8787/mcp?access%5Ftoken=secret",
+        )
+        .unwrap();
+        assert!(url_query_carries_credentials(&credential_url));
+
+        let safe_url =
+            reqwest::Url::parse("http://127.0.0.1:8787/mcp?mode=stream").unwrap();
+        assert!(!url_query_carries_credentials(&safe_url));
+
+        let normalized_key_url =
+            reqwest::Url::parse("http://127.0.0.1:8787/mcp?clientSecret=secret").unwrap();
+        assert!(url_query_carries_credentials(&normalized_key_url));
     }
 
     #[test]
