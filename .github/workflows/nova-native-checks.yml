@@ -80,6 +80,9 @@ jobs:
       - name: Проверить нативную сборку для Apple Silicon
         run: cargo check --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --lib --target aarch64-apple-darwin --locked
 
+      - name: Запустить Rust unit tests на Apple Silicon
+        run: cargo test --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --lib --target aarch64-apple-darwin --locked
+
       - name: Подготовить подпись и notarization macOS (если заданы Secrets)
         working-directory: NOVA-studio-v2.1.0
         env:
