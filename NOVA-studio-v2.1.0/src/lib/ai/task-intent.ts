@@ -21,6 +21,11 @@ const MODIFY_ACTION =
 export function isExplicitReadOnlyTask(prompt: string): boolean {
   const normalized = prompt.normalize("NFKC").replace(/ё/gi, "е").trim();
   if (!normalized) return false;
+  // Running or evaluating a test suite is an execution task, not a passive
+  // inspection request, even when the verb "проверь" is used.
+  if (/провер(?:ь|ьте|ить|яй)[^.!?;]{0,48}\bтест[а-яё]*/i.test(normalized)) {
+    return false;
+  }
   const hasInspectionIntent =
     INSPECT_INTENT.test(normalized) ||
     EXPLICIT_READ_ONLY_INTENT.test(normalized);
