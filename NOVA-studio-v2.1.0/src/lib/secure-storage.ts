@@ -53,7 +53,9 @@ async function getApiSecret(account: string): Promise<string | null> {
       return nativeSecretCache.get(account) ?? null;
     }
     const secret = await invoke<string | null>("get_app_secret", { account });
-    nativeSecretCache.set(account, secret);
+    // Do not cache a missing entry: a fresh install probe must not make a
+    // later credential write/read look as if the Keychain had been checked.
+    if (secret !== null) nativeSecretCache.set(account, secret);
     return secret;
   }
   return readBrowserSecrets()[account] ?? null;
