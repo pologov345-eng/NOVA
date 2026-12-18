@@ -96,6 +96,7 @@ export class McpConnectionManager {
     string,
     { updatedAt: number; epoch: number; promise: Promise<McpServerDiscovery> }
   >();
+  private readonly closingConnections = new Map<string, Promise<void>>();
   private readonly serverEpochs = new Map<string, number>();
   private capabilitiesPromise?: Promise<McpPlatformCapabilities>;
 
@@ -221,6 +222,12 @@ export class McpConnectionManager {
     lifecycleEpoch: number,
     redirectToAuthorization?: (url: URL) => void | Promise<void>,
   ): Promise<McpServerDiscovery> {
+    const closing = this.closingConnections.get(entry.id);
+    if (closing) {
+      await closing;
+      assertMcpLifecycleCurrent(lifecycleEpoch);
+      return this.connectEntry(entry, lifecycleEpoch, redirectToAuthorization);
+    }
     const epoch = this.serverEpoch(entry.id);
     const pending = this.pendingConnections.get(entry.id);
     if (pending) {
@@ -735,6 +742,26 @@ export class McpConnectionManager {
   }
 
   async close(serverId: string, preserveRuntime = false): Promise<void> {
+    const closing = this.closingConnections.get(serverId);
+    if (closing) {
+      await closing;
+      return;
+    }
+    const operation = this.closeOnce(serverId, preserveRuntime);
+    this.closingConnections.set(serverId, operation);
+    try {
+      await operation;
+    } finally {
+      if (this.closingConnections.get(serverId) === operation) {
+        this.closingConnections.delete(serverId);
+      }
+    }
+  }
+
+  private async closeOnce(
+    serverId: string,
+    preserveRuntime: boolean,
+  ): Promise<void> {
     this.serverEpochs.set(serverId, this.serverEpoch(serverId) + 1);
     const pending = this.pendingConnections.get(serverId)?.promise;
     this.pendingConnections.delete(serverId);
