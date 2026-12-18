@@ -383,6 +383,7 @@ fn is_sensitive_credential_name(name: &str) -> bool {
             | "clientsecret"
             | "codeverifier"
             | "credential"
+            | "key"
             | "password"
             | "privatekey"
             | "refreshtoken"
@@ -391,6 +392,7 @@ fn is_sensitive_credential_name(name: &str) -> bool {
             | "sig"
             | "signature"
             | "token"
+            | "xapikey"
             | "xamzcredential"
             | "xamzsecuritytoken"
             | "xamzsignature"
@@ -451,6 +453,7 @@ fn url_query_carries_credentials(url: &reqwest::Url) -> bool {
         "sig",
         "signature",
         "token",
+        "x_api_key",
         "x_amz_credential",
         "x_amz_security_token",
         "x_amz_signature",
@@ -871,6 +874,8 @@ mod tests {
             br#"{"apiKey":"secret"}"#.as_slice(),
             br#"{"nested":{"authorization":"Bearer secret"}}"#.as_slice(),
             br#"{"token":"secret"}"#.as_slice(),
+            br#"{"key":"secret"}"#.as_slice(),
+            br#"{"x-api-key":"secret"}"#.as_slice(),
         ] {
             assert!(request_carries_credentials(&safe, Some(body)));
         }
@@ -895,6 +900,9 @@ mod tests {
         let normalized_key_url =
             reqwest::Url::parse("http://127.0.0.1:8787/mcp?clientSecret=secret").unwrap();
         assert!(url_query_carries_credentials(&normalized_key_url));
+        let api_key_url =
+            reqwest::Url::parse("http://127.0.0.1:8787/mcp?x-api-key=secret").unwrap();
+        assert!(url_query_carries_credentials(&api_key_url));
     }
 
     #[test]
