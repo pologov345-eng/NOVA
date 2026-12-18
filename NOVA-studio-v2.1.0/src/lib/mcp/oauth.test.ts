@@ -165,7 +165,7 @@ describe("MCP OAuth provider", () => {
         serverUrl: "https://mcp.example.com/rpc",
         config: {
           type: "authorization-code",
-          issuer: "https://login.example.net?client_secret=fixture-value",
+          issuer: "https://login.example.net?client_secret=fixture-value", // betterleaks:allow -- synthetic invalid-issuer fixture
           clientRegistration: "manual",
           clientId: "nova-client",
           scopes: [],
@@ -306,7 +306,7 @@ describe("MCP OAuth provider", () => {
     );
     expect(() => create("http://localhost:9000/token")).toThrow(/must use HTTPS/i);
     expect(() =>
-      create("https://auth.example.com/token?client_secret=fixture-value"),
+      create("https://auth.example.com/token?client_secret=fixture-value"), // betterleaks:allow -- synthetic invalid-endpoint fixture
     ).toThrow(/secret query parameters/i);
   });
 
