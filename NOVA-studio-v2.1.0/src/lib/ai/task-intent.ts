@@ -23,7 +23,7 @@ export function isExplicitReadOnlyTask(prompt: string): boolean {
   if (!normalized) return false;
   // Running or evaluating a test suite is an execution task, not a passive
   // inspection request, even when the verb "проверь" is used.
-  if (/провер(?:ь|ьте|ить|яй)[^.!?;]{0,48}\bтест[а-яё]*/i.test(normalized)) {
+  if (/провер(?:ь|ьте|ить|яй)[^.!?;]{0,48}[\s,]тест[а-яё]*/i.test(normalized)) {
     return false;
   }
   const hasInspectionIntent =
