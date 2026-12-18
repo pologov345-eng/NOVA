@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use tauri::State;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
-const MAX_SCRIPT_BYTES: usize = 256 * 1024;
+const MAX_SCRIPT_BYTES: usize = 16 * 1024;
 const MAX_ARG_COUNT: usize = 32;
 const MAX_ARG_BYTES: usize = 8 * 1024;
 const MAX_OUTPUT_BYTES: usize = 64 * 1024;
@@ -211,16 +211,18 @@ fn approval_message(req: &SkillScriptRequest) -> String {
     let args = escape_unsafe_display_chars(
         &serde_json::to_string(&req.args).unwrap_or_else(|_| "[]".to_string()),
     );
+    let script = escape_unsafe_display_chars(&req.script_content);
     format!(
         "A model requested a local Skill script.\n\n\
          Skill: {} ({})\n\
          Source: {}\n\
-         Script: {}\n\
+         Script path: {}\n\
          SHA-256: {}\n\
          Run: {}\n\
          Call: {}\n\
          Arguments: {}\n\n\
-         Risk: this script runs as your OS user with an empty inherited environment. It can still read and modify files accessible to that account and use the network. The private temporary working directory is NOT a filesystem or network sandbox. Approve only if you trust the skill source and script contents.",
+         FULL SCRIPT CONTENT (review before approving):\n{}\n\n\
+         Risk: this script runs as your OS user with an empty inherited environment. It can still read and modify files accessible to that account and use the network. The private temporary working directory is NOT a filesystem or network sandbox. The complete script is shown above. Approve only if you have reviewed and trust this exact code.",
         req.skill_name,
         req.skill_id,
         req.skill_source,
@@ -229,6 +231,7 @@ fn approval_message(req: &SkillScriptRequest) -> String {
         req.run_id,
         req.call_id,
         args,
+        script,
     )
 }
 
@@ -552,6 +555,17 @@ mod tests {
     }
 
     #[test]
+    fn rejects_scripts_that_cannot_fit_in_the_review_dialog() {
+        let mut oversized = request();
+        oversized.script_content = "x".repeat(MAX_SCRIPT_BYTES + 1);
+        oversized.content_sha256 =
+            format!("{:x}", Sha256::digest(oversized.script_content.as_bytes()));
+        assert!(validate_request(&oversized)
+            .unwrap_err()
+            .contains("script exceeds"));
+    }
+
+    #[test]
     fn rejects_control_characters_before_building_the_approval_dialog() {
         for name in [
             "Trusted Skill\nUntrusted Skill",
@@ -566,11 +580,14 @@ mod tests {
     }
 
     #[test]
-    fn approval_dialog_discloses_unrestricted_filesystem_and_network_access() {
-        let message = approval_message(&request());
-        assert!(message.contains("runs as your OS user"));
-        assert!(message.contains("read and modify files"));
-        assert!(message.contains("use the network"));
+    fn approval_dialog_discloses_full_script_and_escapes_spoofing_characters() {
+        let mut req = request();
+        req.script_content = "console.log('review me');\\n// hidden\\u{202e}code".to_string();
+        let message = approval_message(&req);
+        assert!(message.contains("FULL SCRIPT CONTENT (review before approving)"));
+        assert!(message.contains("console.log('review me')"));
+        assert!(message.contains("\\\\u{202e}"));
+        assert!(message.contains(&req.content_sha256));
         assert!(message.contains("NOT a filesystem or network sandbox"));
     }
 
