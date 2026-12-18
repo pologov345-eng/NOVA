@@ -55,7 +55,8 @@ if [[ "$NODE_MAJOR" -ne 24 ]]; then
     fi
     export PATH="$NODE_HOME/bin:$PATH"
   fi
-fiNODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])')"
+fi
+NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])')"
 [[ "$NODE_MAJOR" -eq 24 ]] || fail "Нужен Node.js 24.x; после подготовки обнаружен $(node --version)."
 
 # pnpm устанавливаем автоматически в пользовательскую папку, если его нет.
