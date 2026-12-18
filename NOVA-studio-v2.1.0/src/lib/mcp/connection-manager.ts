@@ -313,8 +313,13 @@ export class McpConnectionManager {
       lifecycleEpoch,
       redirectToAuthorization,
     );
-    assertMcpLifecycleCurrent(lifecycleEpoch);
-    this.assertServerCurrent(entry.id, serverEpoch, lifecycleEpoch);
+    try {
+      assertMcpLifecycleCurrent(lifecycleEpoch);
+      this.assertServerCurrent(entry.id, serverEpoch, lifecycleEpoch);
+    } catch (error) {
+      await client.close().catch(() => {});
+      throw error;
+    }
     this.connections.set(entry.id, {
       kind: "remote",
       updatedAt: entry.updatedAt,
@@ -728,9 +733,6 @@ export class McpConnectionManager {
     this.serverEpochs.set(serverId, this.serverEpoch(serverId) + 1);
     const pending = this.pendingConnections.get(serverId)?.promise;
     this.pendingConnections.delete(serverId);
-    // Let an in-flight connect observe the new epoch and finish its own cleanup
-    // before tearing down the server ID, especially for stdio host processes.
-    if (pending) await pending.catch(() => undefined);
     const connection = this.connections.get(serverId);
     this.connections.delete(serverId);
     this.pendingAuthorizationUrls.delete(serverId);
@@ -752,6 +754,9 @@ export class McpConnectionManager {
         closeError ??= error;
       }
       if (closeError) throw closeError;
+      // The active transport/process is now stopped; wait for its revoked
+      // connect promise to settle before allowing the caller to reconnect.
+      if (pending) await pending.catch(() => undefined);
     } finally {
       const server = useMcpStore.getState().getServer(serverId);
       if (server && !preserveRuntime) {
