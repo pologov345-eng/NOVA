@@ -156,7 +156,21 @@ export class RemoteMcpClient {
       return await this.discovery();
     } catch (error) {
       if (UnauthorizedError.isInstance(error)) {
+        // Keep the started transport alive: finishAuthorization() must complete
+        // the OAuth exchange on the same transport that received the challenge.
         throw new McpNeedsAuthError();
+      }
+
+      // Failed handshakes and discovery requests must not strand sockets or
+      // overwrite live transport references when the caller retries connect().
+      const failedClient = this.client;
+      this.client = undefined;
+      this.transport = undefined;
+      this.connected = false;
+      try {
+        await failedClient?.close();
+      } catch {
+        // Preserve the original connection/discovery error.
       }
       throw error;
     }
