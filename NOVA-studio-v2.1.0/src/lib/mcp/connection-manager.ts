@@ -258,6 +258,9 @@ export class McpConnectionManager {
     assertMcpLifecycleCurrent(lifecycleEpoch);
     const existing = this.connections.get(entry.id);
     if (existing && existing.updatedAt !== entry.updatedAt) {
+      // This attempt owns the pending slot; release it before close() waits for
+      // other in-flight attempts, otherwise it would await itself.
+      this.pendingConnections.delete(entry.id);
       await this.close(entry.id);
       serverEpoch = this.serverEpoch(entry.id);
     }
@@ -723,7 +726,11 @@ export class McpConnectionManager {
 
   async close(serverId: string, preserveRuntime = false): Promise<void> {
     this.serverEpochs.set(serverId, this.serverEpoch(serverId) + 1);
+    const pending = this.pendingConnections.get(serverId)?.promise;
     this.pendingConnections.delete(serverId);
+    // Let an in-flight connect observe the new epoch and finish its own cleanup
+    // before tearing down the server ID, especially for stdio host processes.
+    if (pending) await pending.catch(() => undefined);
     const connection = this.connections.get(serverId);
     this.connections.delete(serverId);
     this.pendingAuthorizationUrls.delete(serverId);
