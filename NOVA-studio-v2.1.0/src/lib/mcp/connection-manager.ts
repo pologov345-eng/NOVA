@@ -92,7 +92,23 @@ async function ensureStoreHydrated(): Promise<void> {
 export class McpConnectionManager {
   private readonly connections = new Map<string, LiveConnection>();
   private readonly pendingAuthorizationUrls = new Map<string, URL>();
+  private readonly pendingConnections = new Map<
+    string,
+    { updatedAt: number; epoch: number; promise: Promise<McpServerDiscovery> }
+  >();
+  private readonly serverEpochs = new Map<string, number>();
   private capabilitiesPromise?: Promise<McpPlatformCapabilities>;
+
+  private serverEpoch(serverId: string): number {
+    return this.serverEpochs.get(serverId) ?? 0;
+  }
+
+  private assertServerCurrent(serverId: string, epoch: number): void {
+    assertMcpLifecycleCurrent(captureMcpLifecycleEpoch());
+    if (this.serverEpoch(serverId) !== epoch) {
+      throw new McpLifecycleRevokedError();
+    }
+  }
 
   private capabilities(): Promise<McpPlatformCapabilities> {
     this.capabilitiesPromise ??= getMcpPlatformCapabilities();
@@ -196,27 +212,64 @@ export class McpConnectionManager {
     });
   }
 
-  private async connectEntry(
+  private connectEntry(
     entry: McpServerEntry,
     lifecycleEpoch: number,
     redirectToAuthorization?: (url: URL) => void | Promise<void>,
   ): Promise<McpServerDiscovery> {
+    const epoch = this.serverEpoch(entry.id);
+    const pending = this.pendingConnections.get(entry.id);
+    if (pending && pending.epoch === epoch && pending.updatedAt === entry.updatedAt) {
+      return pending.promise;
+    }
+    const promise = this.connectEntryOnce(
+      entry,
+      lifecycleEpoch,
+      epoch,
+      redirectToAuthorization,
+    );
+    this.pendingConnections.set(entry.id, {
+      updatedAt: entry.updatedAt,
+      epoch,
+      promise,
+    });
+    void promise.finally(() => {
+      if (this.pendingConnections.get(entry.id)?.promise === promise) {
+        this.pendingConnections.delete(entry.id);
+      }
+    }).catch(() => {});
+    return promise;
+  }
+
+  private async connectEntryOnce(
+    entry: McpServerEntry,
+    lifecycleEpoch: number,
+    initialServerEpoch: number,
+    redirectToAuthorization?: (url: URL) => void | Promise<void>,
+  ): Promise<McpServerDiscovery> {
+    let serverEpoch = initialServerEpoch;
     await this.validate(entry);
+    assertMcpLifecycleCurrent(lifecycleEpoch);
+    this.assertServerCurrent(entry.id, serverEpoch);
     assertMcpLifecycleCurrent(lifecycleEpoch);
     const existing = this.connections.get(entry.id);
     if (existing && existing.updatedAt !== entry.updatedAt) {
       await this.close(entry.id);
+      serverEpoch = this.serverEpoch(entry.id);
     }
+    this.assertServerCurrent(entry.id, serverEpoch);
     const current = this.connections.get(entry.id);
     if (current?.kind === "remote") {
       const discovery = await current.client.discovery();
       assertMcpLifecycleCurrent(lifecycleEpoch);
+      this.assertServerCurrent(entry.id, serverEpoch);
       current.discovery = discovery;
       return discovery;
     }
     if (current?.kind === "stdio") {
       const refreshed = await listTauriStdioTools(entry.id);
       assertMcpLifecycleCurrent(lifecycleEpoch);
+      this.assertServerCurrent(entry.id, serverEpoch);
       current.discovery = {
         instructions: refreshed.instructions ?? current.discovery.instructions,
         tools: refreshed.tools,
@@ -230,9 +283,13 @@ export class McpConnectionManager {
         throw new Error("Local stdio MCP servers are desktop-only.");
       }
       const discovery = await connectTauriStdio(entry, () =>
-        isMcpLifecycleCurrent(lifecycleEpoch),
+        isMcpLifecycleCurrent(lifecycleEpoch) &&
+        this.serverEpoch(entry.id) === serverEpoch,
       );
-      if (!isMcpLifecycleCurrent(lifecycleEpoch)) {
+      if (
+        !isMcpLifecycleCurrent(lifecycleEpoch) ||
+        this.serverEpoch(entry.id) !== serverEpoch
+      ) {
         await disconnectTauriStdio(entry.id).catch(() => {});
         throw new McpLifecycleRevokedError();
       }
@@ -250,13 +307,17 @@ export class McpConnectionManager {
       redirectToAuthorization,
     );
     assertMcpLifecycleCurrent(lifecycleEpoch);
+    this.assertServerCurrent(entry.id, serverEpoch);
     this.connections.set(entry.id, {
       kind: "remote",
       updatedAt: entry.updatedAt,
       client,
     });
     const discovery = await client.connect();
-    if (!isMcpLifecycleCurrent(lifecycleEpoch)) {
+    if (
+      !isMcpLifecycleCurrent(lifecycleEpoch) ||
+      this.serverEpoch(entry.id) !== serverEpoch
+    ) {
       const staleConnection = this.connections.get(entry.id);
       if (
         staleConnection?.kind === "remote" &&
@@ -657,6 +718,8 @@ export class McpConnectionManager {
   }
 
   async close(serverId: string, preserveRuntime = false): Promise<void> {
+    this.serverEpochs.set(serverId, this.serverEpoch(serverId) + 1);
+    this.pendingConnections.delete(serverId);
     const connection = this.connections.get(serverId);
     this.connections.delete(serverId);
     this.pendingAuthorizationUrls.delete(serverId);
