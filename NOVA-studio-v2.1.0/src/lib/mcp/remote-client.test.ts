@@ -103,6 +103,30 @@ describe("remote MCP transport selection", () => {
     expect(sdk.sse).not.toHaveBeenCalled();
   });
 
+  it("does not resurrect a connection closed while its handshake is pending", async () => {
+    const entry = createMcpServerEntry(
+      {
+        name: "Closing remote",
+        transport: "streamable-http",
+        url: "https://mcp.example.com/rpc",
+      },
+      { id: "closing" },
+    );
+    const client = new RemoteMcpClient(entry);
+    let release!: () => void;
+    sdk.connect.mockImplementationOnce(
+      () => new Promise<void>((resolve) => { release = resolve; }),
+    );
+
+    const pending = client.connect();
+    await client.close();
+    release();
+    await expect(pending).rejects.toThrow("MCP connection was closed");
+    await expect(client.discovery()).rejects.toThrow("not connected");
+    expect(sdk.streamable).toHaveBeenCalledOnce();
+    expect(sdk.closeTransport).toHaveBeenCalledOnce();
+  });
+
   it("coalesces concurrent connection attempts into one handshake", async () => {
     const entry = createMcpServerEntry(
       {
