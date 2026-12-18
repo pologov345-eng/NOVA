@@ -6,26 +6,30 @@ const files = readdirSync(workflowsDir).filter((name) => /\.ya?ml$/.test(name));
 const failures = [];
 let tagReleaseWorkflows = 0;
 
-const rustRefresh = load(
-  readFileSync(new URL("../../.github/workflows/nova-rust-dependency-refresh.yml", import.meta.url), "utf8"),
-);
-const rustRefreshSteps = rustRefresh.jobs.refresh.steps;
-const rustCheckout = rustRefreshSteps.find((step) =>
-  step.uses?.startsWith("actions/checkout@"),
-);
-const lockPublishStep = rustRefreshSteps.find(
-  (step) => step.name === "Publish verified Cargo.lock update",
-);
-const cargoExecutionSteps = rustRefreshSteps.filter((step) =>
-  /\bcargo (?:update|metadata|check|test|install|audit)\b/.test(step.run ?? ""),
-);
 const rustRefreshSource = readFileSync(
   new URL("../../.github/workflows/nova-rust-dependency-refresh.yml", import.meta.url),
   "utf8",
 );
+const rustRefresh = load(rustRefreshSource);
+const verifySteps = rustRefresh.jobs.verify.steps;
+const publishSteps = rustRefresh.jobs.publish.steps;
+const rustCheckout = verifySteps.find((step) =>
+  step.uses?.startsWith("actions/checkout@"),
+);
+const lockPublishStep = publishSteps.find(
+  (step) => step.name === "Publish verified Cargo.lock update",
+);
+const cargoExecutionSteps = verifySteps.filter((step) =>
+  /\bcargo (?:update|metadata|check|test|install|audit)\b/.test(step.run ?? ""),
+);
 if (!rustRefreshSource.includes('"NOVA-studio-v2.1.0/src-tauri/src/**"')) {
   failures.push(
     "Rust library and module changes must trigger the Linux Rust compile, tests, and RustSec audit.",
+  );
+}
+if (rustRefresh.permissions?.contents !== "read") {
+  failures.push(
+    "Rust verification must have read-only repository permissions.",
   );
 }
 if (rustCheckout?.with?.["persist-credentials"] !== false) {
@@ -48,15 +52,26 @@ if (
   );
 }
 if (
-  rustRefreshSteps.some(
+  rustRefresh.jobs.publish.permissions?.contents !== "write" ||
+  publishSteps.some(
     (step) => step !== lockPublishStep && step.env?.GH_TOKEN,
   ) ||
   lockPublishStep?.env?.GH_TOKEN !== "${{ github.token }}" ||
-  !lockPublishStep?.run?.includes("gh api --method PUT") ||
-  lockPublishStep?.run?.includes("git push")
+  !lockPublishStep?.run?.includes("gh api --method PUT --input") ||
+  lockPublishStep?.run?.includes("git push") ||
+  verifySteps.some((step) => step.env?.GH_TOKEN)
 ) {
   failures.push(
-    "The GitHub write token must be limited to the final Contents API lockfile update.",
+    "The GitHub write token must be confined to the final artifact-publishing job after Rust verification.",
+  );
+}
+if (
+  !verifySteps.some((step) => step.uses?.startsWith("actions/upload-artifact@")) ||
+  !publishSteps.some((step) => step.uses?.startsWith("actions/download-artifact@")) ||
+  !lockPublishStep?.run?.includes('test "$actual_sha256" = "$EXPECTED_SHA256"')
+) {
+  failures.push(
+    "Only the verified Cargo.lock artifact with a matching digest may be published.",
   );
 }
 
