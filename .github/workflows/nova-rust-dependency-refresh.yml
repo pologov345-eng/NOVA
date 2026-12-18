@@ -58,11 +58,15 @@ jobs:
           cargo update --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml
           cargo update --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml -p serde -p serde_core -p serde_derive -p pin-project-lite
 
-      - name: Verify lockfile and Rust library
+      - name: Verify Cargo.lock matches Cargo.toml
         run: |
           unset GITHUB_ENV GITHUB_PATH GITHUB_OUTPUT GITHUB_STATE GITHUB_STEP_SUMMARY ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
           cargo metadata --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --format-version 1 --locked > /dev/null
-          cargo check --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --lib --all-targets --locked
+
+      - name: Compile Rust library on Linux
+        run: |
+          unset GITHUB_ENV GITHUB_PATH GITHUB_OUTPUT GITHUB_STATE GITHUB_STEP_SUMMARY ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          cargo check --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --lib --locked
 
       - name: Run Rust library tests
         run: |
