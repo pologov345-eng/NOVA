@@ -64,6 +64,26 @@ describe("safe application error log", () => {
     unsubscribe();
   });
 
+  it("isolates throwing subscribers from diagnostics and other listeners", () => {
+    const broken = vi.fn(() => {
+      throw new Error("subscriber failure");
+    });
+    const healthy = vi.fn();
+    const unsubscribeBroken = subscribeAppErrorLog(broken);
+    const unsubscribeHealthy = subscribeAppErrorLog(healthy);
+    stop = startAppErrorCapture();
+
+    expect(() => window.dispatchEvent(new ErrorEvent("error"))).not.toThrow();
+    expect(getAppErrorLog()).toHaveLength(1);
+    expect(broken).toHaveBeenCalled();
+    expect(healthy).toHaveBeenCalled();
+
+    expect(() => clearAppErrorLog()).not.toThrow();
+    expect(getAppErrorLog()).toEqual([]);
+    unsubscribeBroken();
+    unsubscribeHealthy();
+  });
+
   it("removes global handlers when capture is stopped", () => {
     stop = startAppErrorCapture();
     stop();
