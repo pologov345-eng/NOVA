@@ -903,6 +903,7 @@ export const en: typeof zh = {
       envPlaceholder: '{\n  "API_TOKEN": "..."\n}',
       stdioHint:
         "The command runs directly without a shell. Enter one argument per line; environment variables are passed only to this server process.",
+      stdioSecurityNotice: "NOVA does not sandbox local MCP server processes. They run under your OS account and may access its files and network resources. Only launch servers you trust.",
       invalidJson:
         "{field} must be a JSON object containing string values only.",
       required: "Enter {field}.",

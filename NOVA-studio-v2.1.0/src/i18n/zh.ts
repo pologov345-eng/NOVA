@@ -860,6 +860,7 @@ export const zh = {
       envPlaceholder: '{\n  "API_TOKEN": "..."\n}',
       stdioHint:
         "命令会直接执行，不经过 Shell。参数请逐行填写，环境变量只传给该 Server 进程。",
+      stdioSecurityNotice: "NOVA 不会将本地 MCP Server 进程放入安全沙箱。它们以当前系统用户身份运行，可能访问该账户可访问的文件和网络。请仅启动可信的服务器。",
       invalidJson: "{field} 必须是仅包含字符串值的 JSON 对象。",
       required: "请填写 {field}。",
       duplicateName: "已存在名为“{name}”的 Server。",

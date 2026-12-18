@@ -661,6 +661,13 @@ export function McpServerEditor({
           <p className="text-xs leading-relaxed text-muted-foreground">
             {t.mcp.editor.stdioHint}
           </p>
+          <div
+            role="note"
+            className="flex items-start gap-2.5 rounded-md border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-800 dark:text-amber-300"
+          >
+            <ShieldAlert size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <p className="leading-relaxed">{t.mcp.editor.stdioSecurityNotice}</p>
+          </div>
         </div>
       )}
 
