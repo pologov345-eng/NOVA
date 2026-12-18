@@ -6,11 +6,6 @@ on:
     paths:
       - "NOVA-studio-v2.1.0/**"
       - ".github/workflows/**"
-  push:
-    branches: [nova/russian-browser-api]
-    paths:
-      - "NOVA-studio-v2.1.0/**"
-      - ".github/workflows/**"
 
 concurrency:
   group: nova-security-scan-${{ github.workflow }}-${{ github.event.pull_request.head.ref || github.ref_name }}
