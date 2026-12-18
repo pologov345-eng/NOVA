@@ -18,7 +18,15 @@ const summaries: Record<AppErrorSource, string> = {
 const subscribers = new Set<() => void>();
 
 function notify(): void {
-  for (const listener of subscribers) listener();
+  // A diagnostics subscriber must never turn error reporting (or clearing)
+  // into a new application error or prevent other subscribers from updating.
+  for (const listener of subscribers) {
+    try {
+      listener();
+    } catch {
+      // Subscriber failures are intentionally isolated from app behavior.
+    }
+  }
 }
 
 function readEntries(): AppErrorEntry[] {
