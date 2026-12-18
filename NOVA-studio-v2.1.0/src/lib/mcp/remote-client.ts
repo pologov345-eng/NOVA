@@ -212,6 +212,7 @@ export class RemoteMcpClient {
   async finishAuthorization(
     callbackParams: URLSearchParams,
   ): Promise<McpServerDiscovery> {
+    const epoch = this.connectionEpoch;
     if (this.oauthConfig?.type !== "authorization-code") {
       throw new Error("This MCP server does not use authorization-code OAuth.");
     }
@@ -231,6 +232,9 @@ export class RemoteMcpClient {
     if (!this.transport) this.transport = this.createTransport();
     const authorizationTransport = this.transport;
     await authorizationTransport.finishAuth(callbackParams);
+    if (epoch !== this.connectionEpoch) {
+      throw new Error("MCP connection was closed during OAuth authorization.");
+    }
 
     // The SDK transport that initiated OAuth has already been started. Complete
     // the code exchange on it, close it, then reconnect with a fresh transport.
@@ -243,14 +247,26 @@ export class RemoteMcpClient {
     } else {
       await authorizationTransport.close();
     }
+    if (epoch !== this.connectionEpoch) {
+      throw new Error("MCP connection was closed during OAuth authorization.");
+    }
 
-    this.transport = this.createTransport();
-    this.client = this.createClient();
-    await this.client.connect(this.transport, {
+    const client = this.createClient();
+    const transport = this.createTransport();
+    this.transport = transport;
+    this.client = client;
+    await client.connect(transport, {
       timeout: timeoutFor(this.entry),
     });
+    if (epoch !== this.connectionEpoch) {
+      throw new Error("MCP connection was closed during OAuth reconnect.");
+    }
     this.connected = true;
-    return this.discovery();
+    const discovery = await this.discover(client);
+    if (epoch !== this.connectionEpoch) {
+      throw new Error("MCP connection was closed during OAuth discovery.");
+    }
+    return discovery;
   }
 
   async discovery(): Promise<McpServerDiscovery> {
