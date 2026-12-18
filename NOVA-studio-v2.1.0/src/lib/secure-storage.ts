@@ -317,7 +317,7 @@ export function createApiSecretAwareStorage() {
       if (!raw || !envelope || !ai) {
         if (isNativeDesktopHost()) {
           try {
-            await getApiSecret("nova.api.probe");
+            await getApiSecret(ACTIVE_API_SECRET_ACCOUNT);
             setStorageStatus("secure");
           } catch {
             setStorageStatus("unavailable");
