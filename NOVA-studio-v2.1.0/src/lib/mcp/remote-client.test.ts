@@ -261,7 +261,7 @@ describe("remote MCP transport selection", () => {
       ),
     ).rejects.toBe(reconnectError);
 
-    expect(sdk.closeTransport).toHaveBeenCalledOnce();
+    expect(sdk.closeTransport).toHaveBeenCalledTimes(2);
     const discovery = await client.connect();
     expect(discovery.tools).toEqual([]);
     expect(sdk.connect).toHaveBeenCalledTimes(3);
