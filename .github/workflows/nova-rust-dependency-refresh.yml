@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     outputs:
-      lockfile_sha256: \${{ steps.lockfile.outputs.sha256 }}
+      lockfile_sha256: ${{ steps.lockfile.outputs.sha256 }}
     steps:
       - name: Checkout NOVA branch
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -107,8 +107,8 @@ jobs:
 
       - name: Publish verified Cargo.lock update
         env:
-          GH_TOKEN: \${{ github.token }}
-          EXPECTED_SHA256: \${{ needs.verify.outputs.lockfile_sha256 }}
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA256: ${{ needs.verify.outputs.lockfile_sha256 }}
         run: |
           set -euo pipefail
           lockfile_path="NOVA-studio-v2.1.0/src-tauri/Cargo.lock"
@@ -116,7 +116,7 @@ jobs:
           actual_sha256="$(sha256sum "$lockfile" | awk '{print $1}')"
           test "$actual_sha256" = "$EXPECTED_SHA256"
 
-          remote="$(gh api "repos/\${GITHUB_REPOSITORY}/contents/\${lockfile_path}?ref=nova/russian-browser-api")"
+          remote="$(gh api "repos/${GITHUB_REPOSITORY}/contents/${lockfile_path}?ref=nova/russian-browser-api")"
           remote_sha="$(printf '%s' "$remote" | jq -r '.sha')"
           remote_file="$(mktemp)"
           content_file="$(mktemp)"
@@ -129,4 +129,4 @@ jobs:
           fi
           base64 --wrap=0 "$lockfile" | tr -d '\n' > "$content_file"
           jq -n --arg message "Refresh Rust dependencies and resolve security advisories" --arg sha "$remote_sha" --arg branch "nova/russian-browser-api" --rawfile content "$content_file" '{message: $message, content: $content, sha: $sha, branch: $branch}' > "$payload_file"
-          gh api --method PUT --input "$payload_file" "repos/\${GITHUB_REPOSITORY}/contents/\${lockfile_path}"
+          gh api --method PUT --input "$payload_file" "repos/${GITHUB_REPOSITORY}/contents/${lockfile_path}"
