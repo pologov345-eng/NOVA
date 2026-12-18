@@ -216,15 +216,20 @@ export class McpConnectionManager {
     });
   }
 
-  private connectEntry(
+  private async connectEntry(
     entry: McpServerEntry,
     lifecycleEpoch: number,
     redirectToAuthorization?: (url: URL) => void | Promise<void>,
   ): Promise<McpServerDiscovery> {
     const epoch = this.serverEpoch(entry.id);
     const pending = this.pendingConnections.get(entry.id);
-    if (pending && pending.epoch === epoch && pending.updatedAt === entry.updatedAt) {
-      return pending.promise;
+    if (pending) {
+      if (pending.epoch === epoch && pending.updatedAt === entry.updatedAt) {
+        return pending.promise;
+      }
+      await this.close(entry.id);
+      assertMcpLifecycleCurrent(lifecycleEpoch);
+      return this.connectEntry(entry, lifecycleEpoch, redirectToAuthorization);
     }
     const promise = this.connectEntryOnce(
       entry,
