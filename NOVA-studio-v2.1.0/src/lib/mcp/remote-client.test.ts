@@ -117,6 +117,8 @@ describe("remote MCP transport selection", () => {
     sdk.connect
       .mockRejectedValueOnce(firstError)
       .mockResolvedValueOnce(undefined);
+    // Cleanup failures must not hide the original connection error.
+    sdk.closeTransport.mockRejectedValueOnce(new Error("cleanup failed"));
 
     await expect(client.connect()).rejects.toBe(firstError);
     expect(sdk.closeTransport).toHaveBeenCalledOnce();
