@@ -103,6 +103,31 @@ describe("remote MCP transport selection", () => {
     expect(sdk.sse).not.toHaveBeenCalled();
   });
 
+  it("closes a failed transport before allowing a clean retry", async () => {
+    const entry = createMcpServerEntry(
+      {
+        name: "Retryable remote",
+        transport: "streamable-http",
+        url: "https://mcp.example.com/rpc",
+      },
+      { id: "retryable" },
+    );
+    const client = new RemoteMcpClient(entry);
+    const firstError = new Error("temporary discovery failure");
+    sdk.connect
+      .mockRejectedValueOnce(firstError)
+      .mockResolvedValueOnce(undefined);
+
+    await expect(client.connect()).rejects.toBe(firstError);
+    expect(sdk.closeTransport).toHaveBeenCalledOnce();
+
+    const discovery = await client.connect();
+    expect(discovery.tools).toEqual([]);
+    expect(sdk.streamable).toHaveBeenCalledTimes(2);
+    expect(sdk.connect).toHaveBeenCalledTimes(2);
+    await client.close();
+  });
+
   it("constructs legacy SSE only when the configuration explicitly selects it", async () => {
     const entry = createMcpServerEntry(
       {
