@@ -103,8 +103,12 @@ export class McpConnectionManager {
     return this.serverEpochs.get(serverId) ?? 0;
   }
 
-  private assertServerCurrent(serverId: string, epoch: number): void {
-    assertMcpLifecycleCurrent(captureMcpLifecycleEpoch());
+  private assertServerCurrent(
+    serverId: string,
+    epoch: number,
+    lifecycleEpoch: number,
+  ): void {
+    assertMcpLifecycleCurrent(lifecycleEpoch);
     if (this.serverEpoch(serverId) !== epoch) {
       throw new McpLifecycleRevokedError();
     }
@@ -250,26 +254,26 @@ export class McpConnectionManager {
     let serverEpoch = initialServerEpoch;
     await this.validate(entry);
     assertMcpLifecycleCurrent(lifecycleEpoch);
-    this.assertServerCurrent(entry.id, serverEpoch);
+    this.assertServerCurrent(entry.id, serverEpoch, lifecycleEpoch);
     assertMcpLifecycleCurrent(lifecycleEpoch);
     const existing = this.connections.get(entry.id);
     if (existing && existing.updatedAt !== entry.updatedAt) {
       await this.close(entry.id);
       serverEpoch = this.serverEpoch(entry.id);
     }
-    this.assertServerCurrent(entry.id, serverEpoch);
+    this.assertServerCurrent(entry.id, serverEpoch, lifecycleEpoch);
     const current = this.connections.get(entry.id);
     if (current?.kind === "remote") {
       const discovery = await current.client.discovery();
       assertMcpLifecycleCurrent(lifecycleEpoch);
-      this.assertServerCurrent(entry.id, serverEpoch);
+      this.assertServerCurrent(entry.id, serverEpoch, lifecycleEpoch);
       current.discovery = discovery;
       return discovery;
     }
     if (current?.kind === "stdio") {
       const refreshed = await listTauriStdioTools(entry.id);
       assertMcpLifecycleCurrent(lifecycleEpoch);
-      this.assertServerCurrent(entry.id, serverEpoch);
+      this.assertServerCurrent(entry.id, serverEpoch, lifecycleEpoch);
       current.discovery = {
         instructions: refreshed.instructions ?? current.discovery.instructions,
         tools: refreshed.tools,
@@ -307,7 +311,7 @@ export class McpConnectionManager {
       redirectToAuthorization,
     );
     assertMcpLifecycleCurrent(lifecycleEpoch);
-    this.assertServerCurrent(entry.id, serverEpoch);
+    this.assertServerCurrent(entry.id, serverEpoch, lifecycleEpoch);
     this.connections.set(entry.id, {
       kind: "remote",
       updatedAt: entry.updatedAt,
