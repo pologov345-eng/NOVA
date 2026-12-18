@@ -10,9 +10,9 @@ afterEach(() => {
 });
 
 describe("macOS release manifest", () => {
-  it("rejects non-ARM64 and abbreviated commit identities", async () => {
+  it("rejects unsupported runner architectures and abbreviated commit identities", async () => {
     await expect(createMacosReleaseManifest({ bundleDir: "/missing", commit: "abc", runnerArch: "arm64" })).rejects.toThrow(/40-character/);
-    await expect(createMacosReleaseManifest({ bundleDir: "/missing", commit: "a".repeat(40), runnerArch: "x64" })).rejects.toThrow(/arm64/);
+    await expect(createMacosReleaseManifest({ bundleDir: "/missing", commit: "a".repeat(40), runnerArch: "linux-x64" })).rejects.toThrow(/arm64 or x64 macOS runner/);
   });
 
   it("rejects a symlinked release bundle root", async () => {
@@ -57,11 +57,12 @@ describe("macOS release manifest", () => {
     const manifest = await createMacosReleaseManifest({
       bundleDir: root,
       commit: "b".repeat(40),
-      runnerArch: "arm64",
+      runnerArch: "x64",
       run,
     });
     expect(manifest).toMatchObject({
       product: "NOVA",
+      runnerArchitecture: "x64",
       commit: "b".repeat(40),
       target: "aarch64-apple-darwin",
       application: {
