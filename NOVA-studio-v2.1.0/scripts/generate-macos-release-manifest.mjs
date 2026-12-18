@@ -43,8 +43,8 @@ export async function createMacosReleaseManifest({ bundleDir, commit, runnerArch
   if (!commit || !/^[0-9a-f]{40}$/i.test(commit)) {
     throw new Error("GITHUB_SHA must be a full 40-character commit SHA.");
   }
-  if (runnerArch !== "arm64") {
-    throw new Error(`Expected an arm64 runner, received: ${runnerArch || "unknown"}`);
+  if (runnerArch !== "arm64" && runnerArch !== "x64") {
+    throw new Error(`Expected an arm64 or x64 macOS runner, received: ${runnerArch || "unknown"}`);
   }
   const bundleStat = lstatSync(bundleDir);
   if (!bundleStat.isDirectory() || bundleStat.isSymbolicLink()) {
