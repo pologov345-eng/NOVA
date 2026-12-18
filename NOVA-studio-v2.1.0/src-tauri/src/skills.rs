@@ -582,11 +582,11 @@ mod tests {
     #[test]
     fn approval_dialog_discloses_full_script_and_escapes_spoofing_characters() {
         let mut req = request();
-        req.script_content = "console.log('review me');\\n// hidden\\u{202e}code".to_string();
+        req.script_content = "console.log('review me');\n// hidden\u{202e}code".to_string();
         let message = approval_message(&req);
         assert!(message.contains("FULL SCRIPT CONTENT (review before approving)"));
         assert!(message.contains("console.log('review me')"));
-        assert!(message.contains("\\\\u{202e}"));
+        assert!(message.contains("\\u{202e}"));
         assert!(message.contains(&req.content_sha256));
         assert!(message.contains("NOT a filesystem or network sandbox"));
     }
