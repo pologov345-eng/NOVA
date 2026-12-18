@@ -368,6 +368,55 @@ fn validate_request(
     Ok(method)
 }
 
+fn is_sensitive_credential_name(name: &str) -> bool {
+    let normalized = name
+        .chars()
+        .filter(|character| character.is_ascii_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect::<String>();
+    matches!(
+        normalized.as_str(),
+        "accesstoken"
+            | "apikey"
+            | "auth"
+            | "authorization"
+            | "clientsecret"
+            | "codeverifier"
+            | "credential"
+            | "password"
+            | "refreshtoken"
+            | "secret"
+            | "token"
+            | "xamzcredential"
+            | "xamzsecuritytoken"
+            | "xamzsignature"
+    )
+}
+
+fn json_contains_credential_key(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(fields) => fields.iter().any(|(name, value)| {
+            is_sensitive_credential_name(name) || json_contains_credential_key(value)
+        }),
+        serde_json::Value::Array(values) => values.iter().any(json_contains_credential_key),
+        _ => false,
+    }
+}
+
+fn request_body_carries_credentials(body: &[u8]) -> bool {
+    if let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) {
+        return json_contains_credential_key(&value);
+    }
+    let Ok(body) = std::str::from_utf8(body) else {
+        return false;
+    };
+    let mut form = reqwest::Url::parse("http://localhost")
+        .expect("static form parser URL must be valid");
+    form.set_query(Some(body));
+    form.query_pairs()
+        .any(|(name, _)| is_sensitive_credential_name(&name) || name.eq_ignore_ascii_case("key"))
+}
+
 fn request_carries_credentials(headers: &HashMap<String, String>, body: Option<&[u8]>) -> bool {
     if headers.keys().any(|name| {
         !CREDENTIAL_FREE_REQUEST_HEADERS
@@ -376,25 +425,7 @@ fn request_carries_credentials(headers: &HashMap<String, String>, body: Option<&
     }) {
         return true;
     }
-    let Some(body) = body else {
-        return false;
-    };
-    let body = String::from_utf8_lossy(body).to_ascii_lowercase();
-    [
-        "client_secret",
-        "clientsecret",
-        "access_token",
-        "accesstoken",
-        "refresh_token",
-        "refreshtoken",
-        "code_verifier",
-        "codeverifier",
-        "password",
-        "api_key",
-        "apikey",
-    ]
-    .iter()
-    .any(|marker| body.contains(marker))
+    body.is_some_and(request_body_carries_credentials)
 }
 
 fn url_query_carries_credentials(url: &reqwest::Url) -> bool {
@@ -830,9 +861,15 @@ mod tests {
             br#"{"clientSecret":"secret"}"#.as_slice(),
             br#"{"password":"secret"}"#.as_slice(),
             br#"{"apiKey":"secret"}"#.as_slice(),
+            br#"{"nested":{"authorization":"Bearer secret"}}"#.as_slice(),
+            br#"{"token":"secret"}"#.as_slice(),
         ] {
             assert!(request_carries_credentials(&safe, Some(body)));
         }
+        assert!(!request_carries_credentials(
+            &safe,
+            Some(br#"{"prompt":"Explain what an access token is"}"#),
+        ));
     }
 
     #[test]
