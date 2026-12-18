@@ -16,6 +16,21 @@ const securityWorkflowSource = readFileSync(
   "utf8",
 );
 const securityWorkflow = load(securityWorkflowSource);
+const browserWorkflowSource = readFileSync(
+  new URL("../../../.github/workflows/nova-checks.yml", workflowsDir),
+  "utf8",
+);
+const browserWorkflow = load(browserWorkflowSource);
+if (
+  browserWorkflow.on?.pull_request?.branches?.includes("main") !== true ||
+  browserWorkflow.on?.push !== undefined ||
+  securityWorkflow.on?.pull_request?.branches?.includes("main") !== true ||
+  securityWorkflow.on?.push !== undefined
+) {
+  failures.push(
+    "Browser and security checks must run once on the PR event; duplicate push triggers cancel the same branch concurrency group.",
+  );
+}
 const rustAuditStep = rustRefresh.jobs.verify.steps.find(
   (step) => step.name === "Enforce RustSec audit before publishing lockfile",
 );
