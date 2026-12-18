@@ -586,7 +586,7 @@ mod tests {
         let message = approval_message(&req);
         assert!(message.contains("FULL SCRIPT CONTENT (review before approving)"));
         assert!(message.contains("console.log('review me')"));
-        assert!(message.contains("\\u{202e}"));
+        assert!(message.contains("\\u202e"));
         assert!(message.contains(&req.content_sha256));
         assert!(message.contains("NOT a filesystem or network sandbox"));
     }
