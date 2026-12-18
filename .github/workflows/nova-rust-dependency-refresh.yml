@@ -56,6 +56,7 @@ jobs:
         run: |
           unset GITHUB_ENV GITHUB_PATH GITHUB_OUTPUT GITHUB_STATE GITHUB_STEP_SUMMARY ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
           cargo update --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml
+          cargo update --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml -p serde -p serde_core -p serde_derive -p pin-project-lite
 
       - name: Verify lockfile and Rust library
         run: |
@@ -74,9 +75,7 @@ jobs:
           cargo install cargo-audit --locked --version 0.23.0
 
       - name: Enforce RustSec audit before publishing lockfile
-        run: |
-          unset GITHUB_ENV GITHUB_PATH GITHUB_OUTPUT GITHUB_STATE GITHUB_STEP_SUMMARY ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
-          cargo audit --file NOVA-studio-v2.1.0/src-tauri/Cargo.lock --target-os macos --target-arch aarch64
+        run: bash NOVA-studio-v2.1.0/scripts/check-cargo-audit.sh
 
       - name: Record verified Cargo.lock digest
         id: lockfile

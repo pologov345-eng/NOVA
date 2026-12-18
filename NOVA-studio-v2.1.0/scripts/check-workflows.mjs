@@ -11,6 +11,22 @@ const rustRefreshSource = readFileSync(
   "utf8",
 );
 const rustRefresh = load(rustRefreshSource);
+const securityWorkflowSource = readFileSync(
+  new URL("../../.github/workflows/nova-security-scan.yml", import.meta.url),
+  "utf8",
+);
+const securityWorkflow = load(securityWorkflowSource);
+const rustAuditStep = rustRefresh.jobs.verify.steps.find(
+  (step) => step.name === "Enforce RustSec audit before publishing lockfile",
+);
+const securityAuditStep = securityWorkflow.jobs.security.steps.find(
+  (step) => step.id === "cargo_audit",
+);
+const cargoAuditScript = readFileSync(
+  new URL("check-cargo-audit.sh", import.meta.url),
+  "utf8",
+);
+
 const verifySteps = rustRefresh.jobs.verify.steps;
 const publishSteps = rustRefresh.jobs.publish.steps;
 const rustCheckout = verifySteps.find((step) =>
@@ -22,6 +38,27 @@ const lockPublishStep = publishSteps.find(
 const cargoExecutionSteps = verifySteps.filter((step) =>
   /\bcargo (?:update|metadata|check|test|install|audit)\b/.test(step.run ?? ""),
 );
+if (
+  !rustRefreshSource.includes(
+    "cargo update --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml -p serde -p serde_core -p serde_derive -p pin-project-lite",
+  )
+) {
+  failures.push(
+    "The Rust refresh must explicitly replace known-yanked Serde and pin-project-lite lockfile versions.",
+  );
+}
+if (
+  rustAuditStep?.run !== "bash NOVA-studio-v2.1.0/scripts/check-cargo-audit.sh" ||
+  securityAuditStep?.run !== "bash NOVA-studio-v2.1.0/scripts/check-cargo-audit.sh" ||
+  !cargoAuditScript.includes('cargo audit --file "$lockfile" --target-os macos --target-arch aarch64') ||
+  !cargoAuditScript.includes("is yanked in registry") ||
+  !cargoAuditScript.includes("unset GITHUB_ENV") ||
+  !cargoAuditScript.includes("ACTIONS_RUNTIME_TOKEN")
+) {
+  failures.push(
+    "Both RustSec workflows must use the shared audit guard and reject yanked lockfile packages.",
+  );
+}
 if (!rustRefreshSource.includes('"NOVA-studio-v2.1.0/src-tauri/src/**"')) {
   failures.push(
     "Rust library and module changes must trigger the Linux Rust compile, tests, and RustSec audit.",
