@@ -6,7 +6,7 @@ on:
       - nova/russian-browser-api
     paths:
       - "NOVA-studio-v2.1.0/src-tauri/Cargo.toml"
-      - "NOVA-studio-v2.1.0/src-tauri/src/mcp_stdio.rs"
+      - "NOVA-studio-v2.1.0/src-tauri/src/**"
       - ".github/workflows/nova-rust-dependency-refresh.yml"
 
 permissions:

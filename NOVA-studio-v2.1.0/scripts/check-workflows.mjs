@@ -19,6 +19,15 @@ const lockPublishStep = rustRefreshSteps.find(
 const cargoExecutionSteps = rustRefreshSteps.filter((step) =>
   /\bcargo (?:update|metadata|check|test|install|audit)\b/.test(step.run ?? ""),
 );
+const rustRefreshSource = readFileSync(
+  new URL("../../.github/workflows/nova-rust-dependency-refresh.yml", import.meta.url),
+  "utf8",
+);
+if (!rustRefreshSource.includes('"NOVA-studio-v2.1.0/src-tauri/src/**"')) {
+  failures.push(
+    "Rust library and module changes must trigger the Linux Rust compile, tests, and RustSec audit.",
+  );
+}
 if (rustCheckout?.with?.["persist-credentials"] !== false) {
   failures.push(
     "Rust dependency checks must not persist the GitHub token while Cargo build scripts run.",
