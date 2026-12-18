@@ -16,6 +16,7 @@ interface CapturedRemoteOptions {
 const confirmation = vi.hoisted(() => ({ request: vi.fn() }));
 const remote = vi.hoisted(() => ({
   options: null as CapturedRemoteOptions | null,
+  connect: vi.fn(),
 }));
 
 vi.mock("../confirmation", () => ({
@@ -31,6 +32,7 @@ vi.mock("./remote-client", () => {
         remote.options = options;
       }
       async connect() {
+        remote.connect();
         await remote.options?.redirectToAuthorization?.(
           new URL("https://login.example.net/authorize"),
         );
@@ -72,6 +74,41 @@ describe("MCP cross-origin issuer confirmation", () => {
   beforeEach(() => {
     confirmation.request.mockReset();
     remote.options = null;
+    remote.connect.mockReset();
+  });
+
+  it("coalesces concurrent manager connects for the same server", async () => {
+    const entry = createMcpServerEntry(
+      {
+        name: "Concurrent MCP",
+        enabled: true,
+        transport: "streamable-http",
+        url: "https://mcp.example.com/rpc",
+        oauth: {
+          type: "authorization-code",
+          issuer: "https://login.example.net",
+          clientRegistration: "manual",
+          clientId: "nova-client",
+          scopes: [],
+        },
+      },
+      { id: "mcp-concurrent-manager", now: 1 },
+    );
+    useMcpStore.setState({
+      globalEnabled: true,
+      servers: { [entry.id]: entry },
+      runtime: {},
+      _hasHydrated: true,
+    });
+    const manager = new McpConnectionManager();
+
+    await Promise.all([
+      manager.testServer(entry.id),
+      manager.testServer(entry.id),
+    ]);
+
+    expect(remote.connect).toHaveBeenCalledOnce();
+    await manager.close(entry.id);
   });
 
   it("rebuilds a lost web OAuth URL after reconnecting an unauthorized server", async () => {
