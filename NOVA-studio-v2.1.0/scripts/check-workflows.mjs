@@ -60,9 +60,11 @@ if (
     (step) => step !== lockPublishStep && step.env?.GH_TOKEN,
   ) ||
   lockPublishStep?.env?.GH_TOKEN !== "${{ github.token }}" ||
-  lockPublishStep?.env?.EXPECTED_HEAD !== "${{ github.sha }}" ||
-  !lockPublishStep?.run?.includes("git/ref/heads/nova/russian-browser-api") ||
-  !lockPublishStep?.run?.includes('test "$current_head" = "$EXPECTED_HEAD"') ||
+  lockPublishStep?.env?.EXPECTED_MANIFEST_BLOB_SHA !== "${{ needs.verify.outputs.manifest_blob_sha }}" ||
+  lockPublishStep?.env?.EXPECTED_LOCKFILE_BLOB_SHA !== "${{ needs.verify.outputs.lockfile_blob_sha }}" ||
+  !lockPublishStep?.run?.includes("contents/${manifest_path}?ref=nova/russian-browser-api") ||
+  !lockPublishStep?.run?.includes('test "$remote_manifest_sha" = "$EXPECTED_MANIFEST_BLOB_SHA"') ||
+  !lockPublishStep?.run?.includes('test "$remote_sha" = "$EXPECTED_LOCKFILE_BLOB_SHA"') ||
   !lockPublishStep?.run?.includes("gh api --method PUT --input") ||
   lockPublishStep?.run?.includes("git push") ||
   verifySteps.some((step) => step.env?.GH_TOKEN)
