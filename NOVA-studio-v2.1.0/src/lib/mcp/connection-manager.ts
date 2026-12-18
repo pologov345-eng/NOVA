@@ -390,13 +390,18 @@ export class McpConnectionManager {
       let url = this.pendingAuthorizationUrls.get(serverId);
       if (!url) {
         await this.close(serverId);
-        await this.connectEntry(entry, lifecycleEpoch);
+        try {
+          await this.connectEntry(entry, lifecycleEpoch);
+        } catch (error) {
+          if (!(error instanceof McpNeedsAuthError)) throw error;
+        }
+        assertMcpLifecycleCurrent(lifecycleEpoch);
         url = this.pendingAuthorizationUrls.get(serverId);
       }
       if (!url) throw new Error("OAuth authorization URL was not provided.");
       const popup = window.open(
         url.toString(),
-        "open-builder-mcp-oauth",
+        "nova-mcp-oauth",
         "popup,width=620,height=760",
       );
       if (!popup) window.location.assign(url.toString());

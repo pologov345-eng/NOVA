@@ -21,6 +21,7 @@ const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 const MAX_EVENT_CHUNK_BYTES: usize = 256 * 1024;
 const MAX_REDIRECTS: usize = 5;
 const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+const RESPONSE_HEADERS_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_IN_FLIGHT_EVENTS: usize = 4;
 const EVENT_ACK_TIMEOUT: Duration = Duration::from_secs(30);
 static NEXT_REMOTE_GENERATION: AtomicU64 = AtomicU64::new(1);
@@ -611,8 +612,8 @@ pub async fn mcp_remote_connect(
             request = request.body(body);
         }
 
-        match request.send().await {
-            Ok(response) => {
+        match tokio::time::timeout(RESPONSE_HEADERS_TIMEOUT, request.send()).await {
+            Ok(Ok(response)) => {
                 let status = response.status().as_u16();
                 let headers = response_headers(&response);
                 let _ = app.emit(&event_name, McpRemotePayload::Connected { status, headers });
@@ -641,11 +642,19 @@ pub async fn mcp_remote_connect(
                     }
                 }
             }
-            Err(error) => {
+            Ok(Err(error)) => {
                 let _ = app.emit(
                     &event_name,
                     McpRemotePayload::Error {
                         message: classify_reqwest_error(&error),
+                    },
+                );
+            }
+            Err(_) => {
+                let _ = app.emit(
+                    &event_name,
+                    McpRemotePayload::Error {
+                        message: "MCP remote response headers timed out".to_string(),
                     },
                 );
             }

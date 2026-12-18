@@ -18,6 +18,23 @@ lines.on("line", (line) => {
   }
   if (message.id == null) return;
 
+  if (message.method === "initialize") {
+    respond(message.id, {
+      protocolVersion: message.params?.protocolVersion ?? "2025-11-25",
+      capabilities: { tools: { listChanged: false } },
+      serverInfo: {
+        name: "open-builder-echo-fixture",
+        version: "1.0.0",
+      },
+    });
+    return;
+  }
+
+  if (message.method === "ping") {
+    respond(message.id, {});
+    return;
+  }
+
   if (message.method === "server/discover") {
     respond(message.id, {
       resultType: "complete",

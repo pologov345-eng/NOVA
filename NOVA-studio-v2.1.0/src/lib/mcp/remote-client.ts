@@ -93,7 +93,7 @@ export class RemoteMcpClient {
 
   private createClient(): Client {
     return new Client(
-      { name: "open-builder", version: APP_VERSION },
+      { name: "NOVA", version: APP_VERSION },
       {
         capabilities: {},
         versionNegotiation: {
@@ -182,7 +182,22 @@ export class RemoteMcpClient {
       throw error;
     }
     if (!this.transport) this.transport = this.createTransport();
-    await this.transport.finishAuth(callbackParams);
+    const authorizationTransport = this.transport;
+    await authorizationTransport.finishAuth(callbackParams);
+
+    // The SDK transport that initiated OAuth has already been started. Complete
+    // the code exchange on it, close it, then reconnect with a fresh transport.
+    const previousClient = this.client;
+    this.client = undefined;
+    this.transport = undefined;
+    this.connected = false;
+    if (previousClient) {
+      await previousClient.close();
+    } else {
+      await authorizationTransport.close();
+    }
+
+    this.transport = this.createTransport();
     this.client = this.createClient();
     await this.client.connect(this.transport, {
       timeout: timeoutFor(this.entry),

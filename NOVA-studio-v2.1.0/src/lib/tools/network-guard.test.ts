@@ -193,6 +193,10 @@ describe("network guard helpers", () => {
       ok: false,
       error: "url must use http(s)",
     });
+    expect(normalizeHttpUrl("https://user:secret@example.com/private")).toEqual({
+      ok: false,
+      error: "url must not contain embedded credentials",
+    });
     expect(
       normalizeHttpUrl(`https://example.com/${"x".repeat(TOOL_URL_MAX_CHARS)}`),
     ).toEqual({

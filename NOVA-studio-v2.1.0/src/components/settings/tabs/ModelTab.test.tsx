@@ -1,17 +1,24 @@
 // @vitest-environment jsdom
 
 import { act, render, screen } from "@testing-library/react";
+import { useState } from "react";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "../../ui/tooltip";
 import { useSettingsStore } from "../../../store/settings";
 import { aiDefaults } from "../../../store/settings/ai";
+import type { AISettings } from "../../../store/settings";
 import { systemDefaults } from "../../../store/settings/system";
 import { ModelTab } from "./ModelTab";
 import { DEFAULT_OPENAI_MODEL } from "../../../lib/ai/provider-config";
 
 const defaultEnsureLocalCliHostObservation =
   useSettingsStore.getState().ensureLocalCliHostObservation;
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 function hostCache(status: "supported" | "unsupported" | "error" | null) {
   return {
@@ -133,6 +140,88 @@ describe("ModelTab local-agent capability", () => {
     );
   });
 
+  it("keeps Qwen model selection manual without probing an unsupported catalog", async () => {
+    vi.useFakeTimers();
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    useSettingsStore.setState({
+      localCliObservationCache: hostCache("unsupported"),
+    });
+
+    render(
+      <TooltipProvider>
+        <ModelTab
+          formData={{
+            ...aiDefaults,
+            apiType: "openai-compatible",
+            apiBaseUrl:
+              "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            apiKey: "test-key",
+            model: "qwen3.8-flash",
+          }}
+          setFormData={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1_000);
+    });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue("qwen3.8-flash")).toBeVisible();
+  });
+
+  it("selects the verified Qwen Model Studio endpoint", async () => {
+    const user = userEvent.setup();
+    const setFormData = vi.fn();
+    useSettingsStore.setState({
+      localCliObservationCache: hostCache("unsupported"),
+    });
+
+    render(
+      <TooltipProvider>
+        <ModelTab formData={aiDefaults} setFormData={setFormData} />
+      </TooltipProvider>,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "Provider preset" }));
+    await user.click(
+      screen.getByRole("option", { name: "Qwen — Alibaba Cloud Model Studio" }),
+    );
+
+    expect(setFormData).toHaveBeenCalledWith(
+      expect.objectContaining({
+        apiType: "openai-compatible",
+        apiBaseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+      }),
+    );
+  });
+
+  it("uses the native Google Gemini API endpoint when Google API type is selected", async () => {
+    const user = userEvent.setup();
+    const setFormData = vi.fn();
+    useSettingsStore.setState({
+      localCliObservationCache: hostCache("unsupported"),
+    });
+
+    render(
+      <TooltipProvider>
+        <ModelTab formData={aiDefaults} setFormData={setFormData} />
+      </TooltipProvider>,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "API Type" }));
+    await user.click(screen.getByRole("option", { name: /Google/i }));
+
+    expect(setFormData).toHaveBeenCalledWith(
+      expect.objectContaining({
+        apiType: "google",
+        apiBaseUrl: "https://generativelanguage.googleapis.com",
+      }),
+    );
+  });
+
   it("hides the runtime setting when web only supports API", () => {
     useSettingsStore.setState({
       localCliObservationCache: hostCache("unsupported"),
@@ -148,6 +237,97 @@ describe("ModelTab local-agent capability", () => {
       screen.queryByRole("group", { name: "Runtime" }),
     ).not.toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "API Type" })).toBeVisible();
+  });
+
+
+  it("updates the selected API profile without creating a duplicate", async () => {
+    const user = userEvent.setup();
+    const setFormData = vi.fn();
+    useSettingsStore.setState({
+      localCliObservationCache: hostCache("unsupported"),
+    });
+    const savedProfile = {
+      id: "profile-1",
+      name: "Existing profile",
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://api.example.com/v1",
+      model: "old-model",
+      apiKey: "old-key",
+    };
+    function StatefulModelTab() {
+      const [formData, updateFormData] = useState<AISettings>({
+        ...aiDefaults,
+        apiProfiles: [savedProfile],
+      });
+      return (
+        <ModelTab
+          formData={formData}
+          setFormData={(next) => {
+            updateFormData(next);
+            setFormData(next);
+          }}
+        />
+      );
+    }
+
+    render(
+      <TooltipProvider>
+        <StatefulModelTab />
+      </TooltipProvider>,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "Saved connections" }));
+    await user.click(screen.getByRole("option", { name: "Existing profile" }));
+    await user.clear(screen.getByLabelText("API Key"));
+    await user.type(screen.getByLabelText("API Key"), "new-key");
+    await user.click(screen.getByRole("button", { name: "Save connection" }));
+
+    expect(setFormData).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        apiProfiles: [
+          expect.objectContaining({
+            id: "profile-1",
+            name: "Existing profile",
+            apiKey: "new-key",
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("shows an actionable message when the provider rejects the API key", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: false, status: 401 }),
+    );
+    useSettingsStore.setState({
+      localCliObservationCache: hostCache("unsupported"),
+    });
+
+    render(
+      <TooltipProvider>
+        <ModelTab
+          formData={{
+            ...aiDefaults,
+            runtime: "api",
+            apiType: "openai-compatible",
+            apiBaseUrl: "https://api.example.com/v1",
+            apiKey: "invalid-key",
+            model: "example-model",
+          }}
+          setFormData={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(500);
+    });
+
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "The API key was rejected",
+    );
   });
 
   it("keeps the runtime setting when local agents are supported", () => {

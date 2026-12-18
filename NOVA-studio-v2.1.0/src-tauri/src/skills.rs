@@ -220,8 +220,7 @@ fn approval_message(req: &SkillScriptRequest) -> String {
          Run: {}\n\
          Call: {}\n\
          Arguments: {}\n\n\
-         Risk: this script runs with an empty inherited environment and an isolated working directory, \
-         but network access is not yet sandboxed. Approve this invocation only if you trust the source and parameters.",
+         Risk: this script runs as your OS user with an empty inherited environment. It can still read and modify files accessible to that account and use the network. The private temporary working directory is NOT a filesystem or network sandbox. Approve only if you trust the skill source and script contents.",
         req.skill_name,
         req.skill_id,
         req.skill_source,
@@ -339,6 +338,26 @@ fn join_reader(
     ))
 }
 
+fn create_private_work_dir() -> Result<PathBuf, String> {
+    let work_dir =
+        std::env::temp_dir().join(format!("open-builder-skill-{}", uuid::Uuid::new_v4()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        let mut builder = fs::DirBuilder::new();
+        builder.mode(0o700);
+        builder
+            .create(&work_dir)
+            .map_err(|err| format!("failed to create private work directory: {err}"))?;
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir(&work_dir)
+            .map_err(|err| format!("failed to create private work directory: {err}"))?;
+    }
+    Ok(work_dir)
+}
+
 fn execute_script_process(
     req: &SkillScriptRequest,
     program: &str,
@@ -454,10 +473,7 @@ pub async fn run_skill_script(
             return Err("skill script execution was cancelled".to_string());
         }
 
-        let work_dir =
-            std::env::temp_dir().join(format!("open-builder-skill-{}", uuid::Uuid::new_v4()));
-        fs::create_dir(&work_dir)
-            .map_err(|err| format!("failed to create isolated work directory: {err}"))?;
+        let work_dir = create_private_work_dir()?;
 
         let execution = execute_script_process(
             &req,
@@ -547,6 +563,26 @@ mod tests {
                 .unwrap_err()
                 .contains("control or invisible formatting characters"));
         }
+    }
+
+    #[test]
+    fn approval_dialog_discloses_unrestricted_filesystem_and_network_access() {
+        let message = approval_message(&request());
+        assert!(message.contains("runs as your OS user"));
+        assert!(message.contains("read and modify files"));
+        assert!(message.contains("use the network"));
+        assert!(message.contains("NOT a filesystem or network sandbox"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn skill_script_work_directory_is_not_accessible_to_other_users() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let work_dir = create_private_work_dir().unwrap();
+        let mode = fs::metadata(&work_dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode & 0o077, 0);
+        fs::remove_dir_all(work_dir).unwrap();
     }
 
     #[test]
@@ -716,6 +752,6 @@ wait"#
         assert!(message.contains("Call: call-1"));
         assert!(message.contains("\"--check\""));
         assert!(message.contains("direction\\u202eoverride"));
-        assert!(message.contains("not yet sandboxed"));
+        assert!(message.contains("NOT a filesystem or network sandbox"));
     }
 }

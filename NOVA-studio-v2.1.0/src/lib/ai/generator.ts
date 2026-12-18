@@ -195,6 +195,7 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
   private readonly commitDelegatedProjectFiles?: GeneratorOptions["commitDelegatedProjectFiles"];
   private readonly delegatedEdits = new DelegatedEditCoordinator();
   private readOnlyMode = false;
+  private readOnlyPolicyLock = false;
   private executionMode: ExecutionMode;
   private readonly runtimePlatform: RuntimePlatform;
   private readonly toolRuntime: ToolRunContext["runtime"];
@@ -337,6 +338,13 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
     if (this.executionMode !== "subagent" && this.executionMode !== "auto_qa") {
       this.executionMode = readOnly ? "plan" : "chat";
     }
+    this.rebuildToolRun();
+  }
+
+  /** A user-selected or explicit task-level read-only policy that plan approval
+   *  and execution-mode transitions cannot disable for the current run. */
+  setReadOnlyPolicyLock(locked: boolean): void {
+    this.readOnlyPolicyLock = locked;
     this.rebuildToolRun();
   }
 
@@ -1391,10 +1399,12 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
         if (
           call.name === "dispatch_subagent" &&
           (call.input as { subagent?: string })?.subagent === "code-writer" &&
-          (this.executionMode !== "chat" || this.readOnlyMode)
+          (this.executionMode !== "chat" ||
+            this.readOnlyMode ||
+            this.readOnlyPolicyLock)
         )
           return "Developer subagents require an approved chat run.";
-        if (this.readOnlyMode && hasWriteEffect) {
+        if ((this.readOnlyMode || this.readOnlyPolicyLock) && hasWriteEffect) {
           return (
             `Tool "${call.name}" is not available while Plan Mode is active. ` +
             "Submit or revise the plan first; write tools are enabled only after approval."
@@ -1892,7 +1902,7 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
           if (
             this.runId !== parentRunId ||
             this.permissionAuthorityEpoch !== authorityEpoch ||
-            (writer && (this.executionMode !== "chat" || this.readOnlyMode)) ||
+            (writer && (this.executionMode !== "chat" || this.readOnlyMode || this.readOnlyPolicyLock)) ||
             this.projectPermissionSession?.authority().closed
           )
             throw new Error("The parent delegation authority changed.");

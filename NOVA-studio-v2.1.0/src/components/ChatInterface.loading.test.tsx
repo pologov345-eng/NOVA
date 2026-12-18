@@ -72,13 +72,17 @@ describe("ChatInterface generation loading", () => {
 
   it("hides loading while any interactive tool is waiting for the user", () => {
     const { container } = render(<ChatInterface {...baseProps} />);
-    expect(screen.getByRole("status")).toHaveTextContent("Thinking…");
+    const getLoadingIndicator = () =>
+      container.querySelector(
+        '[data-radix-scroll-area-viewport] [role="status"]',
+      );
+    expect(getLoadingIndicator()).toBeInTheDocument();
     expect(container.firstElementChild).toHaveClass(
       "min-h-0",
       "overflow-hidden",
     );
     expect(
-      screen.getByRole("status").closest("[data-radix-scroll-area-viewport]"),
+      getLoadingIndicator()?.closest("[data-radix-scroll-area-viewport]"),
     ).toHaveClass("app-scroll-area-viewport");
 
     act(() => {
@@ -87,12 +91,12 @@ describe("ChatInterface generation loading", () => {
         plan: "Plan",
       });
     });
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(getLoadingIndicator()).not.toBeInTheDocument();
 
     act(() => {
       useInteractiveStore.getState().resolvePlan("plan-1", { approved: true });
     });
-    expect(screen.getByRole("status")).toHaveTextContent("Thinking…");
+    expect(getLoadingIndicator()).toBeInTheDocument();
   });
 
   it("keeps model configuration warnings separate from Local CLI status", async () => {

@@ -90,6 +90,7 @@ import {
 } from "../lib/ai/conversation-context";
 import { PLAN_MODE_SYSTEM_SUFFIX } from "../lib/ai/plan-mode";
 import { buildRunSystemPromptSuffix } from "../lib/ai/run-system-prompt";
+import { isExplicitReadOnlyTask } from "../lib/ai/task-intent";
 import { buildCustomSystemPromptSection } from "../lib/ai/custom-system-prompt";
 import { appendBufferedAssistantOutput } from "../lib/utils/stream-output";
 import { flushPendingSandpackFileChanges } from "../components/code-viewer/sandpack-file-changes";
@@ -2308,16 +2309,25 @@ export function useGenerator({
         onFileChange: (newFiles) => {
           if (!isCurrentCandidate()) return;
           setFiles(newFiles);
+          if (activeToolProfileRef.current !== "design_review") {
+            createSnapshotForCurrentState(getT().message.toolCheckpoint);
+          }
         },
         onTemplateChange: (tmpl, newFiles) => {
           if (!isCurrentCandidate()) return;
           setTemplate(tmpl);
           setFiles(newFiles);
+          if (activeToolProfileRef.current !== "design_review") {
+            createSnapshotForCurrentState(getT().message.toolCheckpoint);
+          }
           restartSandpack();
         },
         onDependenciesChange: (newFiles) => {
           if (!isCurrentCandidate()) return;
           setFiles(newFiles);
+          if (activeToolProfileRef.current !== "design_review") {
+            createSnapshotForCurrentState(getT().message.toolCheckpoint);
+          }
           restartSandpack();
         },
         onComplete: (result) => {
@@ -2935,6 +2945,7 @@ export function useGenerator({
         promptWorkspaceMode?: WorkspaceMode;
         profile?: ToolProfile;
         customSystemPromptSnapshot?: string;
+        taskPrompt?: string;
         isCurrent?: () => boolean;
       } = {},
     ) => {
@@ -3007,6 +3018,19 @@ export function useGenerator({
           providerOwnedNames: new Set(providerToolNamesRef.current),
         }),
       );
+      // This lock is separate from Plan Mode: approving a plan or switching
+      // execution modes must never override an explicit read-only request.
+      const permissionProfile =
+        useSettingsStore.getState().system.permissionProfile;
+      const taskReadOnly = isExplicitReadOnlyTask(
+        dynamicOptions.taskPrompt ?? "",
+      );
+      const readOnlyPolicyLock =
+        permissionProfile === "read_only" || taskReadOnly;
+      generator.setReadOnlyPolicyLock(readOnlyPolicyLock);
+      if (mode === "chat") {
+        generator.setReadOnlyMode(readOnlyPolicyLock);
+      }
       if (mcpRuntime.warnings.length > 0) {
         console.warn("Some MCP servers are unavailable:", mcpRuntime.warnings);
       }
@@ -3897,6 +3921,7 @@ export function useGenerator({
             options.forcedSkillIds ?? [],
             {
               customSystemPromptSnapshot,
+              taskPrompt: content,
               promptWorkspaceMode: runWorkspace.promptWorkspaceMode,
               mode: runWorkspace.mode,
               profile: runWorkspace.profile,

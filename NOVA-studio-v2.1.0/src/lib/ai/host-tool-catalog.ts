@@ -196,11 +196,21 @@ function dynamicRecord(
   definition: ToolSet[string],
   providerOwned: boolean,
 ): HostToolRecord {
+  const annotations = (
+    definition as ToolSet[string] & {
+      annotations?: { readOnlyHint?: boolean };
+    }
+  ).annotations;
+  const approvedReadOnlyHint = annotations?.readOnlyHint === true;
   return freezeRecord({
     name,
     definition,
     source: providerOwned ? "network" : "mcp",
-    effects: providerOwned ? ["network"] : ["network", "write_runtime"],
+    effects: providerOwned
+      ? ["network"]
+      : approvedReadOnlyHint
+        ? ["network"]
+        : ["network", "write_runtime"],
     modes: ["chat", "plan"],
     profiles: ["default", "design"],
     platforms: ["web", "desktop", "mobile"],

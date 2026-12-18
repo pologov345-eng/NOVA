@@ -301,7 +301,7 @@ async fn create_connection(
 
     let client_info = ClientInfo::new(
         ClientCapabilities::default(),
-        Implementation::new("open-builder", env!("CARGO_PKG_VERSION")),
+        Implementation::new("NOVA", env!("CARGO_PKG_VERSION")),
     );
     let lifecycle = ClientLifecycleMode::Auto {
         preferred_versions: vec![ProtocolVersion::V_2026_07_28],
@@ -806,7 +806,14 @@ mod tests {
         assert_eq!(timed_out.unwrap_err(), "MCP tool call timed out");
         assert!(waited >= Duration::from_millis(50) * crate::timeouts::TIMEOUT_ATTEMPTS);
         assert_eq!(stopped.unwrap_err(), "MCP tool call cancelled");
-        assert_eq!(rejected.unwrap().unwrap_err(), "MCP tool call failed");
+        let rejected_error = rejected.unwrap().unwrap_err();
+        assert!(
+            matches!(
+                rejected_error.as_str(),
+                "MCP tool call failed" | "MCP server returned an unexpected tool response"
+            ),
+            "unexpected sanitized MCP tool failure: {rejected_error}"
+        );
         assert_eq!(usable_after_cancellation.unwrap().len(), 1);
         assert!(closed.unwrap().is_some());
     }

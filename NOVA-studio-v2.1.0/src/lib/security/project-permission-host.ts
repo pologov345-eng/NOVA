@@ -146,12 +146,8 @@ function recordBrokerAudit(
       event.reason === "session_grant" ? "allowed_session" : "bypassed";
     createRequestEntry(decision, {
       reason: event.reason,
-      outcome: event.reason === "broker_disabled" ? "bypassed" : undefined,
       authorityRevisionBefore: event.authorityRevision,
     });
-    if (event.reason === "broker_disabled") {
-      requestEntries.delete(event.request.requestId);
-    }
     return;
   }
   if (event.type === "execution_started") {
@@ -163,7 +159,11 @@ function recordBrokerAudit(
       updateRequestEntry(patch);
     } else {
       createRequestEntry(
-        event.lifetime === "session" ? "allowed_session" : "allowed_once",
+        event.lifetime === "bypass"
+          ? "bypassed"
+          : event.lifetime === "session"
+            ? "allowed_session"
+            : "allowed_once",
         patch,
       );
     }

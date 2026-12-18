@@ -1,5 +1,7 @@
 import {
+  checkResourceAllowed,
   ClientCredentialsProvider,
+  resourceUrlFromServerUrl,
   type OAuthClientInformationContext,
   type OAuthClientMetadata,
   type OAuthClientProvider,
@@ -81,20 +83,80 @@ async function defaultRedirect(url: URL): Promise<void> {
   }
   const popup = window.open(
     url.toString(),
-    "open-builder-mcp-oauth",
+    "nova-mcp-oauth",
     "popup,width=620,height=760",
   );
   if (!popup) window.location.assign(url.toString());
 }
 
 function isSecureOAuthUrl(url: URL): boolean {
-  return (
-    url.protocol === "https:" ||
-    (url.protocol === "http:" &&
-      (url.hostname === "127.0.0.1" ||
-        url.hostname === "localhost" ||
-        url.hostname === "[::1]"))
-  );
+  // OAuth authorization-server endpoints must use HTTPS. The localhost HTTP
+  // exception applies to native redirect URIs, not to issuer/auth/token URLs.
+  return url.protocol === "https:";
+}
+
+function assertSecureOAuthEndpoint(url: URL, label: string): void {
+  if (
+    !isSecureOAuthUrl(url) ||
+    url.username ||
+    url.password ||
+    url.hash
+  ) {
+    throw new Error(
+      `${label} must use HTTPS and contain no URL credentials or fragment.`,
+    );
+  }
+}
+
+function assertCredentialOAuthEndpoint(url: URL, label: string): void {
+  if (
+    url.protocol !== "https:" ||
+    url.username ||
+    url.password ||
+    url.hash
+  ) {
+    throw new Error(
+      `${label} must use HTTPS and contain no URL credentials or fragment.`,
+    );
+  }
+}
+
+/**
+ * Bind OAuth tokens to the exact MCP endpoint, not merely its origin. A
+ * same-origin path can represent a different protected resource and must not
+ * inherit this server's bearer token.
+ */
+function resourceUrlForServer(
+  serverUrl: string | URL,
+  ...candidates: (string | undefined)[]
+): URL {
+  const expected = resourceUrlFromServerUrl(serverUrl);
+  for (const candidate of candidates) {
+    if (
+      candidate &&
+      !checkResourceAllowed({
+        requestedResource: expected,
+        configuredResource: candidate,
+      })
+    ) {
+      throw new Error(
+        "OAuth resource must identify the MCP server or one of its parent resource paths.",
+      );
+    }
+  }
+  return expected;
+}
+
+function assertAuthorizationServerPkceSupport(
+  state: OAuthDiscoveryState,
+): void {
+  const methods =
+    state.authorizationServerMetadata?.code_challenge_methods_supported;
+  if (!Array.isArray(methods) || !methods.includes("S256")) {
+    throw new Error(
+      "MCP authorization server metadata must explicitly advertise S256 PKCE support.",
+    );
+  }
 }
 
 class PersistentAuthorizationCodeProvider implements OAuthClientProvider {
@@ -104,6 +166,9 @@ class PersistentAuthorizationCodeProvider implements OAuthClientProvider {
 
   constructor(private readonly options: McpOAuthProviderOptions) {
     this.config = options.config as McpAuthorizationCodeOAuthConfig;
+    if (this.config.issuer) {
+      assertSecureOAuthEndpoint(new URL(this.config.issuer), "OAuth issuer");
+    }
   }
 
   get redirectUrl(): URL {
@@ -121,7 +186,7 @@ class PersistentAuthorizationCodeProvider implements OAuthClientProvider {
   get clientMetadata(): OAuthClientMetadata {
     return {
       client_name: "NOVA",
-      client_uri: "https://github.com/xiangfa/open-builder",
+      client_uri: "https://github.com/pologov345-eng/NOVA",
       redirect_uris: [this.redirectUrl.toString()],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
@@ -179,6 +244,8 @@ class PersistentAuthorizationCodeProvider implements OAuthClientProvider {
   }
 
   async saveTokens(tokens: StoredOAuthTokens): Promise<void> {
+    this.pendingState = undefined;
+    this.pendingVerifier = undefined;
     this.config = {
       ...this.config,
       issuer: tokens.issuer || this.config.issuer,
@@ -191,10 +258,9 @@ class PersistentAuthorizationCodeProvider implements OAuthClientProvider {
   async redirectToAuthorization(url: URL): Promise<void> {
     const server = new URL(this.options.serverUrl);
     const issuer = this.config.issuer ? new URL(this.config.issuer) : url;
-    if (!isSecureOAuthUrl(url)) {
-      throw new Error(
-        "OAuth authorization endpoint must use HTTPS or a loopback HTTP address.",
-      );
+    assertSecureOAuthEndpoint(url, "OAuth authorization endpoint");
+    if (this.config.issuer) {
+      assertSecureOAuthEndpoint(issuer, "OAuth issuer");
     }
     if (issuer.origin !== server.origin) {
       const confirmed = await (this.options.confirmCrossOriginIssuer?.(
@@ -249,21 +315,16 @@ class PersistentAuthorizationCodeProvider implements OAuthClientProvider {
     serverUrl: string | URL,
     resource?: string,
   ): Promise<URL | undefined> {
-    const server = new URL(serverUrl);
-    const selected = resource
-      ? new URL(resource)
-      : this.config.resource
-        ? new URL(this.config.resource)
-        : server;
-    if (selected.origin !== server.origin) {
-      throw new Error("OAuth resource must match the MCP server origin.");
-    }
-    return selected;
+    return resourceUrlForServer(serverUrl, resource, this.config.resource);
   }
 
   async invalidateCredentials(
     scope: "all" | "client" | "tokens" | "verifier" | "discovery",
   ): Promise<void> {
+    if (scope === "all" || scope === "verifier") {
+      this.pendingState = undefined;
+      this.pendingVerifier = undefined;
+    }
     this.config = {
       ...this.config,
       ...(scope === "all" || scope === "client"
@@ -281,6 +342,7 @@ class PersistentAuthorizationCodeProvider implements OAuthClientProvider {
   }
 
   async saveDiscoveryState(state: OAuthDiscoveryState): Promise<void> {
+    assertAuthorizationServerPkceSupport(state);
     this.config = {
       ...this.config,
       discoveryState:
@@ -290,8 +352,10 @@ class PersistentAuthorizationCodeProvider implements OAuthClientProvider {
   }
 
   discoveryState(): OAuthDiscoveryState | undefined {
-    return this.config.discoveryState as unknown as
+    const state = this.config.discoveryState as unknown as
       OAuthDiscoveryState | undefined;
+    if (state) assertAuthorizationServerPkceSupport(state);
+    return state;
   }
 }
 
@@ -301,6 +365,15 @@ class PersistentClientCredentialsProvider implements OAuthClientProvider {
 
   constructor(private readonly options: McpOAuthProviderOptions) {
     this.config = options.config as McpClientCredentialsOAuthConfig;
+    if (this.config.issuer) {
+      assertSecureOAuthEndpoint(new URL(this.config.issuer), "OAuth issuer");
+    }
+    if (this.config.tokenEndpoint) {
+      assertCredentialOAuthEndpoint(
+        new URL(this.config.tokenEndpoint),
+        "OAuth token endpoint",
+      );
+    }
     this.inner = new ClientCredentialsProvider({
       clientId: this.config.clientId,
       clientSecret: this.config.clientSecret,
@@ -352,7 +425,11 @@ class PersistentClientCredentialsProvider implements OAuthClientProvider {
 
   prepareTokenRequest(scope?: string): URLSearchParams {
     const params = this.inner.prepareTokenRequest(scope);
-    if (this.config.resource) params.set("resource", this.config.resource);
+    const resource = resourceUrlForServer(
+      this.options.serverUrl,
+      this.config.resource,
+    );
+    params.set("resource", resource.toString());
     return params;
   }
 
@@ -388,8 +465,26 @@ export function validateOAuthCallbackState(
   now = Date.now(),
 ): void {
   const pending = config.pendingAuthorization;
+  const singleParameter = (name: string): string | null => {
+    const values = params.getAll(name);
+    if (values.length > 1) {
+      throw new Error("OAuth callback contains duplicate " + name + " parameters.");
+    }
+    return values[0] ?? null;
+  };
   const expected = pending?.state;
-  const actual = params.get("state");
+  const actual = singleParameter("state");
+  const code = singleParameter("code");
+  const error = singleParameter("error");
+  const errorDescription = singleParameter("error_description");
+  const errorUri = singleParameter("error_uri");
+  singleParameter("iss");
+  if (code !== null && error !== null) {
+    throw new Error("OAuth callback cannot contain both code and error.");
+  }
+  if (error === null && (errorDescription !== null || errorUri !== null)) {
+    throw new Error("OAuth callback error details require an error parameter.");
+  }
   if (!expected || !actual || expected !== actual) {
     throw new Error("OAuth callback state validation failed.");
   }

@@ -487,6 +487,7 @@ export interface GenerationBackend {
   setUntrustedReferenceContext(reference: string): void;
   setTools(tools: ToolSet): void;
   setReadOnlyMode(readOnly: boolean): void;
+  setReadOnlyPolicyLock(locked: boolean): void;
   setExecutionMode(mode: ExecutionMode): void;
   /** Reopen the immutable Host Tool Run after a manual grant revocation. */
   rotateProjectPermissionAuthority?(): void;

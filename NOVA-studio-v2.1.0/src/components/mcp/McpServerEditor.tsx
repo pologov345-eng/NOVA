@@ -80,7 +80,21 @@ export function McpServerEditor({
     Exclude<McpTransportType, "stdio">
   >(initialRemoteTransport);
   const [url, setUrl] = useState(initial?.url ?? "");
-  const [headers, setHeaders] = useState(recordToJson(initial?.headers));
+  const isInitialGitHubServer = initial?.url === "https://api.githubcopilot.com/mcp/";
+  const [githubToken, setGithubToken] = useState(
+    initial?.headers?.Authorization?.replace(/^Bearer\s+/i, "") ?? "",
+  );
+  const [headers, setHeaders] = useState(
+    recordToJson(
+      isInitialGitHubServer && initial?.headers
+        ? Object.fromEntries(
+            Object.entries(initial.headers).filter(
+              ([key]) => key.toLowerCase() !== "authorization",
+            ),
+          )
+        : initial?.headers,
+    ),
+  );
   const [authMode, setAuthMode] = useState<RemoteAuthMode>(() =>
     oauthMode(initial?.oauth, Boolean(initial?.headers)),
   );
@@ -126,6 +140,7 @@ export function McpServerEditor({
   const title = initial
     ? t.mcp.editor.editTitle.replace("{name}", initial.name)
     : t.mcp.editor.addTitle;
+  const isGitHubPreset = url.trim().replace(/\/$/, "") === "https://api.githubcopilot.com/mcp";
   const showClientCredentials = authMode === "client-credentials";
   const showAuthorizationCode = authMode === "authorization-code";
   const showOAuth = showClientCredentials || showAuthorizationCode;
@@ -138,6 +153,7 @@ export function McpServerEditor({
     if (!name.trim()) return false;
     if (kind === "stdio") return desktop && Boolean(command.trim());
     if (!url.trim()) return false;
+    if (isGitHubPreset && (!githubToken.trim() || authMode !== "headers")) return false;
     if (showClientCredentials) {
       return Boolean(
         clientId.trim() &&
@@ -153,8 +169,11 @@ export function McpServerEditor({
     }
     return true;
   }, [
+    authMode,
     clientId,
     clientMetadataUrl,
+    githubToken,
+    isGitHubPreset,
     clientRegistration,
     clientSecret,
     command,
@@ -238,7 +257,12 @@ export function McpServerEditor({
         url: url.trim(),
         headers:
           authMode !== "none"
-            ? parseRecordField(headers, t.mcp.editor.headers)
+            ? {
+                ...(parseRecordField(headers, t.mcp.editor.headers) ?? {}),
+                ...(isGitHubPreset
+                  ? { Authorization: `Bearer ${githubToken.trim()}` }
+                  : {}),
+              }
             : undefined,
         oauth: buildOAuth(),
         requestTimeoutMs: initial?.requestTimeoutMs,
@@ -275,6 +299,30 @@ export function McpServerEditor({
           )}
         </TabsList>
       </Tabs>
+
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-border/60 bg-background/60 p-3">
+        <div className="min-w-0">
+          <p className="text-sm font-medium">{t.mcp.editor.githubPreset}</p>
+          <p className="text-xs text-muted-foreground">{t.mcp.editor.githubPresetHint}</p>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() => {
+            setName("GitHub");
+            setUrl("https://api.githubcopilot.com/mcp/");
+            setRemoteTransport("streamable-http");
+            setAuthMode("headers");
+            setHeaders("{}");
+            setGithubToken("");
+            setKind("remote");
+          }}
+        >
+          {t.mcp.editor.githubPreset}
+        </Button>
+      </div>
 
       <div className="space-y-1.5">
         <Label htmlFor="mcp-server-name">{t.mcp.editor.name}</Label>
@@ -358,6 +406,32 @@ export function McpServerEditor({
               </SelectContent>
             </Select>
           </div>
+
+          {isGitHubPreset && authMode === "headers" && (
+            <div className="space-y-1.5 rounded-md border border-border/60 bg-background/60 p-3">
+              <Label htmlFor="mcp-github-token">{t.mcp.editor.githubToken}</Label>
+              <Input
+                id="mcp-github-token"
+                type="password"
+                value={githubToken}
+                disabled={busy}
+                autoComplete="new-password"
+                placeholder={t.mcp.editor.githubTokenPlaceholder}
+                onChange={(event) => setGithubToken(event.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">
+                {t.mcp.editor.githubTokenHint}{" "}
+                <a
+                  href="https://github.com/settings/personal-access-tokens/new"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="font-medium text-primary underline underline-offset-2"
+                >
+                  {t.mcp.editor.githubCreateToken}
+                </a>
+              </p>
+            </div>
+          )}
 
           {authMode !== "none" && (
             <div className="space-y-1.5">

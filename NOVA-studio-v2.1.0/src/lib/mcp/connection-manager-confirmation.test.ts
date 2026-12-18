@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMcpServerEntry } from "./validation";
+import { useMcpStore } from "../../store/mcp";
 import { captureMcpLifecycleEpoch } from "./revocation";
 
 interface CapturedRemoteOptions {
@@ -9,6 +10,7 @@ interface CapturedRemoteOptions {
     issuer: URL,
     server: URL,
   ) => boolean | Promise<boolean>;
+  redirectToAuthorization?: (url: URL) => void | Promise<void>;
 }
 
 const confirmation = vi.hoisted(() => ({ request: vi.fn() }));
@@ -20,14 +22,24 @@ vi.mock("../confirmation", () => ({
   requestConfirmation: confirmation.request,
 }));
 
-vi.mock("./remote-client", () => ({
-  McpNeedsAuthError: class McpNeedsAuthError extends Error {},
-  RemoteMcpClient: class RemoteMcpClient {
-    constructor(_entry: unknown, options: CapturedRemoteOptions) {
-      remote.options = options;
-    }
-  },
-}));
+vi.mock("./remote-client", () => {
+  class McpNeedsAuthError extends Error {}
+  return {
+    McpNeedsAuthError,
+    RemoteMcpClient: class RemoteMcpClient {
+      constructor(_entry: unknown, options: CapturedRemoteOptions) {
+        remote.options = options;
+      }
+      async connect() {
+        await remote.options?.redirectToAuthorization?.(
+          new URL("https://login.example.net/authorize"),
+        );
+        throw new McpNeedsAuthError();
+      }
+      async close() {}
+    },
+  };
+});
 
 vi.mock("./tauri-host", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./tauri-host")>();
@@ -47,9 +59,56 @@ vi.mock("./tauri-host", async (importOriginal) => {
 import { McpConnectionManager } from "./connection-manager";
 
 describe("MCP cross-origin issuer confirmation", () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    useMcpStore.setState({
+      globalEnabled: true,
+      servers: {},
+      runtime: {},
+      _hasHydrated: true,
+    });
+  });
+
   beforeEach(() => {
     confirmation.request.mockReset();
     remote.options = null;
+  });
+
+  it("rebuilds a lost web OAuth URL after reconnecting an unauthorized server", async () => {
+    const entry = createMcpServerEntry(
+      {
+        name: "OAuth MCP",
+        enabled: true,
+        transport: "streamable-http",
+        url: "https://mcp.example.com/rpc",
+        oauth: {
+          type: "authorization-code",
+          issuer: "https://login.example.net",
+          clientRegistration: "manual",
+          clientId: "nova-client",
+          scopes: [],
+        },
+      },
+      { id: "oauth-mcp-reconnect", now: 1 },
+    );
+    useMcpStore.setState({
+      globalEnabled: true,
+      servers: { [entry.id]: entry },
+      runtime: {},
+      _hasHydrated: true,
+    });
+    const popup = vi
+      .spyOn(window, "open")
+      .mockReturnValue({} as WindowProxy);
+    const manager = new McpConnectionManager();
+
+    await manager.authorizeServer(entry.id);
+
+    expect(popup).toHaveBeenCalledWith(
+      "https://login.example.net/authorize",
+      "nova-mcp-oauth",
+      "popup,width=620,height=760",
+    );
   });
 
   it("awaits and honors an asynchronous denial", async () => {

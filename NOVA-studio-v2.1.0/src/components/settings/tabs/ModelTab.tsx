@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Key, Globe, Cpu, RefreshCw } from "lucide-react";
+import { CheckCircle2, Key, Globe, Cpu, RefreshCw } from "lucide-react";
 import { useSettingsStore } from "../../../store/settings";
 import type { AISettings } from "../../../store/settings";
 import { Button } from "@/components/ui/button";
@@ -15,9 +15,12 @@ import {
 import { cn } from "@/lib/utils";
 import {
   fetchModelList,
+  API_PROVIDER_PRESETS,
   defaultModelForApiType,
   DEFAULT_BASE_URLS,
   resolveBaseURL,
+  isApiKeyOptional,
+  supportsModelCatalog,
 } from "@/lib/ai/provider-config";
 import type { ApiType } from "@/lib/ai/provider-config";
 import { useT } from "../../../i18n";
@@ -25,6 +28,7 @@ import type { ModelFieldErrors } from "../SettingsDialog";
 import { CapsuleGroup } from "@/components/ui/capsule-group";
 import { LocalAgentSettings } from "./LocalAgentSettings";
 import { isLocalAgentHost } from "../../../lib/local-agent/tauri";
+import { useApiSecretStorageStatusStore } from "../../../lib/secure-storage";
 import {
   Tooltip,
   TooltipContent,
@@ -37,6 +41,38 @@ const API_ENDPOINTS: Record<ApiType, string> = {
   anthropic: "/messages",
   google: "/models",
 };
+
+type ModelFetchErrorMessages = {
+  unauthorized: string;
+  forbidden: string;
+  notFound: string;
+  rateLimited: string;
+  server: string;
+  timeout: string;
+  tooLarge: string;
+  invalidResponse: string;
+  network: string;
+  generic: string;
+};
+
+function getModelFetchErrorMessage(
+  error: unknown,
+  messages: ModelFetchErrorMessages,
+): string {
+  const message = error instanceof Error ? error.message : String(error);
+  const status = /^HTTP (\d{3})$/.exec(message)?.[1];
+
+  if (status === "401") return messages.unauthorized;
+  if (status === "403") return messages.forbidden;
+  if (status === "404") return messages.notFound;
+  if (status === "429") return messages.rateLimited;
+  if (status && Number(status) >= 500) return messages.server;
+  if (error instanceof Error && error.name === "AbortError") return messages.timeout;
+  if (message.toLowerCase().includes("too large")) return messages.tooLarge;
+  if (error instanceof SyntaxError) return messages.invalidResponse;
+  if (error instanceof TypeError) return messages.network;
+  return messages.generic;
+}
 
 interface ModelTabProps {
   formData: AISettings;
@@ -52,6 +88,15 @@ export function ModelTab({
   runtimeChangeLocked = false,
 }: ModelTabProps) {
   const t = useT();
+  const secretStorageStatus = useApiSecretStorageStatusStore((state) => state.status);
+  const secretStorageHint =
+    secretStorageStatus === "secure"
+      ? t.settings.apiProfiles.storageDesktopHint
+      : secretStorageStatus === "unavailable"
+        ? t.settings.apiProfiles.storageUnavailableHint
+        : secretStorageStatus === "checking"
+          ? t.settings.apiProfiles.storageCheckingHint
+          : t.settings.apiProfiles.storageBrowserHint;
   const modelCache = useSettingsStore((s) => s.modelCache);
   const setModelCache = useSettingsStore((s) => s.setModelCache);
   const clearModelCache = useSettingsStore((s) => s.clearModelCache);
@@ -62,7 +107,12 @@ export function ModelTab({
     (s) => s.ensureLocalCliHostObservation,
   );
 
+  const canFetchModelCatalog = supportsModelCatalog(
+    formData.apiType,
+    formData.apiBaseUrl,
+  );
   const cacheHit =
+    canFetchModelCatalog &&
     modelCache &&
     modelCache.apiType === formData.apiType &&
     modelCache.apiBaseUrl === formData.apiBaseUrl &&
@@ -78,7 +128,10 @@ export function ModelTab({
   const [isCheckingLocalCliHost, setIsCheckingLocalCliHost] = useState(
     !localCliHostObservation,
   );
-  const loadingKeyRef = useRef<string>("");
+  const modelRequestControllerRef = useRef<AbortController | null>(null);
+  const [profileName, setProfileName] = useState("");
+  const [selectedProfileId, setSelectedProfileId] = useState("");
+  const apiProfiles = formData.apiProfiles ?? [];
 
   const inspectLocalCliHost = useCallback(
     async (forceRefresh = false) => {
@@ -101,25 +154,44 @@ export function ModelTab({
   }, [inspectLocalCliHost, localCliHostObservation]);
 
   const fetchModels = useCallback(async () => {
-    if (!formData.apiBaseUrl || !formData.apiKey) {
+    // A changed profile or a manual refresh supersedes the previous request.
+    modelRequestControllerRef.current?.abort();
+    modelRequestControllerRef.current = null;
+
+    if (!canFetchModelCatalog) {
       setModels([]);
       setFetchFailed(true);
       setFetchError(null);
+      setIsLoading(false);
+      setIsRefreshing(false);
+      return;
+    }
+
+    if (
+      !formData.apiBaseUrl ||
+      (!formData.apiKey.trim() && !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))
+    ) {
+      setModels([]);
+      setFetchFailed(true);
+      setFetchError(null);
+      setIsLoading(false);
+      setIsRefreshing(false);
       clearModelCache();
       return;
     }
-    const currentKey = `${formData.apiType}-${formData.apiBaseUrl}-${formData.apiKey}`;
-    if (loadingKeyRef.current === currentKey) return;
 
+    const controller = new AbortController();
+    modelRequestControllerRef.current = controller;
     setIsLoading(true);
     setIsRefreshing(true);
-    loadingKeyRef.current = currentKey;
     try {
       const ids = await fetchModelList(
         formData.apiType,
         formData.apiBaseUrl,
         formData.apiKey,
+        controller.signal,
       );
+      if (controller.signal.aborted) return;
       setModels(ids);
       setFetchFailed(false);
       setFetchError(null);
@@ -130,16 +202,20 @@ export function ModelTab({
         apiKey: formData.apiKey,
       });
     } catch (error) {
+      if (controller.signal.aborted) return;
       setModels([]);
       setFetchFailed(true);
       setFetchError(
-        (error instanceof Error ? error.message : String(error)).slice(0, 300),
+        getModelFetchErrorMessage(error, t.settings.apiProfiles.modelErrors),
       );
       clearModelCache();
     } finally {
-      loadingKeyRef.current = "";
-      setIsLoading(false);
-      setTimeout(() => setIsRefreshing(false), 600);
+      // An older request must never clear the loading state of its successor.
+      if (modelRequestControllerRef.current === controller) {
+        modelRequestControllerRef.current = null;
+        setIsLoading(false);
+        setTimeout(() => setIsRefreshing(false), 600);
+      }
     }
   }, [
     formData.apiType,
@@ -147,14 +223,35 @@ export function ModelTab({
     formData.apiKey,
     setModelCache,
     clearModelCache,
+    canFetchModelCatalog,
   ]);
 
   useEffect(() => {
-    if (formData.runtime !== "api") return;
-    if (!formData.apiBaseUrl || !formData.apiKey) {
+    modelRequestControllerRef.current?.abort();
+    modelRequestControllerRef.current = null;
+
+    if (formData.runtime !== "api") {
+      setIsLoading(false);
+      setIsRefreshing(false);
+      return;
+    }
+    if (!canFetchModelCatalog) {
       setModels([]);
       setFetchFailed(true);
       setFetchError(null);
+      setIsLoading(false);
+      setIsRefreshing(false);
+      return;
+    }
+    if (
+      !formData.apiBaseUrl ||
+      (!formData.apiKey.trim() && !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))
+    ) {
+      setModels([]);
+      setFetchFailed(true);
+      setFetchError(null);
+      setIsLoading(false);
+      setIsRefreshing(false);
       return;
     }
     const cached = useSettingsStore.getState().modelCache;
@@ -167,17 +264,25 @@ export function ModelTab({
       setModels(cached.models);
       setFetchFailed(false);
       setFetchError(null);
+      setIsLoading(false);
+      setIsRefreshing(false);
       return;
     }
     const timer = setTimeout(() => {
-      fetchModels();
+      void fetchModels();
     }, 500);
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      modelRequestControllerRef.current?.abort();
+      modelRequestControllerRef.current = null;
+    };
   }, [
     formData.runtime,
     formData.apiType,
     formData.apiBaseUrl,
     formData.apiKey,
+    fetchModels,
+    canFetchModelCatalog,
   ]);
 
   const handleApiTypeChange = (v: string) => {
@@ -288,7 +393,7 @@ export function ModelTab({
           <div className="space-y-2">
             <Label htmlFor="apiType">
               <Cpu size={16} className="inline mr-1" />
-              {t.settings.apiType?.label ?? "API Type"}
+              {t.settings.apiType?.label ?? "Тип API"}
             </Label>
             <Select
               value={formData.apiType}
@@ -299,29 +404,157 @@ export function ModelTab({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="openai-compatible">
-                  OpenAI Compatible{" "}
+                  {t.settings.apiType.openaiCompatible}{" "}
                   <span className="text-blue-500">/v1/chat/completions</span>
                 </SelectItem>
                 <SelectItem value="openai">
-                  OpenAI <span className="text-indigo-500">/v1/responses</span>
+                  {t.settings.apiType.openai} <span className="text-indigo-500">/v1/responses</span>
                 </SelectItem>
                 <SelectItem value="anthropic">
-                  Anthropic <span className="text-amber-500">/v1/messages</span>
+                  {t.settings.apiType.anthropic} <span className="text-amber-500">/v1/messages</span>
                 </SelectItem>
                 <SelectItem value="google">
-                  Google <span className="text-rose-500">/v1beta/models</span>
+                  {t.settings.apiType.google} <span className="text-rose-500">/v1beta/models</span>
                 </SelectItem>
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              {t.settings.apiType?.hint ?? "Select the API provider type"}
+              {t.settings.apiType?.hint ?? "Выберите формат API вашего провайдера."}
+            </p>
+          </div>
+
+          {formData.apiType === "openai-compatible" ? (
+            <div className="space-y-2">
+              <Label htmlFor="apiProviderPreset">{t.settings.apiProfiles.presetLabel}</Label>
+              <Select
+                value={
+                  API_PROVIDER_PRESETS.find(
+                    (preset) => preset.baseUrl && preset.baseUrl === formData.apiBaseUrl,
+                  )?.id ?? "custom"
+                }
+                onValueChange={(id) => {
+                  const preset = API_PROVIDER_PRESETS.find((item) => item.id === id);
+                  if (preset) {
+                    setFormData({ ...formData, apiBaseUrl: preset.baseUrl });
+                  }
+                }}
+              >
+                <SelectTrigger id="apiProviderPreset" className="w-full">
+                  <SelectValue placeholder={t.settings.apiProfiles.selectProvider} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="custom">{t.settings.apiProfiles.customProvider}</SelectItem>
+                  {API_PROVIDER_PRESETS.map((preset) => (
+                    <SelectItem key={preset.id} value={preset.id}>
+                      {preset.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <p className="text-xs text-muted-foreground">
+                {t.settings.apiProfiles.presetHint}
+              </p>
+            </div>
+          ) : null}
+
+          <div className="space-y-2 rounded-md border border-border p-3">
+            <Label htmlFor="apiProfile">{t.settings.apiProfiles.savedConnections}</Label>
+            <div className="flex gap-2">
+              <Select
+                value={selectedProfileId}
+                onValueChange={(id) => {
+                  const profile = apiProfiles.find((item) => item.id === id);
+                  if (!profile) return;
+                  setSelectedProfileId(id);
+                  setProfileName(profile.name);
+                  setFormData({
+                    ...formData,
+                    runtime: "api",
+                    apiType: profile.apiType,
+                    apiBaseUrl: profile.apiBaseUrl,
+                    model: profile.model,
+                    apiKey: profile.apiKey ?? "",
+                  });
+                  setModels([]);
+                  setFetchFailed(true);
+                  clearModelCache();
+                }}
+              >
+                <SelectTrigger id="apiProfile" className="w-full">
+                  <SelectValue placeholder={t.settings.apiProfiles.selectSaved} />
+                </SelectTrigger>
+                <SelectContent>
+                  {apiProfiles.map((profile) => (
+                    <SelectItem key={profile.id} value={profile.id}>
+                      {profile.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!selectedProfileId}
+                onClick={() => {
+                  setFormData({
+                    ...formData,
+                    apiProfiles: apiProfiles.filter((item) => item.id !== selectedProfileId),
+                  });
+                  setSelectedProfileId("");
+                  setProfileName("");
+                }}
+              >
+                {t.settings.apiProfiles.removeProfile}
+              </Button>
+            </div>
+            <div className="flex gap-2">
+              <Input
+                value={profileName}
+                onChange={(event) => setProfileName(event.target.value)}
+                placeholder={t.settings.apiProfiles.profileNamePlaceholder}
+                aria-label={t.settings.apiProfiles.profileNameLabel}
+              />
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={!profileName.trim() || !formData.apiBaseUrl.trim()}
+                onClick={() => {
+                  const profile = {
+                    id:
+                      selectedProfileId ||
+                      (typeof crypto !== "undefined" && "randomUUID" in crypto
+                        ? crypto.randomUUID()
+                        : `${Date.now()}-${Math.random().toString(36).slice(2)}`),
+                    name: profileName.trim(),
+                    apiType: formData.apiType,
+                    apiBaseUrl: formData.apiBaseUrl,
+                    model: formData.model,
+                    apiKey: formData.apiKey,
+                  };
+                  setFormData({
+                    ...formData,
+                    apiProfiles: selectedProfileId
+                      ? apiProfiles.map((item) =>
+                          item.id === selectedProfileId ? profile : item,
+                        )
+                      : [...apiProfiles, profile],
+                  });
+                  setSelectedProfileId(profile.id);
+                  setProfileName("");
+                }}
+              >
+                {t.settings.apiProfiles.saveProfile}
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {secretStorageHint}
             </p>
           </div>
 
           <div className="space-y-2">
             <Label htmlFor="apiKey">
               <Key size={16} className="inline mr-1" />
-              API Key
+              {t.settings.apiKey.label} {isApiKeyOptional(formData.apiType, formData.apiBaseUrl) ? t.settings.apiKey.localOptionalSuffix : ""}
             </Label>
             <Input
               id="apiKey"
@@ -335,7 +568,7 @@ export function ModelTab({
               placeholder="sk-..."
             />
             <p id="apiKey-hint" className="text-xs text-muted-foreground">
-              {t.settings.apiKey.hint}
+              {isApiKeyOptional(formData.apiType, formData.apiBaseUrl) ? t.settings.apiKey.localHint : t.settings.apiKey.hint}
             </p>
             {errors.apiKey && (
               <p
@@ -351,7 +584,7 @@ export function ModelTab({
           <div className="space-y-2">
             <Label htmlFor="apiBaseUrl">
               <Globe size={16} className="inline mr-1" />
-              API Base URL
+              {t.settings.apiBaseUrl.label}
             </Label>
             <Input
               id="apiBaseUrl"
@@ -454,7 +687,7 @@ export function ModelTab({
                   placeholder={t.settings.model.hint}
                   className="flex-1"
                 />
-                {formData.apiBaseUrl && formData.apiKey && (
+                {canFetchModelCatalog && formData.apiBaseUrl && (formData.apiKey.trim() || isApiKeyOptional(formData.apiType, formData.apiBaseUrl)) && (
                   <Tooltip>
                     <TooltipTrigger asChild>
                       <Button
@@ -491,11 +724,36 @@ export function ModelTab({
                 {errors.model}
               </p>
             )}
+            {!fetchFailed && models.length > 0 && (
+              <p role="status" className="flex items-center gap-1.5 text-xs text-emerald-600">
+                <CheckCircle2 size={14} />
+                API отвечает: получен список из {models.length} моделей.
+              </p>
+            )}
             {fetchError && (
               <p role="status" className="text-xs text-destructive break-words">
                 {t.settings.connectionFailed}: {fetchError}
               </p>
             )}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-full"
+              onClick={() => void fetchModels()}
+              disabled={
+                isLoading ||
+                !formData.apiBaseUrl.trim() ||
+                (!formData.apiKey.trim() &&
+                  !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))
+              }
+            >
+              <RefreshCw size={14} className={cn("mr-2", isLoading && "animate-spin")} />
+              {isLoading ? "Проверка API…" : "Проверить доступ к API"}
+            </Button>
+            <p className="text-xs text-muted-foreground">
+              Проверяется endpoint списка моделей; это не отправляет тестовый запрос генерации и не расходует токены модели.
+            </p>
           </div>
         </>
       )}

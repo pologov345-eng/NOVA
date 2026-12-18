@@ -13,6 +13,7 @@ const MAX_PROXY_RESPONSE_BYTES: usize = 25 * 1024 * 1024;
 const MAX_PROXY_REDIRECTS: usize = 5;
 const MAX_PROXY_ORIGINS: usize = 64;
 const MAX_PROXY_ORIGIN_BYTES: usize = 512;
+const DNS_LOOKUP_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(serde::Deserialize)]
 pub struct ProxyPolicy {
@@ -242,6 +243,32 @@ fn is_private_or_special_ip(ip: IpAddr) -> bool {
     }
 }
 
+fn validate_resolved_addresses(
+    host: &str,
+    addresses: &[SocketAddr],
+) -> Result<(), String> {
+    if addresses.is_empty() {
+        return Err("proxy DNS lookup returned no addresses".to_string());
+    }
+    let is_localhost = host.eq_ignore_ascii_case("localhost");
+    let contains_forbidden_address = addresses.iter().any(|address| {
+        if is_localhost {
+            // The localhost exception is only for loopback IPs. Never let a
+            // poisoned hosts file or resolver map this special name publicly.
+            !address.ip().is_loopback()
+        } else {
+            is_private_or_special_ip(address.ip())
+        }
+    });
+    if contains_forbidden_address {
+        return Err(
+            "proxy DNS result points to a non-loopback localhost or a private, loopback, link-local, or special address"
+                .to_string(),
+        );
+    }
+    Ok(())
+}
+
 pub(crate) async fn resolve_and_validate_target(
     url: &reqwest::Url,
 ) -> Result<Option<SocketAddr>, String> {
@@ -267,27 +294,17 @@ pub(crate) async fn resolve_and_validate_target(
         .ok_or_else(|| "proxy target URL has no known port".to_string())?;
     let host_owned = host.to_string();
     let lookup_host = host_owned.clone();
-    let addresses = tauri::async_runtime::spawn_blocking(move || {
+    let lookup = tauri::async_runtime::spawn_blocking(move || {
         (lookup_host.as_str(), port)
             .to_socket_addrs()
             .map(|iter| iter.collect::<Vec<_>>())
-    })
-    .await
-    .map_err(|error| format!("proxy DNS task failed: {error}"))?
-    .map_err(|error| format!("proxy DNS lookup failed: {error}"))?;
-    if addresses.is_empty() {
-        return Err("proxy DNS lookup returned no addresses".to_string());
-    }
-    if !host_owned.eq_ignore_ascii_case("localhost")
-        && addresses
-            .iter()
-            .any(|address| is_private_or_special_ip(address.ip()))
-    {
-        return Err(
-            "proxy DNS result points to a private, loopback, link-local, or special address"
-                .to_string(),
-        );
-    }
+    });
+    let addresses = tokio::time::timeout(DNS_LOOKUP_TIMEOUT, lookup)
+        .await
+        .map_err(|_| "proxy DNS lookup timed out".to_string())?
+        .map_err(|_| "proxy DNS task failed".to_string())?
+        .map_err(|_| "proxy DNS lookup failed".to_string())?;
+    validate_resolved_addresses(&host_owned, &addresses)?;
     Ok(addresses.first().copied())
 }
 
@@ -543,6 +560,34 @@ mod tests {
             allowed_hosts: origins.iter().map(|value| (*value).to_string()).collect(),
         })
         .unwrap();
+    }
+
+    #[test]
+    fn localhost_dns_must_resolve_only_to_loopback_addresses() {
+        let loopback = [
+            "127.0.0.1:80".parse().unwrap(),
+            "[::1]:80".parse().unwrap(),
+        ];
+        assert!(validate_resolved_addresses("localhost", &loopback).is_ok());
+
+        let poisoned = [
+            "127.0.0.1:80".parse().unwrap(),
+            "8.8.8.8:80".parse().unwrap(),
+        ];
+        assert!(validate_resolved_addresses("localhost", &poisoned).is_err());
+        assert!(validate_resolved_addresses("localhost", &[]).is_err());
+    }
+
+    #[test]
+    fn public_dns_names_must_not_resolve_to_special_addresses() {
+        let public = ["8.8.8.8:443".parse().unwrap()];
+        assert!(validate_resolved_addresses("api.example.com", &public).is_ok());
+
+        let mixed = [
+            "8.8.8.8:443".parse().unwrap(),
+            "127.0.0.1:443".parse().unwrap(),
+        ];
+        assert!(validate_resolved_addresses("api.example.com", &mixed).is_err());
     }
 
     #[test]

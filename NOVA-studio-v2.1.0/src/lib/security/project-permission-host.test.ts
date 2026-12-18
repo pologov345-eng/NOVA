@@ -114,7 +114,7 @@ describe("Host Project Permission Session", () => {
     expect(useProjectPermissionStore.getState().pending).toBeNull();
   });
 
-  it("keeps full-permission bypass available when audit storage fails", async () => {
+  it("fails closed when full-permission audit storage is unavailable", async () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("disk unavailable");
     });
@@ -127,7 +127,7 @@ describe("Host Project Permission Session", () => {
 
     await expect(
       session.authorize(authorizeInput(session, "local_cli")),
-    ).resolves.toMatchObject({ lifetime: "bypass" });
+    ).rejects.toMatchObject({ code: "permission_audit_unavailable" });
     expect(useProjectPermissionStore.getState().pending).toBeNull();
   });
 

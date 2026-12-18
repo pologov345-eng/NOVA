@@ -1,0 +1,438 @@
+import { invoke } from "@tauri-apps/api/core";
+import { create } from "zustand";
+
+const BROWSER_SECRET_STORAGE_KEY = "nova-api-secrets-v1";
+const API_SECRET_RECOVERY_STORAGE_KEY = "nova-api-secret-recovery-v1";
+const ACTIVE_API_SECRET_ACCOUNT = "nova.api.active";
+const nativeSecretCache = new Map<string, string | null>();
+type SecretStorageStatus = "checking" | "secure" | "browser" | "unavailable";
+
+interface SecretStorageStatusState {
+  status: SecretStorageStatus;
+  setStatus: (status: SecretStorageStatus) => void;
+}
+
+export const useApiSecretStorageStatusStore =
+  create<SecretStorageStatusState>((set) => ({
+    status: isNativeDesktopHost() ? "checking" : "browser",
+    setStatus: (status) => set({ status }),
+  }));
+
+export function isNativeDesktopHost(): boolean {
+  if (typeof window === "undefined" || !("__TAURI_INTERNALS__" in window)) {
+    return false;
+  }
+  const userAgent = typeof navigator === "undefined" ? "" : navigator.userAgent;
+  return !/(Android|iPhone|iPad|iPod)/i.test(userAgent);
+}
+
+function profileAccount(profileId: string): string {
+  return `nova.api.profile.${profileId}`;
+}
+
+function readBrowserSecrets(): Record<string, string> {
+  if (typeof localStorage === "undefined") return {};
+  try {
+    const value = localStorage.getItem(BROWSER_SECRET_STORAGE_KEY);
+    if (!value) return {};
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter(
+        ([key, secret]) => key.startsWith("nova.api.") && typeof secret === "string",
+      ),
+    );
+  } catch {
+    return {};
+  }
+}
+
+async function getApiSecret(account: string): Promise<string | null> {
+  if (isNativeDesktopHost()) {
+    if (nativeSecretCache.has(account)) {
+      return nativeSecretCache.get(account) ?? null;
+    }
+    const secret = await invoke<string | null>("get_app_secret", { account });
+    nativeSecretCache.set(account, secret);
+    return secret;
+  }
+  return readBrowserSecrets()[account] ?? null;
+}
+
+async function setApiSecret(account: string, secret: string): Promise<void> {
+  if (isNativeDesktopHost()) {
+    if (nativeSecretCache.get(account) === secret) return;
+    await invoke<void>("set_app_secret", { account, secret });
+    nativeSecretCache.set(account, secret);
+    return;
+  }
+  const secrets = readBrowserSecrets();
+  secrets[account] = secret;
+  localStorage.setItem(BROWSER_SECRET_STORAGE_KEY, JSON.stringify(secrets));
+}
+
+async function deleteApiSecret(account: string): Promise<void> {
+  if (isNativeDesktopHost()) {
+    const existing = await getApiSecret(account);
+    if (existing !== null) {
+      await invoke<void>("delete_app_secret", { account });
+    }
+    nativeSecretCache.set(account, null);
+    return;
+  }
+  const secrets = readBrowserSecrets();
+  if (!(account in secrets)) return;
+  delete secrets[account];
+  if (Object.keys(secrets).length === 0) {
+    localStorage.removeItem(BROWSER_SECRET_STORAGE_KEY);
+  } else {
+    localStorage.setItem(BROWSER_SECRET_STORAGE_KEY, JSON.stringify(secrets));
+  }
+}
+
+interface PersistedApiProfile {
+  id?: string;
+  apiKey?: string;
+  [key: string]: unknown;
+}
+
+interface PersistedAISettings {
+  apiKey?: string;
+  apiProfiles?: PersistedApiProfile[];
+  [key: string]: unknown;
+}
+
+interface PersistedSettingsEnvelope {
+  state?: {
+    ai?: PersistedAISettings;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
+
+function parseEnvelope(value: string | null): PersistedSettingsEnvelope | null {
+  if (!value) return null;
+  try {
+    const parsed: unknown = JSON.parse(value);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    return parsed as PersistedSettingsEnvelope;
+  } catch {
+    return null;
+  }
+}
+
+function profileIds(ai: PersistedAISettings | undefined): string[] {
+  return Array.isArray(ai?.apiProfiles)
+    ? ai.apiProfiles
+        .map((profile) => profile.id)
+        .filter((id): id is string => typeof id === "string" && id.length > 0)
+    : [];
+}
+
+interface ApiSecretRecoveryMarker {
+  settingsKey: string;
+  removeSettings: boolean;
+  actions: Record<string, "set" | "delete">;
+}
+
+function readApiSecretRecoveryMarker(): ApiSecretRecoveryMarker | null {
+  try {
+    const raw = localStorage.getItem(API_SECRET_RECOVERY_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const marker = parsed as Partial<ApiSecretRecoveryMarker>;
+    if (typeof marker.settingsKey !== "string" || typeof marker.removeSettings !== "boolean" || !marker.actions || typeof marker.actions !== "object" || Array.isArray(marker.actions)) return null;
+    const actions = Object.fromEntries(Object.entries(marker.actions).filter(([account, action]) => account.startsWith("nova.api.") && (action === "set" || action === "delete"))) as Record<string, "set" | "delete">;
+    return { settingsKey: marker.settingsKey, removeSettings: marker.removeSettings, actions };
+  } catch {
+    return null;
+  }
+}
+
+function persistApiSecretRecoveryMarker(settingsKey: string, actions: Record<string, "set" | "delete">, removeSettings = false): void {
+  localStorage.setItem(API_SECRET_RECOVERY_STORAGE_KEY, JSON.stringify({ settingsKey, removeSettings, actions } satisfies ApiSecretRecoveryMarker));
+}
+
+function desiredSecretActions(nextAI: PersistedAISettings, previousAI: PersistedAISettings | undefined): Record<string, "set" | "delete"> {
+  const actions: Record<string, "set" | "delete"> = {
+    [ACTIVE_API_SECRET_ACCOUNT]: typeof nextAI.apiKey === "string" && nextAI.apiKey.length > 0 ? "set" : "delete",
+  };
+  const nextIds = new Set(profileIds(nextAI));
+  for (const profile of Array.isArray(nextAI.apiProfiles) ? nextAI.apiProfiles : []) {
+    if (typeof profile.id !== "string" || !profile.id) continue;
+    actions[profileAccount(profile.id)] = typeof profile.apiKey === "string" && profile.apiKey.length > 0 ? "set" : "delete";
+  }
+  for (const id of profileIds(previousAI)) {
+    if (!nextIds.has(id)) actions[profileAccount(id)] = "delete";
+  }
+  return actions;
+}
+
+async function recoverPendingApiSecretSync(settingsKey: string, ai: PersistedAISettings): Promise<boolean> {
+  const marker = readApiSecretRecoveryMarker();
+  if (!marker || marker.settingsKey !== settingsKey) return false;
+  if (marker.removeSettings) {
+    for (const account of Object.keys(marker.actions)) await deleteApiSecret(account);
+    localStorage.removeItem(settingsKey);
+    localStorage.removeItem(API_SECRET_RECOVERY_STORAGE_KEY);
+    return true;
+  }
+  const profiles = Array.isArray(ai.apiProfiles) ? ai.apiProfiles : [];
+  for (const [account, action] of Object.entries(marker.actions)) {
+    if (action === "delete") {
+      await deleteApiSecret(account);
+      continue;
+    }
+    const secret = account === ACTIVE_API_SECRET_ACCOUNT ? ai.apiKey : profiles.find((profile) => profileAccount(String(profile.id ?? "")) === account)?.apiKey;
+    if (typeof secret !== "string" || secret.length === 0) throw new Error("Cannot recover missing API secret for " + account);
+    await setApiSecret(account, secret);
+  }
+  localStorage.removeItem(API_SECRET_RECOVERY_STORAGE_KEY);
+  return false;
+}
+
+function stripApiSecrets(ai: PersistedAISettings): PersistedAISettings {
+  const apiProfiles = Array.isArray(ai.apiProfiles)
+    ? ai.apiProfiles.map((profile) => {
+        const { apiKey: _apiKey, ...safeProfile } = profile;
+        return safeProfile;
+      })
+    : ai.apiProfiles;
+  return { ...ai, apiKey: "", apiProfiles };
+}
+
+async function hydrateApiSecrets(ai: PersistedAISettings): Promise<PersistedAISettings> {
+  const profiles = Array.isArray(ai.apiProfiles) ? ai.apiProfiles : [];
+  const accounts = [
+    ACTIVE_API_SECRET_ACCOUNT,
+    ...profiles.map((profile) => profileAccount(String(profile.id ?? ""))),
+  ];
+  const storedSecrets = await Promise.all(accounts.map(getApiSecret));
+  const legacySecrets = [
+    typeof ai.apiKey === "string" ? ai.apiKey : "",
+    ...profiles.map((profile) =>
+      typeof profile.apiKey === "string" ? profile.apiKey : "",
+    ),
+  ];
+  // A non-empty legacy value means the previous Keychain write did not
+  // complete and the full settings value was deliberately retained as the
+  // recovery copy. Prefer that value, then retry synchronizing it to Keychain.
+  const resolvedSecrets = storedSecrets.map(
+    (stored, index) => legacySecrets[index] || stored || "",
+  );
+
+  for (let index = 0; index < accounts.length; index += 1) {
+    const legacySecret = legacySecrets[index];
+    if (legacySecret && storedSecrets[index] !== legacySecret) {
+      await setApiSecret(accounts[index], legacySecret);
+    }
+  }
+
+  return {
+    ...ai,
+    apiKey: resolvedSecrets[0] ?? "",
+    apiProfiles: profiles.map((profile, index) => ({
+      ...profile,
+      apiKey: resolvedSecrets[index + 1] ?? "",
+    })),
+  };
+}
+
+async function syncApiSecrets(
+  nextAI: PersistedAISettings,
+  previousAI: PersistedAISettings | undefined,
+): Promise<void> {
+  const nextProfiles = Array.isArray(nextAI.apiProfiles) ? nextAI.apiProfiles : [];
+  const affectedAccounts = [
+    ACTIVE_API_SECRET_ACCOUNT,
+    ...new Set([
+      ...profileIds(previousAI),
+      ...profileIds(nextAI),
+    ]).values(),
+  ];
+  const previousSecrets = await Promise.all(affectedAccounts.map(getApiSecret));
+
+  try {
+    if (typeof nextAI.apiKey === "string" && nextAI.apiKey.length > 0) {
+      await setApiSecret(ACTIVE_API_SECRET_ACCOUNT, nextAI.apiKey);
+    } else {
+      await deleteApiSecret(ACTIVE_API_SECRET_ACCOUNT);
+    }
+
+    for (const profile of nextProfiles) {
+      const id = typeof profile.id === "string" ? profile.id : "";
+      if (!id) continue;
+      if (typeof profile.apiKey === "string" && profile.apiKey.length > 0) {
+        await setApiSecret(profileAccount(id), profile.apiKey);
+      } else {
+        await deleteApiSecret(profileAccount(id));
+      }
+    }
+
+    const nextIds = new Set(profileIds(nextAI));
+    for (const id of profileIds(previousAI)) {
+      if (!nextIds.has(id)) await deleteApiSecret(profileAccount(id));
+    }
+  } catch (writeError) {
+    const rollbackFailures: string[] = [];
+    for (let index = 0; index < affectedAccounts.length; index += 1) {
+      const account = affectedAccounts[index];
+      const previousSecret = previousSecrets[index];
+      try {
+        if (previousSecret === null) {
+          await deleteApiSecret(account);
+        } else {
+          await setApiSecret(account, previousSecret);
+        }
+      } catch (rollbackError) {
+        rollbackFailures.push(
+          `${account}: ${rollbackError instanceof Error ? rollbackError.message : String(rollbackError)}`,
+        );
+      }
+    }
+
+    const originalMessage =
+      writeError instanceof Error ? writeError.message : String(writeError);
+    if (rollbackFailures.length > 0) {
+      throw new Error(
+        `API secret update failed: ${originalMessage}. Rollback also failed for: ${rollbackFailures.join("; ")}`,
+      );
+    }
+    throw writeError;
+  }
+}
+
+function setStorageStatus(status: SecretStorageStatus): void {
+  useApiSecretStorageStatusStore.getState().setStatus(status);
+}
+
+export function createApiSecretAwareStorage() {
+  return {
+    getItem: async (name: string): Promise<string | null> => {
+      const raw = localStorage.getItem(name);
+      const envelope = parseEnvelope(raw);
+      const ai = envelope?.state?.ai;
+
+      if (!raw || !envelope || !ai) {
+        if (isNativeDesktopHost()) {
+          try {
+            await getApiSecret("nova.api.probe");
+            setStorageStatus("secure");
+          } catch {
+            setStorageStatus("unavailable");
+          }
+        } else {
+          setStorageStatus("browser");
+        }
+        return raw;
+      }
+
+      try {
+        const settingsWereRemoved = await recoverPendingApiSecretSync(name, ai);
+        if (settingsWereRemoved) {
+          setStorageStatus(isNativeDesktopHost() ? "secure" : "browser");
+          return null;
+        }
+        const hydratedAI = await hydrateApiSecrets(ai);
+        const sanitizedEnvelope: PersistedSettingsEnvelope = {
+          ...envelope,
+          state: {
+            ...envelope.state,
+            ai: stripApiSecrets(hydratedAI),
+          },
+        };
+        localStorage.setItem(name, JSON.stringify(sanitizedEnvelope));
+        setStorageStatus(isNativeDesktopHost() ? "secure" : "browser");
+        return JSON.stringify({
+          ...envelope,
+          state: { ...envelope.state, ai: hydratedAI },
+        });
+      } catch {
+        setStorageStatus(isNativeDesktopHost() ? "unavailable" : "browser");
+        // Preserve legacy data if migration to the OS store fails, rather than
+        // silently destroying a user's only copy of an existing API key.
+        return raw;
+      }
+    },
+
+    setItem: async (name: string, value: string): Promise<void> => {
+      const nextEnvelope = parseEnvelope(value);
+      const nextAI = nextEnvelope?.state?.ai;
+      if (!nextEnvelope || !nextAI) {
+        localStorage.setItem(name, value);
+        return;
+      }
+
+      const previousAI = parseEnvelope(localStorage.getItem(name))?.state?.ai;
+      try {
+        await syncApiSecrets(nextAI, previousAI);
+        setStorageStatus(isNativeDesktopHost() ? "secure" : "browser");
+      } catch {
+        try {
+          persistApiSecretRecoveryMarker(name, desiredSecretActions(nextAI, previousAI));
+        } catch {
+          // Retaining the full settings value below is still the primary recovery copy.
+        }
+        setStorageStatus(isNativeDesktopHost() ? "unavailable" : "browser");
+        // Keep the user's only remaining copy if the OS keyring is unavailable.
+        // The settings UI reports this fallback so the user can resolve it.
+        localStorage.setItem(name, value);
+        return;
+      }
+
+      if (readApiSecretRecoveryMarker()?.settingsKey === name) {
+        localStorage.removeItem(API_SECRET_RECOVERY_STORAGE_KEY);
+      }
+      const sanitizedEnvelope: PersistedSettingsEnvelope = {
+        ...nextEnvelope,
+        state: {
+          ...nextEnvelope.state,
+          ai: stripApiSecrets(nextAI),
+        },
+      };
+      localStorage.setItem(name, JSON.stringify(sanitizedEnvelope));
+    },
+
+    removeItem: async (name: string): Promise<void> => {
+      const previousAI = parseEnvelope(localStorage.getItem(name))?.state?.ai;
+      const accounts = [
+        ACTIVE_API_SECRET_ACCOUNT,
+        ...profileIds(previousAI).map(profileAccount),
+      ];
+      try {
+        // Read every secret before deleting anything so a failed keyring read
+        // cannot leave settings without the credentials needed to restore them.
+        const secrets = await Promise.all(accounts.map(getApiSecret));
+        try {
+          for (const account of accounts) {
+            await deleteApiSecret(account);
+          }
+        } catch (error) {
+          // Keyring deletion is not transactional. Restore the snapshot if a
+          // later delete fails, and retain settings as the last recovery path.
+          await Promise.all(
+            accounts.map(async (account, index) => {
+              const secret = secrets[index];
+              if (secret !== null) await setApiSecret(account, secret);
+            }),
+          );
+          throw error;
+        }
+        setStorageStatus(isNativeDesktopHost() ? "secure" : "browser");
+      } catch {
+        try {
+          persistApiSecretRecoveryMarker(name, Object.fromEntries(accounts.map((account) => [account, "delete" as const])), true);
+        } catch {
+          // Keep the settings intact if even the recovery marker cannot be saved.
+        }
+        setStorageStatus(isNativeDesktopHost() ? "unavailable" : "browser");
+        return;
+      }
+      if (readApiSecretRecoveryMarker()?.settingsKey === name) {
+        localStorage.removeItem(API_SECRET_RECOVERY_STORAGE_KEY);
+      }
+      localStorage.removeItem(name);
+    },
+  };
+}

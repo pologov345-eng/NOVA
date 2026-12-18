@@ -5,16 +5,38 @@ const sdk = vi.hoisted(() => ({
   connect: vi.fn(),
   streamable: vi.fn(),
   sse: vi.fn(),
+  finishAuth: vi.fn(),
+  closeTransport: vi.fn(),
+  unauthorized: undefined as unknown,
 }));
 
 vi.mock("@modelcontextprotocol/client", () => {
   class Client {
-    connect = sdk.connect;
-    close = vi.fn();
+    private transport?: {
+      close: () => Promise<void>;
+    };
+    connect = async (transport: unknown, ...args: unknown[]) => {
+      this.transport = transport as { close: () => Promise<void> };
+      return sdk.connect(transport, ...args);
+    };
+    close = vi.fn(async () => {
+      await this.transport?.close();
+    });
+    listTools = vi.fn().mockResolvedValue({ tools: [] });
+    getInstructions = vi.fn();
+    callTool = vi.fn();
   }
   class StreamableHTTPClientTransport {
+    readonly options: Record<string, any>;
     constructor(...args: unknown[]) {
+      this.options = (args[1] ?? {}) as Record<string, any>;
       sdk.streamable(...args);
+    }
+    finishAuth(params: URLSearchParams) {
+      return sdk.finishAuth(this, params);
+    }
+    close() {
+      return sdk.closeTransport(this);
     }
   }
   class SSEClientTransport {
@@ -46,17 +68,22 @@ vi.mock("@modelcontextprotocol/client", () => {
     StreamableHTTPClientTransport,
     SSEClientTransport,
     ClientCredentialsProvider,
-    UnauthorizedError: { isInstance: () => false },
+    UnauthorizedError: {
+      isInstance: (error: unknown) => error === sdk.unauthorized,
+    },
   };
 });
 
-import { RemoteMcpClient } from "./remote-client";
+import { McpNeedsAuthError, RemoteMcpClient } from "./remote-client";
 
 describe("remote MCP transport selection", () => {
   beforeEach(() => {
     sdk.connect.mockReset();
     sdk.streamable.mockClear();
     sdk.sse.mockClear();
+    sdk.finishAuth.mockReset();
+    sdk.closeTransport.mockReset();
+    sdk.unauthorized = undefined;
     sdk.connect.mockRejectedValue(new Error("HTTP 403"));
   });
 
@@ -90,5 +117,64 @@ describe("remote MCP transport selection", () => {
     );
     expect(sdk.sse).toHaveBeenCalledOnce();
     expect(sdk.streamable).not.toHaveBeenCalled();
+  });
+
+  it("finishes OAuth on the started transport and reconnects with a fresh transport", async () => {
+    const state = "oauth-state-fixture";
+    const entry = createMcpServerEntry(
+      {
+        name: "OAuth remote",
+        transport: "streamable-http",
+        url: "https://mcp.example.com/rpc",
+        oauth: {
+          type: "authorization-code",
+          issuer: "https://auth.example.com",
+          clientRegistration: "manual",
+          clientId: "nova-client",
+          scopes: [],
+          pendingAuthorization: {
+            state,
+            codeVerifier: "fixture-pkce-verifier",
+            createdAt: Date.now(),
+          },
+        },
+      },
+      { id: "oauth-remote" },
+    );
+    const client = new RemoteMcpClient(entry);
+    const unauthorized = new Error("authorization required");
+    sdk.unauthorized = unauthorized;
+    sdk.connect
+      .mockRejectedValueOnce(unauthorized)
+      .mockResolvedValueOnce(undefined);
+    sdk.finishAuth.mockImplementation(async (transport, params) => {
+      expect(params.get("code")).toBe("fixture-authorization-code");
+      await transport.options.authProvider.saveTokens({
+        access_token: "fixture-access-token",
+        token_type: "Bearer",
+        issuer: "https://auth.example.com",
+      });
+    });
+
+    await expect(client.connect()).rejects.toBeInstanceOf(McpNeedsAuthError);
+    const authorizationTransport = sdk.connect.mock.calls[0][0];
+    const discovery = await client.finishAuthorization(
+      new URLSearchParams({
+        state,
+        code: "fixture-authorization-code",
+      }),
+    );
+    const connectedTransport = sdk.connect.mock.calls[1][0];
+
+    expect(sdk.finishAuth).toHaveBeenCalledOnce();
+    expect(sdk.finishAuth).toHaveBeenCalledWith(
+      authorizationTransport,
+      expect.any(URLSearchParams),
+    );
+    expect(sdk.closeTransport).toHaveBeenCalledOnce();
+    expect(sdk.streamable).toHaveBeenCalledTimes(2);
+    expect(connectedTransport).not.toBe(authorizationTransport);
+    expect(discovery.tools).toEqual([]);
+    await client.close();
   });
 });

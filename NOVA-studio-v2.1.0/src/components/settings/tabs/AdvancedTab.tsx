@@ -7,7 +7,7 @@ import {
   ShieldAlert,
   TerminalSquare,
 } from "lucide-react";
-import type { SystemSettings } from "../../../store/settings";
+import type { PermissionProfile, SystemSettings } from "../../../store/settings";
 import {
   clearProxyLog,
   getProxyLog,
@@ -26,11 +26,14 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useT } from "../../../i18n";
 
-interface FullPermissionsLabels {
+interface PermissionProfileLabels {
   label: string;
-  on: string;
-  off: string;
-  hint: string;
+  task: string;
+  readOnly: string;
+  trustedWork: string;
+  taskHint: string;
+  readOnlyHint: string;
+  trustedWorkHint: string;
   stopFirst: string;
 }
 
@@ -61,19 +64,22 @@ export interface AdvancedTabProps {
   setForm: (value: SystemSettings) => void;
   customSystemPromptError?: string;
   runtimeChangeLocked?: boolean;
-  fullPermissionsLabels?: Partial<FullPermissionsLabels>;
+  permissionProfileLabels?: Partial<PermissionProfileLabels>;
   imageCompressionQualityDraft?: string;
   onImageCompressionQualityDraftChange?: (value: string) => void;
 }
 
 const CUSTOM_SYSTEM_PROMPT_ID = "custom-system-prompt";
-const FULL_PERMISSIONS_HINT_ID = "full-permissions-hint";
-const DEFAULT_FULL_PERMISSIONS_LABELS: FullPermissionsLabels = {
-  label: "Full permissions",
-  on: "Enabled",
-  off: "Disabled",
-  hint: "Allow destructive project file operations without a permission prompt. Other safety checks still apply.",
-  stopFirst: "Stop the current task before changing full permissions.",
+const PERMISSION_PROFILE_HINT_ID = "permission-profile-hint";
+const DEFAULT_PERMISSION_PROFILE_LABELS: PermissionProfileLabels = {
+  label: "Permission profile",
+  task: "By task",
+  readOnly: "Read only",
+  trustedWork: "Work mode",
+  taskHint: "NOVA follows the wording of each request: inspection stays read-only; requested changes can edit the project.",
+  readOnlyHint: "Blocks project file changes, command execution, and package installation for every task.",
+  trustedWorkHint: "Keeps task-based read-only behavior, but skips extra prompts for destructive project-file operations. Other safety checks remain active.",
+  stopFirst: "Stop the current task before changing the permission profile.",
 };
 
 export function AdvancedTab({
@@ -81,18 +87,22 @@ export function AdvancedTab({
   setForm,
   customSystemPromptError,
   runtimeChangeLocked = false,
-  fullPermissionsLabels,
+  permissionProfileLabels,
   imageCompressionQualityDraft,
   onImageCompressionQualityDraftChange,
 }: AdvancedTabProps) {
   const t = useT();
-  const permissionsLabels = {
-    ...DEFAULT_FULL_PERMISSIONS_LABELS,
-    ...fullPermissionsLabels,
+  const profileLabels = {
+    ...DEFAULT_PERMISSION_PROFILE_LABELS,
+    ...permissionProfileLabels,
   };
-  const fullPermissionsHint = runtimeChangeLocked
-    ? permissionsLabels.stopFirst
-    : permissionsLabels.hint;
+  const permissionProfileHint = runtimeChangeLocked
+    ? profileLabels.stopFirst
+    : form.permissionProfile === "read_only"
+      ? profileLabels.readOnlyHint
+      : form.permissionProfile === "trusted_work"
+        ? profileLabels.trustedWorkHint
+        : profileLabels.taskHint;
   const [proxyLog, setProxyLog] = useState<ProxyLogEntry[]>(() =>
     getProxyLog(),
   );
@@ -284,33 +294,37 @@ export function AdvancedTab({
       <div className="space-y-2">
         <Label>
           <ShieldAlert size={16} className="inline mr-1" />
-          {permissionsLabels.label}
+          {profileLabels.label}
         </Label>
         <CapsuleGroup
           label={
             runtimeChangeLocked
-              ? `${permissionsLabels.label}. ${permissionsLabels.stopFirst}`
-              : permissionsLabels.label
+              ? `${profileLabels.label}. ${profileLabels.stopFirst}`
+              : profileLabels.label
           }
-          value={form.permissionBrokerBypassEnabled ? "on" : "off"}
-          onChange={(value) =>
+          value={form.permissionProfile}
+          onChange={(value) => {
+            const permissionProfile = value as PermissionProfile;
             setForm({
               ...form,
-              permissionBrokerBypassEnabled: value === "on",
-            })
-          }
+              permissionProfile,
+              permissionBrokerBypassEnabled:
+                permissionProfile === "trusted_work",
+            });
+          }}
           disabled={runtimeChangeLocked}
           options={[
-            { value: "on", label: permissionsLabels.on },
-            { value: "off", label: permissionsLabels.off },
+            { value: "task", label: profileLabels.task },
+            { value: "read_only", label: profileLabels.readOnly },
+            { value: "trusted_work", label: profileLabels.trustedWork },
           ]}
         />
         <p
-          id={FULL_PERMISSIONS_HINT_ID}
+          id={PERMISSION_PROFILE_HINT_ID}
           className="text-xs text-muted-foreground"
           role="note"
         >
-          {fullPermissionsHint}
+          {permissionProfileHint}
         </p>
       </div>
 
