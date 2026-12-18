@@ -97,6 +97,45 @@ describe("Host Project Permission Session", () => {
     },
   );
 
+  it("rolls back a session grant when approval audit persistence fails", async () => {
+    let writes = 0;
+    const nativeSetItem = Storage.prototype.setItem;
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+      this: Storage,
+      key: string,
+      value: string,
+    ) {
+      writes += 1;
+      if (writes === 2) throw new Error("approval audit unavailable");
+      return nativeSetItem.call(this, key, value);
+    });
+    const session = createHostProjectPermissionSession({
+      conversationId: "conversation-approval-audit",
+      platform: "web",
+      runtime: "api",
+      bypassEnabled: false,
+    });
+    const authorization = session.authorize(authorizeInput(session, "api"));
+    await vi.waitFor(() =>
+      expect(useProjectPermissionStore.getState().pending).not.toBeNull(),
+    );
+    useProjectPermissionStore
+      .getState()
+      .submitDecision(
+        useProjectPermissionStore.getState().pending!.request.requestId,
+        { kind: "allow_session", scope: { kind: "project" } },
+      );
+
+    await expect(authorization).rejects.toMatchObject({
+      code: "permission_audit_unavailable",
+    });
+    expect(session.authority().grants).toEqual([]);
+    expect(getPermissionActivity("conversation-approval-audit")).toEqual([
+      expect.objectContaining({ decision: "requested" }),
+      expect.objectContaining({ tool: "project_permission_authority" }),
+    ]);
+  });
+
   it("fails closed before prompting when required audit storage is unavailable", async () => {
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
       throw new Error("disk unavailable");
