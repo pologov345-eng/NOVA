@@ -36,18 +36,18 @@ jobs:
           python3 --version
 
       - name: Получить исходный код
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6 # v4
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Установить pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1 # v4
         with:
           version: 10
 
       - name: Установить Node.js
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0 # v4
         with:
           node-version: 24
           cache: pnpm
@@ -65,10 +65,6 @@ jobs:
       - name: Подготовить иконки NOVA из нового логотипа
         working-directory: NOVA-studio-v2.1.0
         run: python3 scripts/generate-apple-icons.py
-
-      - name: Собрать ресурсы интерфейса
-        working-directory: NOVA-studio-v2.1.0
-        run: pnpm build
 
       - name: Проверить актуальность Cargo.lock
         run: cargo metadata --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --format-version 1 --locked > /dev/null
@@ -95,7 +91,7 @@ jobs:
 
       - name: Собрать приложение NOVA для Apple Silicon
         working-directory: NOVA-studio-v2.1.0
-        run: pnpm tauri build --target aarch64-apple-darwin
+        run: pnpm tauri build --target aarch64-apple-darwin --bundles app,dmg
 
       - name: Проверить синтаксис валидатора macOS-пакетов
         working-directory: NOVA-studio-v2.1.0
@@ -112,7 +108,7 @@ jobs:
         run: node scripts/generate-macos-release-manifest.mjs
 
       - name: Сохранить готовые пакеты macOS
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6 # v4
         with:
           name: NOVA-macOS-aarch64
           path: NOVA-studio-v2.1.0/src-tauri/target/aarch64-apple-darwin/release/bundle/**
