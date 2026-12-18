@@ -78,6 +78,7 @@ export class RemoteMcpClient {
   private client?: Client;
   private transport?: RemoteTransport;
   private connected = false;
+  private connecting?: Promise<McpServerDiscovery>;
   private oauthConfig?: McpOAuthConfig;
 
   constructor(
@@ -145,6 +146,20 @@ export class RemoteMcpClient {
   }
 
   async connect(): Promise<McpServerDiscovery> {
+    if (this.connected && this.client) return this.discovery();
+    // Multiple UI/runtime callers can request the same server simultaneously.
+    // Share one handshake so they cannot replace each other's live transport.
+    if (this.connecting) return this.connecting;
+    const attempt = this.connectOnce();
+    this.connecting = attempt;
+    try {
+      return await attempt;
+    } finally {
+      if (this.connecting === attempt) this.connecting = undefined;
+    }
+  }
+
+  private async connectOnce(): Promise<McpServerDiscovery> {
     if (this.connected && this.client) return this.discovery();
     this.client = this.createClient();
     this.transport = this.createTransport();
