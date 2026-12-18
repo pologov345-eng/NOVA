@@ -111,6 +111,54 @@ describe("MCP cross-origin issuer confirmation", () => {
     await manager.close(entry.id);
   });
 
+  it("does not start a replacement connect until close drains the old attempt", async () => {
+    const entry = createMcpServerEntry(
+      {
+        name: "Closing MCP",
+        enabled: true,
+        transport: "streamable-http",
+        url: "https://mcp.example.com/rpc",
+        oauth: {
+          type: "authorization-code",
+          issuer: "https://login.example.net",
+          clientRegistration: "manual",
+          clientId: "nova-client",
+          scopes: [],
+        },
+      },
+      { id: "mcp-close-barrier", now: 1 },
+    );
+    useMcpStore.setState({
+      globalEnabled: true,
+      servers: { [entry.id]: entry },
+      runtime: {},
+      _hasHydrated: true,
+    });
+    let notifyStarted!: () => void;
+    let releaseConnect!: () => void;
+    const started = new Promise<void>((resolve) => {
+      notifyStarted = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      releaseConnect = resolve;
+    });
+    remote.connect.mockImplementationOnce(async () => {
+      notifyStarted();
+      await gate;
+    });
+    const manager = new McpConnectionManager();
+
+    const first = manager.testServer(entry.id);
+    await started;
+    const closing = manager.close(entry.id);
+    const replacement = manager.testServer(entry.id);
+
+    expect(remote.connect).toHaveBeenCalledOnce();
+    releaseConnect();
+    await Promise.all([first, closing, replacement]);
+    expect(remote.connect).toHaveBeenCalledTimes(2);
+  });
+
   it("rebuilds a lost web OAuth URL after reconnecting an unauthorized server", async () => {
     const entry = createMcpServerEntry(
       {
