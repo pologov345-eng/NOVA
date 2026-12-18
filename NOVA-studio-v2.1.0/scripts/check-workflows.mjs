@@ -32,9 +32,12 @@ if (rustRefresh.permissions?.contents !== "read") {
     "Rust verification must have read-only repository permissions.",
   );
 }
-if (rustCheckout?.with?.["persist-credentials"] !== false) {
+if (
+  rustCheckout?.with?.ref !== "${{ github.sha }}" ||
+  rustCheckout?.with?.["persist-credentials"] !== false
+) {
   failures.push(
-    "Rust dependency checks must not persist the GitHub token while Cargo build scripts run.",
+    "Rust verification must use the exact triggering commit without persisting the GitHub token.",
   );
 }
 if (
@@ -57,6 +60,9 @@ if (
     (step) => step !== lockPublishStep && step.env?.GH_TOKEN,
   ) ||
   lockPublishStep?.env?.GH_TOKEN !== "${{ github.token }}" ||
+  lockPublishStep?.env?.EXPECTED_HEAD !== "${{ github.sha }}" ||
+  !lockPublishStep?.run?.includes("git/ref/heads/nova/russian-browser-api") ||
+  !lockPublishStep?.run?.includes('test "$current_head" = "$EXPECTED_HEAD"') ||
   !lockPublishStep?.run?.includes("gh api --method PUT --input") ||
   lockPublishStep?.run?.includes("git push") ||
   verifySteps.some((step) => step.env?.GH_TOKEN)
