@@ -103,6 +103,33 @@ describe("remote MCP transport selection", () => {
     expect(sdk.sse).not.toHaveBeenCalled();
   });
 
+  it("coalesces concurrent connection attempts into one handshake", async () => {
+    const entry = createMcpServerEntry(
+      {
+        name: "Concurrent remote",
+        transport: "streamable-http",
+        url: "https://mcp.example.com/rpc",
+      },
+      { id: "concurrent" },
+    );
+    const client = new RemoteMcpClient(entry);
+    let release!: () => void;
+    sdk.connect.mockImplementationOnce(
+      () => new Promise<void>((resolve) => { release = resolve; }),
+    );
+
+    const first = client.connect();
+    const second = client.connect();
+    expect(sdk.streamable).toHaveBeenCalledOnce();
+    expect(sdk.connect).toHaveBeenCalledOnce();
+
+    release();
+    const [left, right] = await Promise.all([first, second]);
+    expect(left).toEqual(right);
+    expect(left.tools).toEqual([]);
+    await client.close();
+  });
+
   it("closes a failed transport before allowing a clean retry", async () => {
     const entry = createMcpServerEntry(
       {
