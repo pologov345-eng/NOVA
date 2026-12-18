@@ -255,18 +255,36 @@ export class RemoteMcpClient {
     const transport = this.createTransport();
     this.transport = transport;
     this.client = client;
-    await client.connect(transport, {
-      timeout: timeoutFor(this.entry),
-    });
-    if (epoch !== this.connectionEpoch) {
-      throw new Error("MCP connection was closed during OAuth reconnect.");
+    try {
+      await client.connect(transport, {
+        timeout: timeoutFor(this.entry),
+      });
+      if (epoch !== this.connectionEpoch) {
+        throw new Error("MCP connection was closed during OAuth reconnect.");
+      }
+      this.connected = true;
+      const discovery = await this.discover(client);
+      if (epoch !== this.connectionEpoch) {
+        throw new Error("MCP connection was closed during OAuth discovery.");
+      }
+      return discovery;
+    } catch (error) {
+      // A failed post-OAuth reconnect must not leave a half-open client that
+      // makes later connect() calls incorrectly reuse a broken transport.
+      if (epoch !== this.connectionEpoch) throw error;
+      if (this.client === client) {
+        this.client = undefined;
+        this.transport = undefined;
+        this.connected = false;
+      }
+      try {
+        await client.close();
+      } catch {
+        // Preserve the original reconnect/discovery failure.
+      }
+      if (UnauthorizedError.isInstance(error)) throw new McpNeedsAuthError();
+      throw error;
     }
-    this.connected = true;
-    const discovery = await this.discover(client);
-    if (epoch !== this.connectionEpoch) {
-      throw new Error("MCP connection was closed during OAuth discovery.");
-    }
-    return discovery;
   }
 
   async discovery(): Promise<McpServerDiscovery> {
