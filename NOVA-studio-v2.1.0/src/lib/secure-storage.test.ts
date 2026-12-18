@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-import { createApiSecretAwareStorage } from "./secure-storage";
+import { createApiSecretAwareStorage, useApiSecretStorageStatusStore } from "./secure-storage";
 
 const SETTINGS_KEY = "open-builder-settings";
 const SECRET_KEY = "nova-api-secrets-v1";
@@ -14,6 +14,19 @@ describe("API secret-aware settings storage", () => {
     localStorage.clear();
     vi.mocked(invoke).mockReset();
     delete (window as Window & { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
+  });
+
+  it("probes an allowed Keychain account on a fresh native install", async () => {
+    Object.defineProperty(window, "__TAURI_INTERNALS__", { value: {}, configurable: true });
+    vi.mocked(invoke).mockResolvedValue(null as never);
+
+    const storage = createApiSecretAwareStorage();
+    expect(await storage.getItem(SETTINGS_KEY)).toBeNull();
+
+    expect(invoke).toHaveBeenCalledWith("get_app_secret", {
+      account: "nova.api.active",
+    });
+    expect(useApiSecretStorageStatusStore.getState().status).toBe("secure");
   });
 
   it("migrates legacy API keys out of persisted settings and restores them in memory", async () => {
