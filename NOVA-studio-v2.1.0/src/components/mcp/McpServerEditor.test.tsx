@@ -36,7 +36,7 @@ describe("MCP server editor GitHub preset", () => {
       />,
     );
 
-    await user.click(screen.getByRole("tab", { name: "Local" }));
+    await user.click(screen.getByRole("tab", { name: "Stdio" }));
     expect(
       screen.getByText(
         "NOVA does not sandbox local MCP server processes. They run under your OS account and may access its files and network resources. Only launch servers you trust.",
