@@ -182,8 +182,8 @@ export class RemoteMcpClient {
       return discovery;
     } catch (error) {
       if (epoch !== this.connectionEpoch) {
-        // close() owns the current lifecycle now; never clear a newer client.
-        await client.close().catch(() => {});
+        // close() already took ownership of and closed this client; never clear
+        // or shut down a newer connection created after that lifecycle change.
         throw error;
       }
       if (UnauthorizedError.isInstance(error)) {
