@@ -103,6 +103,48 @@ describe("remote MCP transport selection", () => {
     expect(sdk.sse).not.toHaveBeenCalled();
   });
 
+  it("does not reconnect after close while OAuth token exchange is pending", async () => {
+    const state = "oauth-close-state";
+    const entry = createMcpServerEntry(
+      {
+        name: "OAuth close race",
+        transport: "streamable-http",
+        url: "https://mcp.example.com/rpc",
+        oauth: {
+          type: "authorization-code",
+          issuer: "https://auth.example.com",
+          clientRegistration: "manual",
+          clientId: "nova-client",
+          scopes: [],
+          pendingAuthorization: {
+            state,
+            codeVerifier: "fixture-pkce-verifier",
+            createdAt: Date.now(),
+          },
+        },
+      },
+      { id: "oauth-close-race" },
+    );
+    const client = new RemoteMcpClient(entry);
+    const unauthorized = new Error("authorization required");
+    sdk.unauthorized = unauthorized;
+    sdk.connect.mockRejectedValueOnce(unauthorized);
+    await expect(client.connect()).rejects.toBeInstanceOf(McpNeedsAuthError);
+
+    let release!: () => void;
+    sdk.finishAuth.mockImplementationOnce(
+      () => new Promise<void>((resolve) => { release = resolve; }),
+    );
+    const pending = client.finishAuthorization(
+      new URLSearchParams({ state, code: "fixture-code" }),
+    );
+    await client.close();
+    release();
+    await expect(pending).rejects.toThrow("closed during OAuth authorization");
+    expect(sdk.streamable).toHaveBeenCalledOnce();
+    expect(sdk.connect).toHaveBeenCalledOnce();
+  });
+
   it("does not resurrect a connection closed while its handshake is pending", async () => {
     const entry = createMcpServerEntry(
       {
