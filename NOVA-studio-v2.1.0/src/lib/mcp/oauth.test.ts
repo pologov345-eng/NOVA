@@ -160,6 +160,20 @@ describe("MCP OAuth provider", () => {
       }),
     ).toThrow(/must use HTTPS/i);
 
+    expect(() =>
+      createMcpOAuthProvider({
+        serverUrl: "https://mcp.example.com/rpc",
+        config: {
+          type: "authorization-code",
+          issuer: "https://login.example.net?client_secret=fixture-value",
+          clientRegistration: "manual",
+          clientId: "nova-client",
+          scopes: [],
+        },
+        persist: () => {},
+      }),
+    ).toThrow(/secret query parameters/i);
+
     const loopbackEndpointProvider = createMcpOAuthProvider({
       serverUrl: "https://mcp.example.com/rpc",
       config: {
@@ -291,6 +305,9 @@ describe("MCP OAuth provider", () => {
       /URL credentials/i,
     );
     expect(() => create("http://localhost:9000/token")).toThrow(/must use HTTPS/i);
+    expect(() =>
+      create("https://auth.example.com/token?client_secret=fixture-value"),
+    ).toThrow(/secret query parameters/i);
   });
 
   it("defaults client-credentials resource to the exact MCP endpoint", async () => {

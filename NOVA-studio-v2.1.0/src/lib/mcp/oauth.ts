@@ -95,15 +95,45 @@ function isSecureOAuthUrl(url: URL): boolean {
   return url.protocol === "https:";
 }
 
+function hasSensitiveOAuthQueryParameter(url: URL): boolean {
+  const sensitiveNames = new Set([
+    "accesstoken",
+    "apikey",
+    "auth",
+    "authorization",
+    "clientsecret",
+    "code",
+    "codeverifier",
+    "credential",
+    "key",
+    "password",
+    "privatekey",
+    "refreshtoken",
+    "secret",
+    "secretkey",
+    "sig",
+    "signature",
+    "token",
+    "xapikey",
+    "xamzcredential",
+    "xamzsecuritytoken",
+    "xamzsignature",
+  ]);
+  return [...url.searchParams.keys()].some((name) =>
+    sensitiveNames.has(name.replace(/[^a-z0-9]/gi, "").toLowerCase()),
+  );
+}
+
 function assertSecureOAuthEndpoint(url: URL, label: string): void {
   if (
     !isSecureOAuthUrl(url) ||
     url.username ||
     url.password ||
-    url.hash
+    url.hash ||
+    hasSensitiveOAuthQueryParameter(url)
   ) {
     throw new Error(
-      `${label} must use HTTPS and contain no URL credentials or fragment.`,
+      `${label} must use HTTPS and contain no URL credentials, secret query parameters, or fragment.`,
     );
   }
 }
