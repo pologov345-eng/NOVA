@@ -753,10 +753,10 @@ export class McpConnectionManager {
       } catch (error) {
         closeError ??= error;
       }
-      if (closeError) throw closeError;
       // The active transport/process is now stopped; wait for its revoked
       // connect promise to settle before allowing the caller to reconnect.
       if (pending) await pending.catch(() => undefined);
+      if (closeError) throw closeError;
     } finally {
       const server = useMcpStore.getState().getServer(serverId);
       if (server && !preserveRuntime) {
