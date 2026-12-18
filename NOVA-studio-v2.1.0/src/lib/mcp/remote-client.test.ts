@@ -223,6 +223,51 @@ describe("remote MCP transport selection", () => {
     await client.close();
   });
 
+  it("cleans up a failed post-OAuth reconnect so a later connect can retry", async () => {
+    const state = "oauth-reconnect-retry-state";
+    const entry = createMcpServerEntry(
+      {
+        name: "OAuth reconnect retry",
+        transport: "streamable-http",
+        url: "https://mcp.example.com/rpc",
+        oauth: {
+          type: "authorization-code",
+          issuer: "https://auth.example.com",
+          clientRegistration: "manual",
+          clientId: "nova-client",
+          scopes: [],
+          pendingAuthorization: {
+            state,
+            codeVerifier: "fixture-pkce-verifier",
+            createdAt: Date.now(),
+          },
+        },
+      },
+      { id: "oauth-reconnect-retry" },
+    );
+    const client = new RemoteMcpClient(entry);
+    const unauthorized = new Error("authorization required");
+    sdk.unauthorized = unauthorized;
+    const reconnectError = new Error("temporary OAuth reconnect failure");
+    sdk.connect
+      .mockRejectedValueOnce(unauthorized)
+      .mockRejectedValueOnce(reconnectError)
+      .mockResolvedValueOnce(undefined);
+
+    await expect(client.connect()).rejects.toBeInstanceOf(McpNeedsAuthError);
+    await expect(
+      client.finishAuthorization(
+        new URLSearchParams({ state, code: "fixture-code" }),
+      ),
+    ).rejects.toBe(reconnectError);
+
+    expect(sdk.closeTransport).toHaveBeenCalledOnce();
+    const discovery = await client.connect();
+    expect(discovery.tools).toEqual([]);
+    expect(sdk.connect).toHaveBeenCalledTimes(3);
+    await client.close();
+  });
+
   it("constructs legacy SSE only when the configuration explicitly selects it", async () => {
     const entry = createMcpServerEntry(
       {
