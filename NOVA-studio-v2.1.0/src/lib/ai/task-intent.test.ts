@@ -15,6 +15,11 @@ describe("explicit task intent", () => {
     "Read-only inspection of the changes",
     "Review what should be fixed",
     "Look at this and don't edit anything",
+    "Посмотри, не надо поправлять",
+    "Проверь, не нужно собирать",
+    "Review this, don't build",
+    "Inspect this; do not write files",
+    "Review this, no need to refactor",
   ])("treats inspection requests as read-only: %s", (prompt) => {
     expect(isExplicitReadOnlyTask(prompt)).toBe(true);
   });
@@ -26,11 +31,6 @@ describe("explicit task intent", () => {
     "Проверь и добавь тесты",
     "Проанализируй и реализуй улучшение",
     "Посмотри, не исправляй, но добавь тест",
-    "Посмотри, не надо поправлять",
-    "Проверь, не нужно собирать",
-    "Review this, don't build",
-    "Inspect this; do not write files",
-    "Review this, no need to refactor",
     "Fix the bug after reviewing it",
     "Build and test the project",
   ])("allows explicitly requested work: %s", (prompt) => {
