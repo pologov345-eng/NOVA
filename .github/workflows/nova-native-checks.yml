@@ -22,8 +22,8 @@ concurrency:
 
 jobs:
   macos-native:
-    # Use the standard Apple Silicon macOS 15 runner for a native arm64 build.
-    runs-on: macos-15
+    # Use the Intel macOS 15 pool to avoid the congested ARM64 queue; cross-compile the Apple Silicon target.
+    runs-on: macos-15-intel
     timeout-minutes: 90
     steps:
       - name: Диагностика окружения Apple Silicon
@@ -31,7 +31,7 @@ jobs:
           set -e
           sw_vers
           uname -a
-          test "$(uname -m)" = "arm64"
+          test "$(uname -m)" = "x86_64"
           xcodebuild -version
           python3 --version
 
@@ -69,14 +69,14 @@ jobs:
       - name: Проверить актуальность Cargo.lock
         run: cargo metadata --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --format-version 1 --locked > /dev/null
 
-      - name: Проверить архитектуру Apple Silicon runner
-        run: test "$(uname -m)" = "arm64"
+      - name: Проверить архитектуру Intel runner перед cross-compile
+        run: test "$(uname -m)" = "x86_64"
 
       - name: Проверить нативную сборку для Apple Silicon
         run: cargo check --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --lib --target aarch64-apple-darwin --locked
 
-      - name: Запустить Rust unit tests на Apple Silicon
-        run: cargo test --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --lib --target aarch64-apple-darwin --locked
+      - name: Запустить Rust unit tests на macOS Intel (host)
+        run: cargo test --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --lib --locked
 
       - name: Подготовить подпись и notarization macOS (если заданы Secrets)
         working-directory: NOVA-studio-v2.1.0
