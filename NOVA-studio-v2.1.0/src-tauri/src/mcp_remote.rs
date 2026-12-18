@@ -384,8 +384,12 @@ fn is_sensitive_credential_name(name: &str) -> bool {
             | "codeverifier"
             | "credential"
             | "password"
+            | "privatekey"
             | "refreshtoken"
             | "secret"
+            | "secretkey"
+            | "sig"
+            | "signature"
             | "token"
             | "xamzcredential"
             | "xamzsecuritytoken"
@@ -438,9 +442,13 @@ fn url_query_carries_credentials(url: &reqwest::Url) -> bool {
         "client_secret",
         "code_verifier",
         "credential",
+        "key",
         "password",
+        "private_key",
         "refresh_token",
         "secret",
+        "secret_key",
+        "sig",
         "signature",
         "token",
         "x_amz_credential",
