@@ -7,6 +7,7 @@ edition = "2021"
 license = "GPL-3.0-only"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
+# Keep Cargo.lock synchronized through nova-rust-dependency-refresh.yml before native release builds.
 
 [lib]
 # The `_lib` suffix may seem redundant but it is necessary
