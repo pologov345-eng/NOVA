@@ -8,6 +8,7 @@ on:
       - "NOVA-studio-v2.1.0/**"
       - ".github/workflows/nova-native-checks.yml"
       - ".github/workflows/nova-rust-dependency-refresh.yml"
+  # Allows an explicit native macOS build after dependency-lock refreshes.
   workflow_dispatch:
 
 permissions:
