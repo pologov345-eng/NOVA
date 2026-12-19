@@ -53,14 +53,52 @@ export const en: typeof zh = {
       modelRequired: "Model name is required.",
       modelInvalid: "Model name is invalid or too long.",
     },
-    apiKey: { hint: "Your API key will be saved in local browser settings" },
+    apiKey: {
+      label: "API Key",
+      hint: "The key is saved using the storage method described below.",
+      localOptionalSuffix: "(optional for local servers)",
+      localHint: "Local LM Studio or Ollama usually does not need a key. Enter a key for remote providers.",
+    },
     apiType: {
       label: "API Type",
       hint: "Select the API provider type",
+      openaiCompatible: "OpenAI Compatible",
+      openai: "OpenAI",
+      anthropic: "Anthropic",
+      google: "Google Gemini",
     },
     apiBaseUrl: {
+      label: "API Base URL",
       hint: "API base URL",
       preview: "Preview",
+    },
+    apiProfiles: {
+      presetLabel: "Provider preset",
+      selectProvider: "Choose a provider",
+      customProvider: "Custom API — enter address manually",
+      presetHint: "Choose a ready-made address or enter any compatible API below. For Cloudflare, replace YOUR_ACCOUNT_ID with your account ID.",
+      savedConnections: "Saved connections",
+      selectSaved: "Choose a saved connection",
+      profileNamePlaceholder: "Name, for example “My server”",
+      profileNameLabel: "Connection name",
+      saveProfile: "Save connection",
+      removeProfile: "Remove connection",
+      storageBrowserHint: "In browser mode, keys are kept in local browser data, not in macOS Keychain. Do not use a shared browser profile.",
+      storageDesktopHint: "API keys are stored in the operating system credential store (macOS Keychain on Mac). The app still uses the key when sending API requests.",
+      storageCheckingHint: "Checking access to the operating system credential store…",
+      storageUnavailableHint: "The operating system credential store is unavailable. To avoid losing access, API keys may remain in the app’s local settings and will not be protected by the OS keychain. Check Keychain access and restart NOVA.",
+      modelErrors: {
+        unauthorized: "The API key was rejected. Check the key and provider.",
+        forbidden: "The provider denied access. Check account permissions and API access.",
+        notFound: "The model-list endpoint was not found. Check the API address and API type.",
+        rateLimited: "The provider rate limit was reached. Wait a little and try again.",
+        server: "The provider is temporarily unavailable. Try again later.",
+        timeout: "The provider did not respond in time. Check the connection and try again.",
+        tooLarge: "The provider returned an unexpectedly large model list.",
+        invalidResponse: "The provider returned an unreadable model list.",
+        network: "Could not reach the provider. Check the internet connection and API address.",
+        generic: "Could not load models. Check the provider settings and try again.",
+      },
     },
     model: {
       label: "Model Name",
@@ -77,6 +115,7 @@ export const en: typeof zh = {
     },
     localCli: {
       provider: "CLI provider",
+      securityNotice: "NOVA does not sandbox local CLIs. They run under your OS account and may access its files and network resources. The CLI may apply its own restrictions; only select CLIs you trust.",
       scanning: "Detecting local CLI…",
       ready: "Installed and ready",
       verificationRequired:
@@ -229,6 +268,16 @@ export const en: typeof zh = {
       hint: "When enabled, AI can delete, move, or replace ProjectFiles without asking. Plan, Skill, Design contract, MCP, registry-origin, sensitive-path, and Local CLI native sandbox checks still apply.",
       stopFirst: "Stop the current task before changing full permissions.",
     },
+    permissionProfile: {
+      label: "Permission profile",
+      task: "By task",
+      readOnly: "Read only",
+      trustedWork: "Work mode",
+      taskHint: "Follow the request: inspection and analysis stay read-only; explicit change requests can edit the project.",
+      readOnlyHint: "Always blocks project file changes, command execution, and package installation.",
+      trustedWorkHint: "Still honors read-only requests, but skips extra prompts for destructive project-file operations. Other safety checks remain active.",
+      stopFirst: "Stop the current task before changing the permission profile.",
+    },
     reverseProxy: {
       label: "Reverse Proxy",
       on: "Enabled",
@@ -244,6 +293,13 @@ export const en: typeof zh = {
     },
     storage: {
       label: "Storage Governance",
+      workspaceTitle: "Project workspace folder",
+      workspaceNotSelected: "No folder selected",
+      workspaceDesktopOnly: "Choose a folder in the NOVA desktop app.",
+      workspaceChoose: "Choose folder",
+      workspaceLoading: "Loading…",
+      workspaceNotice: "This currently saves the folder location only. Existing projects and browser data are not moved.",
+      workspaceError: "Workspace error",
       total: "Estimated usage",
       conversations: "Conversations",
       snapshots: "Snapshots",
@@ -751,7 +807,7 @@ export const en: typeof zh = {
     toolsSummary: "{enabled} of {total} tools enabled",
     plaintextWarningTitle: "Credential storage",
     plaintextWarning:
-      "Headers, tokens, and client secrets are stored in local app data, not a system credential vault. Save them only on a trusted device.",
+      "On desktop, MCP headers, tokens, and client secrets are stored in the macOS Keychain. If Keychain is unavailable, NOVA keeps a recovery copy in local app data. The browser version uses local app storage.",
     webPlatformHint:
       "The web app supports Streamable HTTP and explicit SSE, subject to browser CORS, HTTPS, and mixed-content rules.",
     desktopPlatformHint:
@@ -764,6 +820,12 @@ export const en: typeof zh = {
       all: "All",
       ready: "Ready",
       attention: "Needs attention",
+      githubPreset: "Connect GitHub",
+      githubPresetHint: "Use GitHub's official hosted MCP server. No local server installation.",
+      githubToken: "GitHub personal access token",
+      githubTokenPlaceholder: "Paste a fine-grained token",
+      githubTokenHint: "Use a fine-grained token and grant only the repository permissions you need.",
+      githubCreateToken: "Create token on GitHub",
       remote: "Remote",
       stdio: "Stdio",
     },
@@ -810,6 +872,12 @@ export const en: typeof zh = {
         "The web app uses a same-origin callback; desktop uses a one-time local callback. Authorization failures do not change transport.",
     },
     editor: {
+      githubPreset: "Connect GitHub",
+      githubPresetHint: "Official hosted GitHub MCP server. No local installation is required.",
+      githubToken: "GitHub personal access token",
+      githubTokenPlaceholder: "Paste a fine-grained token",
+      githubTokenHint: "Create a fine-grained token and grant only the repository permissions you need.",
+      githubCreateToken: "Create token on GitHub",
       addTitle: "Add MCP server",
       editTitle: "Edit {name}",
       description:
@@ -835,6 +903,7 @@ export const en: typeof zh = {
       envPlaceholder: '{\n  "API_TOKEN": "..."\n}',
       stdioHint:
         "The command runs directly without a shell. Enter one argument per line; environment variables are passed only to this server process.",
+      stdioSecurityNotice: "NOVA does not sandbox local MCP server processes. They run under your OS account and may access its files and network resources. Only launch servers you trust.",
       invalidJson:
         "{field} must be a JSON object containing string values only.",
       required: "Enter {field}.",
@@ -944,6 +1013,7 @@ export const en: typeof zh = {
     },
   },
   message: {
+    toolCheckpoint: "Tool action checkpoint",
     designTasksPending:
       "Work remains for: {tasks}. Continue after supplying a concrete target or resolving the reported blocker.",
     withdraw: "Withdraw",

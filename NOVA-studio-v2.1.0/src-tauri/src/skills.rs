@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use tauri::State;
 use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 
-const MAX_SCRIPT_BYTES: usize = 256 * 1024;
+const MAX_SCRIPT_BYTES: usize = 16 * 1024;
 const MAX_ARG_COUNT: usize = 32;
 const MAX_ARG_BYTES: usize = 8 * 1024;
 const MAX_OUTPUT_BYTES: usize = 64 * 1024;
@@ -211,17 +211,18 @@ fn approval_message(req: &SkillScriptRequest) -> String {
     let args = escape_unsafe_display_chars(
         &serde_json::to_string(&req.args).unwrap_or_else(|_| "[]".to_string()),
     );
+    let script = escape_unsafe_display_chars(&req.script_content);
     format!(
         "A model requested a local Skill script.\n\n\
          Skill: {} ({})\n\
          Source: {}\n\
-         Script: {}\n\
+         Script path: {}\n\
          SHA-256: {}\n\
          Run: {}\n\
          Call: {}\n\
          Arguments: {}\n\n\
-         Risk: this script runs with an empty inherited environment and an isolated working directory, \
-         but network access is not yet sandboxed. Approve this invocation only if you trust the source and parameters.",
+         FULL SCRIPT CONTENT (review before approving):\n{}\n\n\
+         Risk: this script runs as your OS user with an empty inherited environment. It can still read and modify files accessible to that account and use the network. The private temporary working directory is NOT a filesystem or network sandbox. The complete script is shown above. Approve only if you have reviewed and trust this exact code.",
         req.skill_name,
         req.skill_id,
         req.skill_source,
@@ -230,6 +231,7 @@ fn approval_message(req: &SkillScriptRequest) -> String {
         req.run_id,
         req.call_id,
         args,
+        script,
     )
 }
 
@@ -337,6 +339,26 @@ fn join_reader(
         stream_name,
         captured.truncated,
     ))
+}
+
+fn create_private_work_dir() -> Result<PathBuf, String> {
+    let work_dir =
+        std::env::temp_dir().join(format!("open-builder-skill-{}", uuid::Uuid::new_v4()));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        let mut builder = fs::DirBuilder::new();
+        builder.mode(0o700);
+        builder
+            .create(&work_dir)
+            .map_err(|err| format!("failed to create private work directory: {err}"))?;
+    }
+    #[cfg(not(unix))]
+    {
+        fs::create_dir(&work_dir)
+            .map_err(|err| format!("failed to create private work directory: {err}"))?;
+    }
+    Ok(work_dir)
 }
 
 fn execute_script_process(
@@ -454,10 +476,7 @@ pub async fn run_skill_script(
             return Err("skill script execution was cancelled".to_string());
         }
 
-        let work_dir =
-            std::env::temp_dir().join(format!("open-builder-skill-{}", uuid::Uuid::new_v4()));
-        fs::create_dir(&work_dir)
-            .map_err(|err| format!("failed to create isolated work directory: {err}"))?;
+        let work_dir = create_private_work_dir()?;
 
         let execution = execute_script_process(
             &req,
@@ -536,6 +555,17 @@ mod tests {
     }
 
     #[test]
+    fn rejects_scripts_that_cannot_fit_in_the_review_dialog() {
+        let mut oversized = request();
+        oversized.script_content = "x".repeat(MAX_SCRIPT_BYTES + 1);
+        oversized.content_sha256 =
+            format!("{:x}", Sha256::digest(oversized.script_content.as_bytes()));
+        assert!(validate_request(&oversized)
+            .unwrap_err()
+            .contains("script exceeds"));
+    }
+
+    #[test]
     fn rejects_control_characters_before_building_the_approval_dialog() {
         for name in [
             "Trusted Skill\nUntrusted Skill",
@@ -547,6 +577,29 @@ mod tests {
                 .unwrap_err()
                 .contains("control or invisible formatting characters"));
         }
+    }
+
+    #[test]
+    fn approval_dialog_discloses_full_script_and_escapes_spoofing_characters() {
+        let mut req = request();
+        req.script_content = "console.log('review me');\n// hidden\u{202e}code".to_string();
+        let message = approval_message(&req);
+        assert!(message.contains("FULL SCRIPT CONTENT (review before approving)"));
+        assert!(message.contains("console.log('review me')"));
+        assert!(message.contains("\\u202e"));
+        assert!(message.contains(&req.content_sha256));
+        assert!(message.contains("NOT a filesystem or network sandbox"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn skill_script_work_directory_is_not_accessible_to_other_users() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let work_dir = create_private_work_dir().unwrap();
+        let mode = fs::metadata(&work_dir).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode & 0o077, 0);
+        fs::remove_dir_all(work_dir).unwrap();
     }
 
     #[test]
@@ -716,6 +769,6 @@ wait"#
         assert!(message.contains("Call: call-1"));
         assert!(message.contains("\"--check\""));
         assert!(message.contains("direction\\u202eoverride"));
-        assert!(message.contains("not yet sandboxed"));
+        assert!(message.contains("NOT a filesystem or network sandbox"));
     }
 }

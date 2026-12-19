@@ -26,7 +26,7 @@ describe("MCP config validation", () => {
     );
   });
 
-  it("requires HTTPS CIMD metadata except for loopback hosts", () => {
+  it("requires public HTTPS CIMD metadata with a non-root path", () => {
     const base = {
       name: "OAuth",
       transport: "streamable-http" as const,
@@ -44,10 +44,58 @@ describe("MCP config validation", () => {
         ...base,
         oauth: {
           ...base.oauth,
-          clientMetadataUrl: "http://127.0.0.1/client.json",
+          clientMetadataUrl: "https://client.example.com/client.json",
         },
       }).valid,
     ).toBe(true);
+    for (const clientMetadataUrl of [
+      "http://127.0.0.1/client.json",
+      "https://client.example.com/",
+      "https://client.example.com/client.json#fragment",
+      "https://client.example.com/a/../client.json",
+      "https://client.example.com/%2e%2e/client.json",
+    ]) {
+      expect(
+        validateMcpServerConfig({
+          ...base,
+          oauth: { ...base.oauth, clientMetadataUrl },
+        }).valid,
+      ).toBe(false);
+    }
+  });
+
+  it("requires HTTPS for OAuth issuers but allows loopback HTTP redirect URIs", () => {
+    const base = {
+      name: "OAuth",
+      transport: "streamable-http" as const,
+      url: "https://mcp.example.com/rpc",
+      oauth: {
+        type: "authorization-code" as const,
+        clientRegistration: "manual" as const,
+        clientId: "nova-client",
+        scopes: [],
+        issuer: "http://127.0.0.1:9000",
+        redirectUri: "http://127.0.0.1:8765/callback",
+      },
+    };
+    const insecureIssuer = validateMcpServerConfig(base, {
+      platform: "desktop",
+    });
+    expect(insecureIssuer.errors).toContainEqual(
+      expect.objectContaining({
+        path: "oauth.issuer",
+        code: "insecure_transport",
+      }),
+    );
+
+    const secureIssuer = validateMcpServerConfig({
+      ...base,
+      oauth: {
+        ...base.oauth,
+        issuer: "https://auth.example.com",
+      },
+    }, { platform: "desktop" });
+    expect(secureIssuer.valid).toBe(true);
   });
 
   it("requires HTTPS for every non-loopback remote MCP endpoint", () => {

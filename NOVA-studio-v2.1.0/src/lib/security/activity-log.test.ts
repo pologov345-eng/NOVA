@@ -85,6 +85,37 @@ describe("permission activity log", () => {
     expect(getPermissionActivity()).toHaveLength(3);
   });
 
+  it("isolates throwing subscribers from persisted audit updates", () => {
+    const broken = vi.fn(() => {
+      throw new Error("subscriber failed");
+    });
+    const healthy = vi.fn();
+    const unsubscribeBroken = subscribePermissionActivity(broken);
+    const unsubscribeHealthy = subscribePermissionActivity(healthy);
+
+    expect(() =>
+      recordPermissionActivityStrict({
+        conversationId: "conversation-a",
+        tool: "delete_file",
+        source: "project",
+        mode: "chat",
+        platform: "web",
+        decision: "requested",
+      }),
+    ).not.toThrow();
+    expect(getPermissionActivity("conversation-a")).toHaveLength(1);
+    expect(broken).toHaveBeenCalledTimes(1);
+    expect(healthy).toHaveBeenCalledTimes(1);
+
+    expect(() => clearPermissionActivity()).not.toThrow();
+    expect(getPermissionActivity()).toHaveLength(0);
+    expect(broken).toHaveBeenCalledTimes(2);
+    expect(healthy).toHaveBeenCalledTimes(2);
+
+    unsubscribeBroken();
+    unsubscribeHealthy();
+  });
+
   it("notifies same-window subscribers after persisted changes", () => {
     const listener = vi.fn();
     const unsubscribe = subscribePermissionActivity(listener);

@@ -22,6 +22,31 @@ function boundedToken(maxChars: number) {
     );
 }
 
+const skillMetadataSchema = z
+  .record(z.string().min(1).max(64), z.string().max(512))
+  .refine((metadata) => Object.keys(metadata).length <= 32, {
+    message: "metadata must contain at most 32 entries",
+  });
+
+const allowedToolsSchema = z
+  .union([
+    z.array(boundedToken(SKILL_IMPORT_LIMITS.maxAllowedToolChars)),
+    z
+      .string()
+      .trim()
+      .max(
+        SKILL_IMPORT_LIMITS.maxAllowedTools *
+          SKILL_IMPORT_LIMITS.maxAllowedToolChars,
+      )
+      .transform((value) => (value ? value.split(/\s+/) : [])),
+  ])
+  .pipe(
+    z
+      .array(boundedToken(SKILL_IMPORT_LIMITS.maxAllowedToolChars))
+      .max(SKILL_IMPORT_LIMITS.maxAllowedTools),
+  )
+  .transform(unique);
+
 export const SkillFrontmatterSchema = z.object({
   name: skillDisplayTextSchema(64),
   description: skillDisplayTextSchema(512),
@@ -33,11 +58,10 @@ export const SkillFrontmatterSchema = z.object({
     .optional()
     .default("1.0.0"),
   author: z.string().trim().max(SKILL_IMPORT_LIMITS.maxAuthorChars).optional(),
-  "allowed-tools": z
-    .array(boundedToken(SKILL_IMPORT_LIMITS.maxAllowedToolChars))
-    .max(SKILL_IMPORT_LIMITS.maxAllowedTools)
-    .transform(unique)
-    .optional(),
+  license: z.string().trim().max(512).optional(),
+  compatibility: z.string().trim().max(512).optional(),
+  metadata: skillMetadataSchema.optional(),
+  "allowed-tools": allowedToolsSchema.optional(),
   tags: z
     .array(z.string().trim().min(1).max(SKILL_IMPORT_LIMITS.maxTagChars))
     .max(SKILL_IMPORT_LIMITS.maxTags)

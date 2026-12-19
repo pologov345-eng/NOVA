@@ -47,7 +47,10 @@ describe("settings persistence", () => {
     });
 
     await vi.waitFor(() => {
-      expect(records.get("open-builder-settings")).toContain(
+      expect(records.get("open-builder-settings")).not.toContain(
+        "sk-local-persistence-test",
+      );
+      expect(records.get("nova-api-secrets-v1")).toContain(
         "sk-local-persistence-test",
       );
     });
@@ -86,6 +89,9 @@ describe("settings persistence", () => {
     ).toEqual({ schemaVersion: 1, host: null, providers: {} });
     await vi.waitFor(() => {
       expect(records.get("open-builder-settings")).not.toContain(
+        "sk-local-persistence-test",
+      );
+      expect(records.get("nova-api-secrets-v1") ?? "").not.toContain(
         "sk-local-persistence-test",
       );
     });
@@ -197,6 +203,46 @@ describe("settings persistence", () => {
     });
   });
 
+  it("normalizes permission profiles and migrates legacy full-permissions settings", async () => {
+    const { storage } = createMemoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    const { useSettingsStore } = await import("./index");
+    const currentSystem = useSettingsStore.getState().system;
+
+    useSettingsStore.getState().setSystem({
+      ...currentSystem,
+      permissionProfile: "read_only",
+      permissionBrokerBypassEnabled: true,
+    });
+    expect(useSettingsStore.getState().system).toMatchObject({
+      permissionProfile: "read_only",
+      permissionBrokerBypassEnabled: false,
+    });
+
+    useSettingsStore.getState().setSystem({
+      ...currentSystem,
+      permissionProfile: "trusted_work",
+      permissionBrokerBypassEnabled: false,
+    });
+    expect(useSettingsStore.getState().system).toMatchObject({
+      permissionProfile: "trusted_work",
+      permissionBrokerBypassEnabled: true,
+    });
+
+    storage.setItem(
+      "open-builder-settings",
+      JSON.stringify({
+        state: { system: { permissionBrokerBypassEnabled: true } },
+        version: 24,
+      }),
+    );
+    await useSettingsStore.persist.rehydrate();
+    expect(useSettingsStore.getState().system).toMatchObject({
+      permissionProfile: "trusted_work",
+      permissionBrokerBypassEnabled: true,
+    });
+  });
+
   it("persists sanitized provider observations while treating verification as display state", async () => {
     const { storage } = createMemoryStorage();
     vi.stubGlobal("localStorage", storage);
@@ -230,9 +276,11 @@ describe("settings persistence", () => {
         ?.status,
     ).toBe("verificationRequired");
     expect(useSettingsStore.getState().isAIConfigured()).toBe(true);
-    expect(storage.getItem("open-builder-settings")).toContain(
-      "verificationRequired",
-    );
+    await vi.waitFor(() => {
+      expect(storage.getItem("open-builder-settings")).toContain(
+        "verificationRequired",
+      );
+    });
   });
 
   it("reuses a persisted host observation without invoking Tauri again", async () => {

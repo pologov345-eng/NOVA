@@ -1,10 +1,9 @@
 import { useState } from "react";
-import { Info, Languages, Sun, Trash2 } from "lucide-react";
+import { Languages, Sun, Trash2 } from "lucide-react";
 import type { SystemSettings, Language, Theme } from "../../../store/settings";
 import { Button } from "@/components/ui/button";
 import { CapsuleGroup } from "@/components/ui/capsule-group";
 import { Label } from "@/components/ui/label";
-import { version } from "../../../../package.json";
 import { useT } from "../../../i18n";
 
 interface SystemTabProps {
@@ -44,6 +43,7 @@ export function SystemTab({ form, setForm }: SystemTabProps) {
             { value: "system", label: t.settings.language.system },
             { value: "zh", label: t.settings.language.zh },
             { value: "en", label: t.settings.language.en },
+            { value: "ru", label: t.settings.language.ru ?? "Русский" },
           ]}
         />
         <p className="text-xs text-muted-foreground">
@@ -112,28 +112,7 @@ export function SystemTab({ form, setForm }: SystemTabProps) {
         )}
       </div>
 
-      <div className="space-y-2">
-        <Label>
-          <Info size={16} className="inline mr-1" />
-          {t.settings.version.label}
-        </Label>
-        <p className="text-md text-foreground text-center">
-          v{version}
-        </p>
-        <p className="text-xs text-muted-foreground text-center leading-relaxed">
-          {t.settings.version.sourceNotice}
-        </p>
-        <p className="text-center">
-          <a
-            href="/LICENSE"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-xs text-primary hover:underline"
-          >
-            {t.settings.version.licenseLink}
-          </a>
-        </p>
-      </div>
+
     </>
   );
 }

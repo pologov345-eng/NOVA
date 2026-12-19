@@ -56,31 +56,43 @@ describe("AdvancedTab", () => {
     );
   });
 
-  it("updates full permissions through its capsule group", async () => {
+  it("selects task-based, read-only and trusted work permission profiles", async () => {
     const user = userEvent.setup();
     const setForm = vi.fn();
     render(
       <AdvancedTab
         form={systemDefaults}
         setForm={setForm}
-        fullPermissionsLabels={{
-          label: "Full permissions",
-          on: "Enabled",
-          off: "Disabled",
-          hint: "Destructive project operations require approval.",
-          stopFirst: "Stop the current task before changing full permissions.",
+        permissionProfileLabels={{
+          label: "Permission profile",
+          task: "By task",
+          readOnly: "Read only",
+          trustedWork: "Work mode",
+          taskHint: "Task-based permissions.",
+          readOnlyHint: "No file edits, commands or package installs.",
+          trustedWorkHint: "Work mode.",
+          stopFirst: "Stop the current task before changing the permission profile.",
         }}
       />,
     );
 
-    const group = screen.getByRole("group", { name: "Full permissions" });
+    const group = screen.getByRole("group", { name: "Permission profile" });
+    expect(within(group).getAllByRole("button")).toHaveLength(3);
     expect(
-      within(group).getByRole("button", { name: "Disabled" }),
+      within(group).getByRole("button", { name: "By task" }),
     ).toHaveAttribute("aria-pressed", "true");
 
-    await user.click(within(group).getByRole("button", { name: "Enabled" }));
-    expect(setForm).toHaveBeenCalledWith({
+    await user.click(within(group).getByRole("button", { name: "Read only" }));
+    expect(setForm).toHaveBeenLastCalledWith({
       ...systemDefaults,
+      permissionProfile: "read_only",
+      permissionBrokerBypassEnabled: false,
+    });
+
+    await user.click(within(group).getByRole("button", { name: "Work mode" }));
+    expect(setForm).toHaveBeenLastCalledWith({
+      ...systemDefaults,
+      permissionProfile: "trusted_work",
       permissionBrokerBypassEnabled: true,
     });
   });
@@ -147,33 +159,36 @@ describe("AdvancedTab", () => {
     expect(quality).toHaveValue(0.42);
   });
 
-  it("locks full permissions while a task is running and explains how to unlock it", () => {
+  it("locks permission profile changes while a task is running", () => {
     render(
       <AdvancedTab
         form={systemDefaults}
         setForm={vi.fn()}
         runtimeChangeLocked
-        fullPermissionsLabels={{
-          label: "Full permissions",
-          on: "Enabled",
-          off: "Disabled",
-          hint: "Destructive project operations require approval.",
-          stopFirst: "Stop the current task before changing full permissions.",
+        permissionProfileLabels={{
+          label: "Permission profile",
+          task: "By task",
+          readOnly: "Read only",
+          trustedWork: "Work mode",
+          taskHint: "Task-based permissions.",
+          readOnlyHint: "No file edits, commands or package installs.",
+          trustedWorkHint: "Work mode.",
+          stopFirst: "Stop the current task before changing the permission profile.",
         }}
       />,
     );
 
     const group = screen.getByRole("group", {
-      name: "Full permissions. Stop the current task before changing full permissions.",
+      name: "Permission profile. Stop the current task before changing the permission profile.",
     });
-    expect(group.querySelectorAll("button")).toHaveLength(2);
+    expect(group.querySelectorAll("button")).toHaveLength(3);
     for (const button of group.querySelectorAll("button")) {
       expect(button).toBeDisabled();
     }
     expect(
       screen.getByText(
-        "Stop the current task before changing full permissions.",
+        "Stop the current task before changing the permission profile.",
       ),
-    ).toHaveAttribute("id", "full-permissions-hint");
+    ).toHaveAttribute("id", "permission-profile-hint");
   });
 });

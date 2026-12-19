@@ -136,6 +136,62 @@ function createPermissionHarness(input?: {
 }
 
 describe("generator execution authorization", () => {
+  it("keeps an explicit read-only policy locked after Plan Mode approval or mode changes", async () => {
+    const { generator } = createGenerator(
+      { write_file: BUILTIN_TOOLS.write_file },
+      vi.fn(),
+      {
+        initialFiles: { "src/App.ts": "export const value = 1;" },
+      },
+    );
+    generator.setReadOnlyPolicyLock(true);
+    generator.setReadOnlyMode(true);
+    // This is the same transition LocalAgentGenerator uses after plan approval.
+    generator.setReadOnlyMode(false);
+    generator.setExecutionMode("chat");
+
+    const outcome = await (generator as unknown as ToolInvoker).executeTool(
+      call("write_file", {
+        path: "src/App.ts",
+        content: "export const value = 2;",
+      }),
+    );
+
+    expect(outcome.result.isError).toBe(true);
+    expect(outcome.result.text).toContain("Plan Mode");
+    expect(generator.getFiles()["src/App.ts"]).toBe(
+      "export const value = 1;",
+    );
+  });
+
+  it("allows an explicitly approved read-only MCP tool while the task policy is locked", async () => {
+    const alias = "mcp_workspace_read_record";
+    const readOnlyMcpTool = Object.assign(
+      tool({
+        description: "Read a record",
+        inputSchema: z.object({ id: z.string() }),
+      }),
+      { annotations: { readOnlyHint: true } },
+    );
+    const handler = vi.fn(async () => ({ text: "record contents" }));
+    const { generator } = createGenerator(
+      { [alias]: readOnlyMcpTool },
+      handler,
+      { allowedMcpAliases: new Set([alias]) },
+    );
+    generator.setReadOnlyPolicyLock(true);
+    generator.setReadOnlyMode(true);
+    generator.setAllowedMcpAliases(new Set([alias]));
+
+    const outcome = await (generator as unknown as ToolInvoker).executeTool(
+      call(alias, { id: "42" }),
+    );
+
+    expect(outcome.result.isError).not.toBe(true);
+    expect(outcome.result.text).toBe("record contents");
+    expect(handler).toHaveBeenCalledOnce();
+  });
+
   it("propagates the owning conversation into tools and subagents", async () => {
     const dispatchSubagent = vi.fn(
       async (
@@ -433,8 +489,12 @@ describe("generator execution authorization", () => {
   it("bypasses only the Broker and preserves other Host guards", async () => {
     const permission = createPermissionHarness({
       bypassEnabled: true,
-      audit: () => {
-        throw new Error("best-effort audit unavailable");
+      audit: (event) => {
+        // Required bypass and execution-start records must persist before the
+        // operation. Only the terminal best-effort settlement record may fail.
+        if (event.type === "settled") {
+          throw new Error("best-effort audit unavailable");
+        }
       },
     });
     const { generator } = createGenerator(

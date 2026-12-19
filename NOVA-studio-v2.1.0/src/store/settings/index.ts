@@ -22,6 +22,7 @@ import {
   createEmptyLocalCliObservationCache,
   sanitizeLocalCliObservationCache,
 } from "../../lib/local-agent/observations";
+import { createApiSecretAwareStorage } from "../../lib/secure-storage";
 
 export type {
   AISettings,
@@ -38,7 +39,7 @@ export type {
 export type { LocalAgentProvider } from "../../lib/local-agent/providers";
 export type { WebSearchSettings } from "./web-search";
 export type { AssetSearchSettings } from "./asset-search";
-export type { Language, Theme, SystemSettings } from "./system";
+export type { Language, Theme, PermissionProfile, SystemSettings } from "./system";
 
 export type SettingsState = AISlice &
   WebSearchSlice &
@@ -70,7 +71,7 @@ export const useSettingsStore = create<SettingsState>()(
     {
       name: "open-builder-settings",
       version: SETTINGS_VERSION,
-      storage: createJSONStorage(() => localStorage),
+      storage: createJSONStorage(() => createApiSecretAwareStorage()),
       partialize: (state) => ({
         ai: state.ai,
         webSearch: state.webSearch,

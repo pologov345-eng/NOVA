@@ -99,6 +99,13 @@ describe("MCP runtime tool filtering", () => {
     expect(bundle.annotations.get(readAliasForAnnotations)).toEqual(
       expect.objectContaining({ readOnlyHint: true }),
     );
+    expect(
+      (
+        bundle.tools[readAliasForAnnotations] as typeof bundle.tools[string] & {
+          annotations?: { readOnlyHint?: boolean };
+        }
+      ).annotations,
+    ).toEqual({ readOnlyHint: true });
     expect(bundle.planModeToolNames).toHaveLength(1);
     expect(bundle.subagentToolNames).toEqual(bundle.planModeToolNames);
     expect(bundle.instructions).toContain(

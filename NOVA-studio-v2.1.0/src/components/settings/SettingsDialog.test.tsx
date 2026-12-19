@@ -30,6 +30,7 @@ describe("SettingsDialog", () => {
     expect(validateAISettingsDraft(aiDefaults, validationMessages)).toEqual({
       apiKey: "key required",
       apiBaseUrl: "URL required",
+      model: "model required",
     });
     expect(
       validateAISettingsDraft(
@@ -46,6 +47,67 @@ describe("SettingsDialog", () => {
     expect(
       validateAISettingsDraft(
         { ...aiDefaults, runtime: "localCli" },
+        validationMessages,
+      ),
+    ).toEqual({});
+  });
+
+
+  it("rejects API URLs containing embedded credentials or fragments", () => {
+    for (const apiBaseUrl of [
+      "https://user:password@api.example.com/v1",
+      "https://api.example.com/v1#token",
+    ]) {
+      expect(
+        validateAISettingsDraft(
+          {
+            ...aiDefaults,
+            apiKey: "valid-key",
+            apiBaseUrl,
+            model: "valid-model",
+          },
+          validationMessages,
+        ),
+      ).toEqual({ apiBaseUrl: "URL invalid" });
+    }
+  });
+
+  it("rejects the Cloudflare preset until its account ID placeholder is replaced", () => {
+    expect(
+      validateAISettingsDraft(
+        {
+          ...aiDefaults,
+          apiKey: "valid-key",
+          apiBaseUrl:
+            "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+          model: "example-model",
+        },
+        validationMessages,
+      ),
+    ).toEqual({ apiBaseUrl: "URL invalid" });
+  });
+
+  it("allows keyless loopback API settings but still requires remote API keys", () => {
+    const localSettings = {
+      ...aiDefaults,
+      apiType: "openai-compatible" as const,
+      apiKey: "",
+      apiBaseUrl: "http://localhost:1234/v1",
+      model: "local-model",
+    };
+    expect(validateAISettingsDraft(localSettings, validationMessages)).toEqual({});
+
+    const remoteSettings = {
+      ...localSettings,
+      apiBaseUrl: "https://api.example.com/v1",
+    };
+    expect(validateAISettingsDraft(remoteSettings, validationMessages)).toEqual({
+      apiKey: "key required",
+    });
+
+    expect(
+      validateAISettingsDraft(
+        { ...remoteSettings, apiKey: "remote-key" },
         validationMessages,
       ),
     ).toEqual({});
@@ -104,9 +166,9 @@ describe("SettingsDialog", () => {
     const autoQa = screen.getByRole("group", { name: "Auto QA" });
     await user.click(within(autoQa).getByRole("button", { name: "Enabled" }));
 
-    await user.click(screen.getByRole("tab", { name: "System" }));
+    // SystemTab is intentionally mocked in this transactional settings test.
     expect(
-      screen.queryByRole("group", { name: "Auto QA" }),
+      screen.queryByRole("group", { name: "Appearance" }),
     ).not.toBeInTheDocument();
 
     expect(onSave).not.toHaveBeenCalled();
@@ -270,7 +332,51 @@ describe("SettingsDialog", () => {
     ).toBeInTheDocument();
   });
 
-  it("does not save a stale full-permission toggle after a task starts", async () => {
+  it("persists API profile changes even when the active model settings are unchanged", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn();
+    const validSettings = {
+      ...aiDefaults,
+      apiKey: "test-key",
+      apiBaseUrl: "https://api.example.com",
+    };
+    render(
+      <TooltipProvider>
+        <SettingsDialog
+          isOpen
+          onClose={vi.fn()}
+          settings={validSettings}
+          onSave={onSave}
+          webSearchSettings={webSearchDefaults}
+          onSaveWebSearch={vi.fn()}
+          assetSearchSettings={assetSearchDefaults}
+          onSaveAssetSearch={vi.fn()}
+          systemSettings={systemDefaults}
+          onSaveSystem={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+
+    await user.type(screen.getByLabelText("Connection name"), "My server");
+    await user.click(screen.getByRole("button", { name: "Save connection" }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    expect(onSave).toHaveBeenCalledWith(
+      expect.objectContaining({
+        apiProfiles: [
+          expect.objectContaining({
+            name: "My server",
+            apiType: validSettings.apiType,
+            apiBaseUrl: validSettings.apiBaseUrl,
+            model: validSettings.model,
+            apiKey: validSettings.apiKey,
+          }),
+        ],
+      }),
+    );
+  });
+
+  it("does not save a stale work-mode profile after a task starts", async () => {
     const user = userEvent.setup();
     const onSaveSystem = vi.fn();
     const validSettings = {
@@ -298,10 +404,10 @@ describe("SettingsDialog", () => {
     const view = render(renderDialog(false));
     await user.click(screen.getByRole("tab", { name: "Advanced" }));
     const permissions = screen.getByRole("group", {
-      name: "Enable full permissions",
+      name: "Permission profile",
     });
     await user.click(
-      within(permissions).getByRole("button", { name: "Enabled" }),
+      within(permissions).getByRole("button", { name: "Work mode" }),
     );
 
     view.rerender(renderDialog(true));
