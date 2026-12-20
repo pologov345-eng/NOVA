@@ -23,8 +23,7 @@ const PRIVATE_FILE_NAMES = new Set([
   "id_rsa",
   "id_dsa",
   "id_ed25519",
-  // Android SDK paths and signing credentials are machine-local and must
-  // never enter model context, previews, project exports, or AI file tools.
+  // Android SDK paths and signing credentials are machine-local.
   "local.properties",
   "key.properties",
 ]);
@@ -59,13 +58,13 @@ export const REDACTED_PROJECT_SECRET = "[REDACTED]";
 const CREDENTIAL_KEY =
   "(?:client[_-]?secret|private[_-]?key|api[_-]?key|access[_-]?token|refresh[_-]?token|authorization|password|token)";
 const QUOTED_CREDENTIAL_ASSIGNMENT = new RegExp(
-  `(^|[\\\\s{\\\\[,])((?:["']${CREDENTIAL_KEY}["']|${CREDENTIAL_KEY})[ \\\\t]*[:=][ \\\\t]*)(\\\\\"(?:\\\\\\\\.|[^\\\\\"\\\\\\\\])*\\\\\"|'(?:\\\\\\\\.|[^'\\\\\\\\])*')`,
+  `(^|[\\s{\\[,])((?:["']${CREDENTIAL_KEY}["']|${CREDENTIAL_KEY})[ \\t]*[:=][ \\t]*)("(?:\\\\.|[^"\\\\])*"|'(?:\\\\.|[^'\\\\])*')`,
   "gim",
 );
 const TEMPLATE_CREDENTIAL_ASSIGNMENT =
   /(^|[\s{[,])((?:client[_-]?secret|private[_-]?key|api[_-]?key|access[_-]?token|refresh[_-]?token|password)[ \t]*[:=][ \t]*)(`(?:\\.|[^`\\])*`)/gim;
 const UNQUOTED_CREDENTIAL_ASSIGNMENT = new RegExp(
-  `(^|[\\\\s{\\\\[,])((?:["']${CREDENTIAL_KEY}["']|${CREDENTIAL_KEY})[ \\\\t]*[:=][ \\\\t]*)([^\\\\s,}\\\\]]+)`,
+  `(^|[\\s{\\[,])((?:["']${CREDENTIAL_KEY}["']|${CREDENTIAL_KEY})[ \\t]*[:=][ \\t]*)([^\\s,}\\]]+)`,
   "gim",
 );
 const PRIVATE_KEY_BLOCK =
@@ -128,7 +127,7 @@ export function redactProjectFileSecrets(content: string): string {
   return withoutQuotedCredentials.replace(
     UNQUOTED_CREDENTIAL_ASSIGNMENT,
     (match, boundary: string, prefix: string, value: string) =>
-      !/^[\"'`]/.test(value) && isHighConfidenceCredentialValue(value, true)
+      !/^["'`]/.test(value) && isHighConfidenceCredentialValue(value, true)
         ? `${boundary}${prefix}${REDACTED_PROJECT_SECRET}`
         : match,
   );
