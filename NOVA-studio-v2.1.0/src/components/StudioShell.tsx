@@ -93,7 +93,9 @@ export function StudioShell({
   onOpenSettings,
   children,
 }: StudioShellProps) {
-  const [page, setPage] = useState<StudioPage>("home");
+  const [page, setPage] = useState<StudioPage>(() =>
+    activeId && conversations[activeId] ? "workspace" : "home",
+  );
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<ProjectCategory | "all">("all");
   const [categories, setCategories] = useState<Record<string, ProjectCategory>>(readCategories);
