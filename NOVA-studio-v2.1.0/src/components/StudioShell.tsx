@@ -44,6 +44,7 @@ interface StudioShellProps {
   conversations: Record<string, Conversation>;
   hasConfiguredModelRuntime: boolean;
   runtime: string;
+  modelLabel: string;
   onCreateProject: () => string;
   onOpenProject: (id: string) => void;
   onOpenSettings: () => void;
@@ -86,6 +87,7 @@ export function StudioShell({
   conversations,
   hasConfiguredModelRuntime,
   runtime,
+  modelLabel,
   onCreateProject,
   onOpenProject,
   onOpenSettings,
@@ -231,7 +233,7 @@ export function StudioShell({
                 <div className="truncate text-sm font-medium">{activeProject ? projectTitle(activeProject) : "Рабочее пространство"}</div>
               </div>
               <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                <span className="rounded-md border border-border px-2 py-1">{runtime || "Модель не выбрана"}</span>
+                <span className="max-w-[240px] truncate rounded-md border border-border px-2 py-1">{modelLabel || (runtime === "localCli" ? "Локальный агент" : "Модель не выбрана")}</span>
                 <span className="hidden sm:inline">{activeProject ? projectDate(activeProject.updatedAt) : ""}</span>
               </div>
             </header>
@@ -327,7 +329,7 @@ export function StudioShell({
             <div className="mx-auto max-w-5xl px-8 py-8 max-[760px]:px-4">
               <div className="mb-7"><h1 className="text-2xl font-semibold tracking-tight">Инструменты</h1><p className="mt-1 text-sm text-muted-foreground">Подключения и возможности, доступные текущей установке NOVA.</p></div>
               <div className="grid grid-cols-2 gap-3 max-[760px]:grid-cols-1">
-                <section className="rounded-xl border border-border/70 bg-card p-5"><div className="mb-3 flex items-center gap-2"><Sparkles size={17} /><h2 className="text-sm font-semibold">Модели и провайдеры</h2></div><p className="text-xs text-muted-foreground">Текущий режим: {runtime || "не выбран"}. Управление моделями и API-подключениями находится в настройках.</p><button type="button" onClick={onOpenSettings} className="mt-4 rounded-lg border border-border px-3 py-2 text-xs hover:bg-accent">Настроить модели</button></section>
+                <section className="rounded-xl border border-border/70 bg-card p-5"><div className="mb-3 flex items-center gap-2"><Sparkles size={17} /><h2 className="text-sm font-semibold">Модели и провайдеры</h2></div><p className="text-xs text-muted-foreground">Текущий режим: {runtime === "localCli" ? "локальный агент" : "API"}. Модель: {modelLabel || "не выбрана"}. Управление моделями и API-подключениями находится в настройках.</p><button type="button" onClick={onOpenSettings} className="mt-4 rounded-lg border border-border px-3 py-2 text-xs hover:bg-accent">Настроить модели</button></section>
                 <section className="rounded-xl border border-border/70 bg-card p-5"><div className="mb-3 flex items-center gap-2"><Activity size={17} /><h2 className="text-sm font-semibold">Состояние AI</h2></div><p className="text-xs text-muted-foreground">{hasConfiguredModelRuntime ? "Есть настроенный AI-исполнитель." : "AI-исполнитель пока не настроен. Подключи локальную модель или провайдера."}</p><div className="mt-4 flex items-center gap-2 text-xs"><span className={"size-2 rounded-full " + (hasConfiguredModelRuntime ? "bg-emerald-500" : "bg-amber-500")} />{hasConfiguredModelRuntime ? "Подключение настроено" : "Требуется настройка"}</div></section>
                 <section className="rounded-xl border border-border/70 bg-card p-5"><div className="mb-3 flex items-center gap-2"><Wrench size={17} /><h2 className="text-sm font-semibold">Локальные агенты и MCP</h2></div><p className="text-xs text-muted-foreground">В текущей основе уже предусмотрены интеграции локальных CLI-агентов и MCP. Их настройки доступны в панели настроек.</p><button type="button" onClick={onOpenSettings} className="mt-4 rounded-lg border border-border px-3 py-2 text-xs hover:bg-accent">Открыть интеграции</button></section>
                 <section className="rounded-xl border border-border/70 bg-card p-5"><div className="mb-3 flex items-center gap-2"><CircleHelp size={17} /><h2 className="text-sm font-semibold">Возможности и статус</h2></div><p className="text-xs text-muted-foreground">Браузерный автономный агент и системное управление Mac пока не заявляются как завершённые функции этой сборки.</p><div className="mt-4 text-xs text-muted-foreground">Следующий этап разработки: AI Director и Browser / Computer Use.</div></section>
