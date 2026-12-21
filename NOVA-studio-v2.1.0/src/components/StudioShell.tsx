@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   Activity,
   BookOpen,
@@ -108,6 +108,19 @@ export function StudioShell({
   const [categories, setCategories] = useState<Record<string, ProjectCategory>>(readCategories);
   const [noteDraft, setNoteDraft] = useState("");
   const [showProjectInfo, setShowProjectInfo] = useState(true);
+  const restoredProjectHandled = useRef(false);
+
+  useEffect(() => {
+    if (restoredProjectHandled.current || !activeId) return;
+    const restoredProject = conversations[activeId];
+    if (!restoredProject) return;
+    restoredProjectHandled.current = true;
+    const hasExistingWork =
+      restoredProject.title !== "__new_app__" ||
+      restoredProject.messages.length > 0 ||
+      Object.keys(restoredProject.files).length > 0;
+    if (hasExistingWork) setPage("workspace");
+  }, [activeId, conversations]);
   const memories = useMemoryStore((state) => state.memories);
   const addMemory = useMemoryStore((state) => state.add);
   const removeMemory = useMemoryStore((state) => state.remove);
