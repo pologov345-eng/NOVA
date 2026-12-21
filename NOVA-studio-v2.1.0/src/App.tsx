@@ -828,7 +828,7 @@ export default function App() {
         conversations={conversations}
         hasConfiguredModelRuntime={hasConfiguredModelRuntime}
         runtime={settings.runtime}
-        modelLabel={settings.runtime === "api" ? settings.model : (settings.localAgent.preferences[settings.localAgent.provider].model || settings.localAgent.provider)}
+        modelLabel={settings.runtime === "api" ? settings.model : (settings.localAgent?.preferences?.[settings.localAgent.provider]?.model || settings.localAgent?.provider || "Локальный агент")}
         onCreateProject={createConversation}
         onOpenProject={switchConversation}
         onOpenSettings={() => setIsSettingsOpen(true)}
