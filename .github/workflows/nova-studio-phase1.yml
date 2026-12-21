@@ -6,6 +6,11 @@ on:
     paths:
       - "NOVA-studio-v2.1.0/**"
       - ".github/workflows/nova-studio-phase1.yml"
+  push:
+    branches: [nova/personal-ai-studio-phase-1]
+    paths:
+      - "NOVA-studio-v2.1.0/**"
+      - ".github/workflows/nova-studio-phase1.yml"
 
 permissions:
   contents: read
