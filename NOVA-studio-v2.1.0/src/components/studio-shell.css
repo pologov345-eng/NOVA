@@ -271,3 +271,27 @@
   .nova-tools-page .nova-tool-state { grid-column: 2; justify-self: start; }
 }
 
+
+.nova-home-page { max-width: 1160px !important; }
+.nova-home-page .nova-home-hero {
+  border-color: #3b4b37; border-radius: 15px;
+  background: linear-gradient(112deg, #1d271e 0%, #202326 52%, #1c1c1c 100%);
+}
+.nova-home-page .nova-home-hero h1 { color: #f1f1f1; }
+.nova-home-page .nova-home-hero h1 em { color: #b7dc9f; }
+.nova-home-page .nova-home-hero > p { color: #b3b3b3; }
+.nova-home-page .nova-eyebrow { color: #a7bf96; }
+.nova-home-page .nova-primary-button { border-color: #b5d4a0; border-radius: 8px; background: #badb9f; color: #192015; }
+.nova-home-page .nova-hero-core { border-color: #66765a; background: #2b3828; color: #cadfbb; }
+.nova-home-page .nova-metric { border-color: #363636; background: #202020; }
+.nova-home-page .nova-metric > span { color: #999; }
+.nova-home-page .nova-metric > strong { color: #eee; }
+.nova-home-page .nova-metric > small { color: #888; }
+.nova-home-page .nova-section-heading h2 { color: #eee; }
+.nova-home-page .nova-text-link { color: #c6d9bb; }
+@media (max-width: 700px) {
+  .nova-home-page .nova-home-hero { min-height: 270px; padding: 26px 22px; }
+  .nova-home-page .nova-home-hero h1 { font-size: 34px; }
+  .nova-home-page .nova-metrics-row { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .nova-home-page .nova-metric:last-child { grid-column: 1 / -1; }
+}

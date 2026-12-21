@@ -39,7 +39,8 @@ function renderShell(
 describe("StudioShell chat-first workspace", () => {
   it("opens a restored project in chat mode after conversation hydration", async () => {
     const view = renderShell(null, {});
-    expect(screen.queryByText("Полноэкранный чат")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Главная" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Создать проект" })).toBeVisible();
 
     view.rerender(
       <StudioShell
@@ -89,7 +90,7 @@ describe("StudioShell chat-first workspace", () => {
     expect(onUnmount).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Главная" }));
-    expect(screen.getByTestId("nova-chat-mode")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Главная" })).toBeVisible();
     expect(onUnmount).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Библиотека знаний" }));

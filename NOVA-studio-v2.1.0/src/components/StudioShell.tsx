@@ -6,7 +6,7 @@ import type { Conversation } from "../types";
 import { useMemoryStore } from "../store/memory";
 import "./studio-shell.css";
 
-type StudioPage = "workspace" | "projects" | "knowledge" | "tools";
+type StudioPage = "home" | "workspace" | "projects" | "knowledge" | "tools";
 type WorkspaceView = "chat" | "work";
 type ProjectCategory = "apps" | "games" | "work" | "creative" | "research" | "documents" | "other";
 
@@ -66,7 +66,7 @@ function projectDate(timestamp: number): string {
 export function StudioShell({
   activeId, conversations, onCreateProject, onOpenProject, onOpenSettings, chat, work,
 }: StudioShellProps) {
-  const [page, setPage] = useState<StudioPage>("workspace");
+  const [page, setPage] = useState<StudioPage>(() => activeId && conversations[activeId] ? "workspace" : "home");
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("chat");
   const [hasVisitedWork, setHasVisitedWork] = useState(false);
   const [query, setQuery] = useState("");
@@ -163,9 +163,9 @@ export function StudioShell({
         </div>
         <button
           type="button"
-          className={"nova-knowledge-nav" + (page === "workspace" ? " is-active" : "")}
-          aria-current={page === "workspace" ? "page" : undefined}
-          onClick={() => { setPage("workspace"); setWorkspaceView("chat"); }}
+          className={"nova-knowledge-nav" + (page === "home" ? " is-active" : "")}
+          aria-current={page === "home" ? "page" : undefined}
+          onClick={() => setPage("home")}
         >
           <Home size={18} /><span>Главная</span>
         </button>
@@ -323,9 +323,60 @@ export function StudioShell({
           </div>
         )}
 
+        {page === "home" && (
+          <div className="nova-page-screen">
+            <header className="nova-topbar nova-page-topbar"><h1>Главная</h1></header>
+            <div className="nova-page-scroll nova-home-page">
+              <section className="nova-home-hero">
+                <div className="nova-eyebrow"><span className="nova-eyebrow-line" /> PERSONAL AI WORKSPACE</div>
+                <h1>От идеи —<br /><em>к готовому результату.</em></h1>
+                <p>Опиши, что хочешь создать. NOVA поможет организовать работу, выбрать инструменты и сохранить контекст каждого проекта.</p>
+                <button type="button" className="nova-primary-button" onClick={createProject}>
+                  <Plus size={16} /> Создать проект <span>↗</span>
+                </button>
+                <div className="nova-hero-glow" aria-hidden="true" />
+                <div className="nova-hero-orbit nova-orbit-one" aria-hidden="true" />
+                <div className="nova-hero-orbit nova-orbit-two" aria-hidden="true" />
+                <div className="nova-hero-core" aria-hidden="true"><BookOpen size={25} /></div>
+              </section>
+
+              <section className="nova-metrics-row" aria-label="Сводка рабочего пространства">
+                <div className="nova-metric"><span>ПРОЕКТЫ</span><strong>{String(projects.length).padStart(2, "0")}</strong><small>Сохранены в NOVA</small></div>
+                <div className="nova-metric"><span>ЗАМЕТКИ</span><strong>{String(memories.length).padStart(2, "0")}</strong><small>В библиотеке знаний</small></div>
+                <div className="nova-metric"><span>ФАЙЛЫ И РЕСУРСЫ</span><strong>{String(projects.reduce((sum, project) => sum + Object.keys(project.files).length + Object.keys(project.assets ?? {}).length, 0)).padStart(2, "0")}</strong><small>Во всех проектах</small></div>
+              </section>
+
+              <section className="nova-section">
+                <div className="nova-section-heading">
+                  <div><span className="nova-eyebrow">ТВОЯ РАБОТА</span><h2>Недавние проекты</h2></div>
+                  <button type="button" className="nova-text-link" onClick={() => setPage("projects")}>Все проекты <ChevronDown size={14} /></button>
+                </div>
+                {projects.length > 0 ? (
+                  <div className="nova-project-grid">
+                    {projects.slice(0, 4).map((project, index) => (
+                      <button key={project.id} type="button" className="nova-project-card" onClick={() => openProject(project.id)}>
+                        <span className="nova-project-card-top"><span className="nova-project-number">0{index + 1}</span><span className="nova-category-chip">{CATEGORY_LABELS[categories[project.id] ?? "other"]}</span></span>
+                        <strong>{projectTitle(project)}</strong>
+                        <p>{projectSummary(project)}</p>
+                        <span className="nova-project-card-bottom"><span>{Object.keys(project.files).length} файлов · {project.messages.length} сообщений</span><ChevronDown size={14} /></span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="nova-empty-state">
+                    <strong>Здесь начнётся твоя следующая работа</strong>
+                    <p>Создай проект — переписка, файлы и история будут храниться вместе.</p>
+                    <button type="button" onClick={createProject}>Создать первый проект <Plus size={14} /></button>
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        )}
+
         {page === "tools" && (
           <div className="nova-page-screen">
-            <header className="nova-topbar nova-page-topbar"><h1>Инструменты</h1></header>
+            <header className="nova-topbar nova-page-topbar"><h1>Возможности NOVA</h1></header>
             <div className="nova-page-scroll nova-tools-page">
               <div className="nova-page-intro">
                 <div>
