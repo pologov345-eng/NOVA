@@ -2,7 +2,7 @@ name: NOVA security scan
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, nova/russian-browser-api]
     paths:
       - "NOVA-studio-v2.1.0/**"
       - ".github/workflows/**"
