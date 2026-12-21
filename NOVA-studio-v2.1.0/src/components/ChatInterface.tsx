@@ -124,6 +124,7 @@ interface ChatInterfaceProps {
   ) => Promise<boolean>;
   onStop: () => void;
   onOpenSettings: () => void;
+  onOpenVisualEditor?: () => void;
   onSetFiles: (files: ProjectFiles) => void;
   onImportProject: (
     project: StagedProjectImport,
@@ -200,6 +201,7 @@ export function ChatInterface({
   onEnqueueInstruction,
   onStop,
   onOpenSettings,
+  onOpenVisualEditor,
   onSetFiles,
   onImportProject,
   files,
@@ -875,10 +877,11 @@ export function ChatInterface({
         <ChatHeader
           isGenerating={isGenerating}
           onOpenSettings={onOpenSettings}
-          onToggleSessionList={() => setShowSessionList(true)}
+          onOpenVisualEditor={() => onOpenVisualEditor?.()}
           onOpenPermissionActivity={() => setShowPermissionActivity(true)}
-          onOpenSnapshotHistory={() => setShowSnapshotHistory(true)}
           permissionActivityCount={permissionActivityCount}
+          onToggleSessionList={() => setShowSessionList(true)}
+          onOpenSnapshotHistory={() => setShowSnapshotHistory(true)}
           snapshotCount={snapshots.length}
         />
 
@@ -889,6 +892,35 @@ export function ChatInterface({
           />
         )}
 
+        {isGenerating && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex shrink-0 items-center gap-3 border-b bg-muted/20 px-4 py-2"
+          >
+            <span className="relative flex h-2.5 w-2.5 shrink-0">
+              <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary/50" />
+              <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-primary" />
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="text-xs font-medium text-foreground">
+                ИИ выполняет задачу
+              </p>
+              <p className="truncate text-xs text-muted-foreground">
+                {runtimeWaitMessage ||
+                  (isThinkingStreaming
+                    ? "Анализирует запрос и контекст…"
+                    : "Обрабатывает проект и готовит результат…")}
+              </p>
+            </div>
+            <span className="shrink-0 text-[11px] text-muted-foreground">
+              Можно остановить
+            </span>
+          </div>
+        )}
+
+        <div className="flex min-h-0 flex-1 flex-col lg:flex-row">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         <ScrollArea
           viewportRef={messagesViewportRef}
           viewportProps={{
@@ -951,35 +983,6 @@ export function ChatInterface({
               </div>
             ))
           )}
-
-          {showInlinePreview &&
-            previewMode !== "code-only" &&
-            isProjectInitialized &&
-            (inlineWorkspace ? (
-              <div className="h-160 shrink-0 overflow-hidden rounded-lg border bg-background">
-                {inlineWorkspace}
-              </div>
-            ) : (
-              !isGenerating && (
-                <Suspense
-                  fallback={
-                    <div className="flex min-h-40 items-center justify-center rounded-lg border bg-muted/30">
-                      <p className="text-sm text-muted-foreground">
-                        {t.app.loading}
-                      </p>
-                    </div>
-                  }
-                >
-                  <MobilePreview
-                    key={`${activeConversation?.activeBranchId}:${activeConversation?.checkoutEpoch}`}
-                    files={files}
-                    template={template}
-                    sandpackKey={sandpackKey}
-                    onReloadPreview={onReloadPreview}
-                  />
-                </Suspense>
-              )
-            ))}
 
           {activeId &&
             snapshots
@@ -1073,6 +1076,41 @@ export function ChatInterface({
             onApplyDesignSystem={onApplyDesignSystem}
             onCompileDesignSystem={onCompileDesignSystem}
           />
+          </div>
+          </div>
+          {showInlinePreview &&
+            previewMode !== "code-only" &&
+            isProjectInitialized && (
+            <aside className="h-[45vh] min-h-0 shrink-0 overflow-hidden border-t bg-background lg:h-auto lg:w-1/2 lg:border-l lg:border-t-0">
+              <div className="h-full min-h-0 overflow-auto p-2">
+                {inlineWorkspace ? (
+              <div className="h-160 shrink-0 overflow-hidden rounded-lg border bg-background">
+                {inlineWorkspace}
+              </div>
+            ) : (
+              !isGenerating && (
+                <Suspense
+                  fallback={
+                    <div className="flex min-h-40 items-center justify-center rounded-lg border bg-muted/30">
+                      <p className="text-sm text-muted-foreground">
+                        {t.app.loading}
+                      </p>
+                    </div>
+                  }
+                >
+                  <MobilePreview
+                    key={`${activeConversation?.activeBranchId}:${activeConversation?.checkoutEpoch}`}
+                    files={files}
+                    template={template}
+                    sandpackKey={sandpackKey}
+                    onReloadPreview={onReloadPreview}
+                  />
+                </Suspense>
+              )
+                )}
+              </div>
+            </aside>
+          )}
         </div>
 
         {diffMessageId && activeId && (

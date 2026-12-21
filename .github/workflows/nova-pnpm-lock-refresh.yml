@@ -1,0 +1,70 @@
+name: NOVA JavaScript lockfile refresh
+
+on:
+  push:
+    branches:
+      - nova/russian-browser-api
+    paths:
+      - "NOVA-studio-v2.1.0/package.json"
+      - ".github/workflows/nova-pnpm-lock-refresh.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  actions: write
+
+concurrency:
+  group: nova-pnpm-lock-refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout NOVA branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: nova/russian-browser-api
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10
+
+      - name: Install Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+
+      - name: Regenerate and verify pnpm lockfile
+        working-directory: NOVA-studio-v2.1.0
+        run: |
+          pnpm install --lockfile-only --no-frozen-lockfile
+          pnpm install --frozen-lockfile
+
+      - name: Commit refreshed pnpm lockfile
+        id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- NOVA-studio-v2.1.0/pnpm-lock.yaml; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add NOVA-studio-v2.1.0/pnpm-lock.yaml
+          git commit -m "Sync pnpm lockfile with Tauri API version"
+          gh auth setup-git
+          git push origin HEAD:nova/russian-browser-api
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Trigger native macOS build and repository checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run nova-native-checks.yml --ref nova/russian-browser-api
+          gh workflow run nova-checks.yml --ref nova/russian-browser-api

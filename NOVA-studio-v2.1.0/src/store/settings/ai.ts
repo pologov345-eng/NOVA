@@ -1,6 +1,7 @@
 import type { StateCreator } from "zustand";
 import {
   DEFAULT_OPENAI_MODEL,
+  isApiKeyOptional,
   type ApiType,
 } from "../../lib/ai/provider-config";
 import {
@@ -39,12 +40,23 @@ export interface LocalAgentSettings {
   preferences: Record<LocalAgentProvider, LocalAgentProviderSettings>;
 }
 
+export interface ApiConnectionProfile {
+  id: string;
+  name: string;
+  apiType: ApiType;
+  apiBaseUrl: string;
+  model: string;
+  apiKey?: string;
+}
+
 export interface AISettings {
   runtime: GenerationRuntime;
   apiType: ApiType;
   apiKey: string;
   apiBaseUrl: string;
   model: string;
+  /** Saved connection presets. API keys are persisted by the secret-aware settings storage. */
+  apiProfiles?: ApiConnectionProfile[];
   localAgent: LocalAgentSettings;
 }
 
@@ -206,7 +218,11 @@ export const createAISlice: StateCreator<AISlice, [], [], AISlice> = (
       if (ai.runtime === "localCli") {
         return isLocalAgentProvider(ai.localAgent.provider);
       }
-      return !!(ai.apiKey && ai.apiBaseUrl && ai.model);
+      return !!(
+        ai.apiBaseUrl &&
+        ai.model &&
+        (ai.apiKey.trim() || isApiKeyOptional(ai.apiType, ai.apiBaseUrl))
+      );
     },
   };
 };

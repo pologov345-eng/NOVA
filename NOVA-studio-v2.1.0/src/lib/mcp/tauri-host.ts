@@ -1,6 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
-import type { FetchLike } from "@modelcontextprotocol/client";
 import type {
   McpCallToolResultLike,
   McpServerDiscovery,
@@ -100,14 +99,14 @@ export function createTauriMcpFetch(
   sharedAllowedOrigins?: Set<string>,
   credentialsConfigured = false,
   lifecycleGuard?: () => boolean,
-): FetchLike {
+): typeof fetch {
   const allowedOrigins = sharedAllowedOrigins ?? new Set<string>();
   for (const origin of initialOrigins) allowedOrigins.add(origin);
   return async (input, init) => {
     if (lifecycleGuard && !lifecycleGuard()) {
       throw new DOMException("MCP lifecycle was revoked.", "AbortError");
     }
-    const request = input instanceof Request ? input : new Request(input, init);
+    const request = new Request(input, init);
     const origin = new URL(request.url).origin;
     if (!allowedOrigins.has(origin)) {
       const approved = await (confirmCrossOrigin?.(origin) ?? false);

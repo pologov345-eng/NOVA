@@ -28,11 +28,13 @@ import { ModelTab } from "./tabs/ModelTab";
 import { SearchServicesTab } from "./tabs/SearchServicesTab";
 import { SystemTab } from "./tabs/SystemTab";
 import { StorageTab } from "./tabs/StorageTab";
+import { DiagnosticsTab } from "./tabs/DiagnosticsTab";
 import {
   AdvancedTab,
   validateImageCompressionQualityDraft,
 } from "./tabs/AdvancedTab";
 import { CUSTOM_SYSTEM_PROMPT_MAX_CHARS } from "../../lib/ai/custom-system-prompt";
+import { isApiKeyOptional } from "../../lib/ai/provider-config";
 
 interface SettingsDialogProps {
   isOpen: boolean;
@@ -64,15 +66,29 @@ export function validateAISettingsDraft(
 ): ModelFieldErrors {
   const errors: ModelFieldErrors = {};
   if (settings.runtime === "localCli") return errors;
-  if (!settings.apiKey.trim()) errors.apiKey = messages.apiKeyRequired;
+  if (
+    !settings.apiKey.trim() &&
+    !isApiKeyOptional(settings.apiType, settings.apiBaseUrl)
+  ) {
+    errors.apiKey = messages.apiKeyRequired;
+  }
 
   const rawUrl = settings.apiBaseUrl.trim();
   if (!rawUrl) {
     errors.apiBaseUrl = messages.apiBaseUrlRequired;
+  } else if (rawUrl.includes("YOUR_ACCOUNT_ID")) {
+    // Cloudflare's preset is intentionally a template; never allow it to be saved
+    // as if it were a usable endpoint.
+    errors.apiBaseUrl = messages.apiBaseUrlInvalid;
   } else {
     try {
       const parsed = new URL(rawUrl);
-      if (!/^https?:$/.test(parsed.protocol)) {
+      if (
+        !/^https?:$/.test(parsed.protocol) ||
+        parsed.username.length > 0 ||
+        parsed.password.length > 0 ||
+        parsed.hash.length > 0
+      ) {
         errors.apiBaseUrl = messages.apiBaseUrlInvalid;
       }
     } catch {
@@ -277,7 +293,10 @@ export function SettingsDialog({
       setActiveTab("advanced");
       return;
     }
-    if (modelDraftChanged) onSave(formData);
+    const apiProfilesChanged =
+      JSON.stringify(formData.apiProfiles ?? []) !==
+      JSON.stringify(settings.apiProfiles ?? []);
+    if (modelDraftChanged || apiProfilesChanged) onSave(formData);
     onSaveWebSearch(webSearchForm);
     onSaveAssetSearch(assetSearchForm);
     onSaveSystem(
@@ -286,6 +305,7 @@ export function SettingsDialog({
             ...systemForm,
             permissionBrokerBypassEnabled:
               systemSettings.permissionBrokerBypassEnabled,
+            permissionProfile: systemSettings.permissionProfile,
           }
         : systemForm,
     );
@@ -315,22 +335,16 @@ export function SettingsDialog({
               {t.settings.tabs.model}
             </TabsTrigger>
             <TabsTrigger
-              value="search"
-              className="min-w-fit px-1.5 text-xs sm:min-w-0 sm:px-2 sm:text-sm"
-            >
-              {t.settings.tabs.search}
-            </TabsTrigger>
-            <TabsTrigger
               value="storage"
               className="min-w-fit px-1.5 text-xs sm:min-w-0 sm:px-2 sm:text-sm"
             >
               {t.settings.tabs.storage}
             </TabsTrigger>
             <TabsTrigger
-              value="system"
+              value="diagnostics"
               className="min-w-fit px-1.5 text-xs sm:min-w-0 sm:px-2 sm:text-sm"
             >
-              {t.settings.tabs.system}
+              Диагностика
             </TabsTrigger>
             <TabsTrigger
               value="advanced"
@@ -347,9 +361,6 @@ export function SettingsDialog({
               errors={showValidation ? modelErrorsForSave : {}}
               runtimeChangeLocked={runtimeChangeLocked}
             />
-          </SettingsTabContent>
-
-          <SettingsTabContent value="search">
             <SearchServicesTab
               webSearchForm={webSearchForm}
               setWebSearchForm={setWebSearchForm}
@@ -362,20 +373,21 @@ export function SettingsDialog({
           </SettingsTabContent>
 
           <SettingsTabContent value="storage">
-            <StorageTab />
+            <StorageTab runtimeChangeLocked={runtimeChangeLocked} />
           </SettingsTabContent>
 
-          <SettingsTabContent value="system">
-            <SystemTab form={systemForm} setForm={setSystemForm} />
+          <SettingsTabContent value="diagnostics">
+            <DiagnosticsTab apiConfigured={Boolean(formData.apiBaseUrl && formData.model)} />
           </SettingsTabContent>
 
           <SettingsTabContent value="advanced">
+            <SystemTab form={systemForm} setForm={setSystemForm} />
             <AdvancedTab
               form={systemForm}
               setForm={setSystemForm}
               customSystemPromptError={customSystemPromptError}
               runtimeChangeLocked={runtimeChangeLocked}
-              fullPermissionsLabels={t.settings.fullPermissions}
+              permissionProfileLabels={t.settings.permissionProfile}
               imageCompressionQualityDraft={imageCompressionQualityDraft}
               onImageCompressionQualityDraftChange={
                 setImageCompressionQualityDraft

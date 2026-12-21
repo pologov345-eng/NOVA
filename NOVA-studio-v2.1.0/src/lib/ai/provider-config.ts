@@ -1,6 +1,73 @@
 export type ApiType = "openai-compatible" | "openai" | "anthropic" | "google";
 
-export const DEFAULT_OPENAI_MODEL = "gpt-5.6-sol";
+// Providers expose different model catalogs; never assume one model ID is valid everywhere.
+export const DEFAULT_OPENAI_MODEL = "";
+
+/**
+ * Common OpenAI-compatible endpoints. Account-specific providers intentionally
+ * use editable URL templates; users can always choose "Custom" and enter any
+ * compatible endpoint of their own.
+ */
+export const API_PROVIDER_PRESETS = [
+  { id: "lm-studio", label: "LM Studio", baseUrl: "http://localhost:1234/v1" },
+  { id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434/v1" },
+  { id: "sambanova", label: "SambaNova Cloud", baseUrl: "https://api.sambanova.ai/v1" },
+  { id: "zai", label: "Z.ai", baseUrl: "https://api.z.ai/api/paas/v4" },
+  {
+    id: "qwen-model-studio",
+    label: "Qwen — Alibaba Cloud Model Studio",
+    // The legacy international endpoint remains available without a workspace ID.
+    // Region-specific workspace endpoints can be entered in the editable URL field.
+    baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+  },
+  { id: "kilo", label: "Kilo AI Gateway", baseUrl: "https://ai-gateway.kilo.ai/api/v1" },
+  { id: "zro-moonmath", label: "ZRO MoonMath", baseUrl: "https://zro.moonmath.ai/v1" },
+  {
+    id: "cloudflare",
+    label: "Cloudflare Workers AI",
+    baseUrl: "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
+  },
+] as const;
+
+/**
+ * Local OpenAI-compatible servers commonly run without authentication.
+ * Only loopback addresses are exempt; remote endpoints still require a key.
+ */
+export function isApiKeyOptional(apiType: ApiType, apiBaseUrl: string): boolean {
+  if (apiType !== "openai-compatible") return false;
+  try {
+    const url = new URL(apiBaseUrl);
+    return (
+      (url.protocol === "http:" || url.protocol === "https:") &&
+      (url.hostname === "localhost" ||
+        url.hostname === "127.0.0.1" ||
+        url.hostname === "[::1]" ||
+        url.hostname === "::1")
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Alibaba Cloud Model Studio exposes model catalogs in its console, but its
+ * OpenAI-compatible inference endpoint does not provide the standard GET
+ * /models route. Keep the model field manual instead of showing a false
+ * connection error; chat completions remain fully supported.
+ */
+export function supportsModelCatalog(apiType: ApiType, apiBaseUrl: string): boolean {
+  if (apiType !== "openai-compatible") return true;
+  try {
+    const hostname = new URL(apiBaseUrl).hostname.toLowerCase();
+    return !(
+      hostname === "dashscope.aliyuncs.com" ||
+      hostname === "dashscope-intl.aliyuncs.com" ||
+      hostname.endsWith(".maas.aliyuncs.com")
+    );
+  } catch {
+    return true;
+  }
+}
 
 export function defaultModelForApiType(apiType: ApiType): string {
   return apiType === "openai" || apiType === "openai-compatible"
@@ -61,19 +128,47 @@ function finalizeModelIds(values: unknown[]): string[] {
   return Array.from(out).sort();
 }
 
-async function fetchWithTimeout(
+function readModelArray(payload: unknown, key: "data" | "models"): unknown[] {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return [];
+  }
+  const value = (payload as Record<string, unknown>)[key];
+  return Array.isArray(value) ? value : [];
+}
+
+function readModelId(model: unknown, key: "id" | "name"): unknown {
+  if (!model || typeof model !== "object" || Array.isArray(model)) return null;
+  return (model as Record<string, unknown>)[key];
+}
+
+async function fetchJsonWithTimeout(
   url: string,
   init: RequestInit,
-): Promise<Response> {
+  externalSignal?: AbortSignal,
+): Promise<unknown> {
   const controller = new AbortController();
+  const abortFromCaller = () => controller.abort(externalSignal?.reason);
+  if (externalSignal?.aborted) {
+    abortFromCaller();
+  } else {
+    externalSignal?.addEventListener("abort", abortFromCaller, { once: true });
+  }
   const timer = globalThis.setTimeout(
     () => controller.abort(),
     MODEL_LIST_LIMITS.timeoutMs,
   );
   try {
-    return await fetch(url, { ...init, signal: controller.signal });
+    const response = await fetch(url, {
+      ...init,
+      signal: controller.signal,
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    // Keep the timeout active while consuming the response body too. Fetch can
+    // resolve after headers arrive while a provider stalls the JSON stream.
+    return await readJsonWithLimit(response);
   } finally {
     globalThis.clearTimeout(timer);
+    externalSignal?.removeEventListener("abort", abortFromCaller);
   }
 }
 
@@ -134,43 +229,48 @@ export async function fetchModelList(
   apiType: ApiType,
   apiBaseUrl: string,
   apiKey: string,
+  signal?: AbortSignal,
 ): Promise<string[]> {
   const baseURL = resolveBaseURL(apiBaseUrl, apiType);
 
   switch (apiType) {
     case "openai-compatible":
     case "openai": {
-      const url = `${baseURL}/models`;
-      const res = await fetchWithTimeout(url, {
-        headers: { Authorization: `Bearer ${apiKey}` },
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = (await readJsonWithLimit(res)) as { data?: unknown[] };
-      return finalizeModelIds((json.data ?? []).map((m: any) => m?.id));
+      const headers: Record<string, string> = {};
+      if (apiKey.trim() || !isApiKeyOptional(apiType, apiBaseUrl)) {
+        headers.Authorization = `Bearer ${apiKey}`;
+      }
+      const json = await fetchJsonWithTimeout(`${baseURL}/models`, { headers }, signal);
+      return finalizeModelIds(
+        readModelArray(json, "data").map((model) => readModelId(model, "id")),
+      );
     }
 
     case "anthropic": {
-      const url = `${baseURL}/models`;
-      const res = await fetchWithTimeout(url, {
-        headers: {
-          "x-api-key": apiKey,
-          "anthropic-dangerous-direct-browser-access": "true",
+      const json = await fetchJsonWithTimeout(
+        `${baseURL}/models`,
+        {
+          headers: {
+            "x-api-key": apiKey,
+            "anthropic-version": "2023-06-01",
+            "anthropic-dangerous-direct-browser-access": "true",
+          },
         },
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = (await readJsonWithLimit(res)) as { data?: unknown[] };
-      return finalizeModelIds((json.data ?? []).map((m: any) => m?.id));
+        signal,
+      );
+      return finalizeModelIds(
+        readModelArray(json, "data").map((model) => readModelId(model, "id")),
+      );
     }
 
     case "google": {
       const url = `${baseURL}/models?key=${encodeURIComponent(apiKey)}`;
-      const res = await fetchWithTimeout(url, {});
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = (await readJsonWithLimit(res)) as { models?: unknown[] };
+      const json = await fetchJsonWithTimeout(url, {}, signal);
       return finalizeModelIds(
-        (json.models ?? []).map((m: any) =>
-          typeof m?.name === "string" ? m.name.replace(/^models\//, "") : null,
-        ),
+        readModelArray(json, "models").map((model) => {
+          const name = readModelId(model, "name");
+          return typeof name === "string" ? name.replace(/^models\//, "") : null;
+        }),
       );
     }
 
