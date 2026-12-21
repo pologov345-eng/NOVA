@@ -89,7 +89,7 @@ function projectSummary(project: Conversation): string {
     : Array.isArray(content)
       ? content.filter((part) => part.type === "text").map((part) => part.text).join(" ")
       : "";
-  return summary.trim().replace(/\\s+/g, " ").slice(0, 120) ||
+  return summary.trim().replace(/\s+/g, " ").slice(0, 120) ||
     (Object.keys(project.files).length > 0 ? "Рабочий проект с файлами" : "Новый проект без описания");
 }
 
