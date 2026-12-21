@@ -38,7 +38,8 @@
     "headless:test": "vitest run --config vitest.headless.config.ts",
     "headless:pack": "pnpm headless:build && pnpm --dir packages/cli pack --pack-destination ../../artifacts/headless",
     "skills:pack": "node scripts/package-workflow-skill.mjs",
-    "headless:smoke": "pnpm headless:pack && node scripts/headless/smoke.mjs"
+    "headless:smoke": "pnpm headless:pack && node scripts/headless/smoke.mjs",
+    "icons:generate": "python3 scripts/generate-apple-icons.py"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.41",
