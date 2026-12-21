@@ -124,18 +124,18 @@ export function StudioShell({
   const [categories, setCategories] = useState<Record<string, ProjectCategory>>(readCategories);
   const [noteDraft, setNoteDraft] = useState("");
   const [showProjectInfo, setShowProjectInfo] = useState(true);
-  const restoredProjectHandled = useRef(false);
+  const lastOpenedProjectId = useRef<string | null>(null);
 
   useEffect(() => {
-    if (restoredProjectHandled.current || !activeId) return;
-    const restoredProject = conversations[activeId];
-    if (!restoredProject) return;
-    restoredProjectHandled.current = true;
-    const hasExistingWork =
-      restoredProject.title !== "__new_app__" ||
-      restoredProject.messages.length > 0 ||
-      Object.keys(restoredProject.files).length > 0;
-    if (hasExistingWork) setPage("workspace");
+    if (!activeId) {
+      lastOpenedProjectId.current = null;
+      return;
+    }
+    if (!conversations[activeId] || lastOpenedProjectId.current === activeId) {
+      return;
+    }
+    lastOpenedProjectId.current = activeId;
+    setPage("workspace");
   }, [activeId, conversations]);
   const memories = useMemoryStore((state) => state.memories);
   const addMemory = useMemoryStore((state) => state.add);
@@ -289,7 +289,7 @@ export function StudioShell({
               <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
                 <span className="max-w-[240px] truncate rounded-md border border-border px-2 py-1">{modelLabel || (runtime === "localCli" ? "Локальный агент" : "Модель не выбрана")}</span>
                 <span className="hidden sm:inline">{activeProject ? projectDate(activeProject.updatedAt) : ""}</span>
-                <button type="button" onClick={() => setShowProjectInfo((current) => !current)} className="rounded-md p-1.5 hover:bg-accent" aria-label={showProjectInfo ? "Скрыть информацию о проекте" : "Показать информацию о проекте"} title={showProjectInfo ? "Скрыть информацию о проекте" : "Показать информацию о проекте"}>
+                <button type="button" onClick={() => setShowProjectInfo((current) => !current)} className="hidden rounded-md p-1.5 hover:bg-accent min-[900px]:inline-flex" aria-label={showProjectInfo ? "Скрыть информацию о проекте" : "Показать информацию о проекте"} title={showProjectInfo ? "Скрыть информацию о проекте" : "Показать информацию о проекте"}>
                   {showProjectInfo ? <PanelRightClose size={16} /> : <PanelRight size={16} />}
                 </button>
               </div>
