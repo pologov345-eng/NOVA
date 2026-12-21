@@ -159,10 +159,15 @@ export function StudioShell({
           >
             {searchOpen ? <X size={18} /> : <Search size={18} />}
           </button>
-          <button type="button" className="nova-sidebar-tool" aria-label="Библиотека знаний" onClick={() => setPage("knowledge")}>
-            <BookOpen size={18} />
-          </button>
         </div>
+        <button
+          type="button"
+          className={"nova-knowledge-nav" + (page === "knowledge" ? " is-active" : "")}
+          aria-current={page === "knowledge" ? "page" : undefined}
+          onClick={() => setPage("knowledge")}
+        >
+          <BookOpen size={18} /><span>Библиотека знаний</span>
+        </button>
 
         {searchOpen && (
           <div className="nova-sidebar-search">
@@ -205,7 +210,7 @@ export function StudioShell({
         </section>
 
         <div className="nova-sidebar-bottom">
-          <button type="button" className="nova-settings-link" onClick={onOpenSettings}>
+          <button type="button" className="nova-settings-link" title="Настройки" onClick={onOpenSettings}>
             <Settings2 size={18} /><span>Настройки</span>
           </button>
         </div>
