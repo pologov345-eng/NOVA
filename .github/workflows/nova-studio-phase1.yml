@@ -59,8 +59,12 @@ jobs:
         run: pnpm workflow:check
       - name: Headless core typecheck
         run: pnpm headless:typecheck
+      - name: Build headless CLI and bundled resources
+        run: pnpm headless:build
       - name: Headless core tests
         run: pnpm headless:test
+      - name: Packaged CLI smoke test
+        run: pnpm headless:smoke
       - name: Formatting check
         run: pnpm format:check
 
