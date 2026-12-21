@@ -107,6 +107,6 @@ jobs:
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: NOVA-macOS-Apple-Silicon
-          path: NOVA-studio-v2.1.0/src-tauri/target/aarch64-apple-darwin/release/bundle/**
+          path: NOVA-studio-v2.1.0/src-tauri/target/release/bundle/**
           if-no-files-found: error
           retention-days: 14
