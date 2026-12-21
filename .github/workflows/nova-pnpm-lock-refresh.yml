@@ -26,6 +26,7 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: nova/russian-browser-api
+          persist-credentials: false
 
       - name: Install pnpm
         uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -45,6 +46,8 @@ jobs:
 
       - name: Commit refreshed pnpm lockfile
         id: commit
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if git diff --quiet -- NOVA-studio-v2.1.0/pnpm-lock.yaml; then
@@ -55,7 +58,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add NOVA-studio-v2.1.0/pnpm-lock.yaml
           git commit -m "Sync pnpm lockfile with Tauri API version"
-          git push origin HEAD:nova/russian-browser-api
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)" push origin HEAD:nova/russian-browser-api
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
       - name: Trigger native macOS build and repository checks
