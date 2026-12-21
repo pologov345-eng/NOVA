@@ -14,6 +14,8 @@ import {
   FileText,
   GitBranch,
   Clock3,
+  LayoutGrid,
+  List,
   Settings2,
   Sparkles,
   Wrench,
@@ -79,6 +81,18 @@ function projectTitle(project: Conversation): string {
     : "Новый проект";
 }
 
+function projectSummary(project: Conversation): string {
+  const firstUserMessage = project.messages.find((message) => message.role === "user");
+  const content = firstUserMessage?.content;
+  const summary = typeof content === "string"
+    ? content
+    : Array.isArray(content)
+      ? content.filter((part) => part.type === "text").map((part) => part.text).join(" ")
+      : "";
+  return summary.trim().replace(/\\s+/g, " ").slice(0, 120) ||
+    (Object.keys(project.files).length > 0 ? "Рабочий проект с файлами" : "Новый проект без описания");
+}
+
 function projectDate(timestamp: number): string {
   return new Intl.DateTimeFormat("ru-RU", {
     day: "numeric",
@@ -105,6 +119,8 @@ export function StudioShell({
   );
   const [query, setQuery] = useState("");
   const [categoryFilter, setCategoryFilter] = useState<ProjectCategory | "all">("all");
+  const [projectSort, setProjectSort] = useState<"recent" | "oldest" | "name">("recent");
+  const [projectView, setProjectView] = useState<"grid" | "list">("grid");
   const [categories, setCategories] = useState<Record<string, ProjectCategory>>(readCategories);
   const [noteDraft, setNoteDraft] = useState("");
   const [showProjectInfo, setShowProjectInfo] = useState(true);
@@ -130,12 +146,18 @@ export function StudioShell({
   );
   const activeProject = activeId ? conversations[activeId] : undefined;
   const recentProjects = projects.slice(0, 5);
-  const filteredProjects = projects.filter((project) => {
-    const title = projectTitle(project).toLocaleLowerCase("ru");
-    const matchesQuery = title.includes(query.toLocaleLowerCase("ru"));
-    const category = categories[project.id] ?? "other";
-    return matchesQuery && (categoryFilter === "all" || category === categoryFilter);
-  });
+  const filteredProjects = projects
+    .filter((project) => {
+      const title = projectTitle(project).toLocaleLowerCase("ru");
+      const matchesQuery = title.includes(query.toLocaleLowerCase("ru"));
+      const category = categories[project.id] ?? "other";
+      return matchesQuery && (categoryFilter === "all" || category === categoryFilter);
+    })
+    .sort((a, b) => {
+      if (projectSort === "oldest") return a.updatedAt - b.updatedAt;
+      if (projectSort === "name") return projectTitle(a).localeCompare(projectTitle(b), "ru");
+      return b.updatedAt - a.updatedAt;
+    });
 
   const setProjectCategory = (id: string, category: ProjectCategory) => {
     setCategories((current) => {
@@ -324,14 +346,15 @@ export function StudioShell({
               </div>
               <div className="mb-4 flex flex-wrap items-center gap-2">
                 <div className="relative min-w-[220px] flex-1"><Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Найти проект..." className="h-10 w-full rounded-lg border border-border bg-background pl-9 pr-3 text-sm outline-none focus:border-ring" /></div>
-                <select value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value as ProjectCategory | "all")} className="h-10 rounded-lg border border-border bg-background px-3 text-sm"><option value="all">Все категории</option>{CATEGORY_KEYS.map((key) => <option key={key} value={key}>{CATEGORY_LABELS[key]}</option>)}</select>
+                <select aria-label="Категория проекта" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value as ProjectCategory | "all")} className="h-10 rounded-lg border border-border bg-background px-3 text-sm"><option value="all">Все категории</option>{CATEGORY_KEYS.map((key) => <option key={key} value={key}>{CATEGORY_LABELS[key]}</option>)}</select>
+                <select aria-label="Сортировка проектов" value={projectSort} onChange={(event) => setProjectSort(event.target.value as typeof projectSort)} className="h-10 rounded-lg border border-border bg-background px-3 text-sm"><option value="recent">Сначала новые</option><option value="oldest">Сначала старые</option><option value="name">По названию</option></select>
+                <div className="flex items-center rounded-lg border border-border p-1" role="group" aria-label="Вид проектов"><button type="button" aria-label="Карточки" aria-pressed={projectView === "grid"} onClick={() => setProjectView("grid")} className={"rounded-md p-1.5 " + (projectView === "grid" ? "bg-accent text-foreground" : "text-muted-foreground")}><LayoutGrid size={15} /></button><button type="button" aria-label="Список" aria-pressed={projectView === "list"} onClick={() => setProjectView("list")} className={"rounded-md p-1.5 " + (projectView === "list" ? "bg-accent text-foreground" : "text-muted-foreground")}><List size={15} /></button></div>
               </div>
-              <div className="space-y-2">
+              <div className={projectView === "grid" ? "grid grid-cols-2 gap-3 max-[760px]:grid-cols-1" : "space-y-2"}>
                 {filteredProjects.map((project) => (
-                  <div key={project.id} className="flex flex-wrap items-center gap-3 rounded-xl border border-border/70 bg-card p-3">
-                    <button type="button" onClick={() => openProject(project.id)} className="min-w-0 flex-1 text-left"><div className="truncate text-sm font-medium">{projectTitle(project)}</div><div className="mt-1 text-xs text-muted-foreground">{project.messages.length} сообщений · {Object.keys(project.files).length} файлов · обновлён {projectDate(project.updatedAt)}</div></button>
-                    <select aria-label={"Категория проекта " + projectTitle(project)} value={categories[project.id] ?? "other"} onChange={(event) => setProjectCategory(project.id, event.target.value as ProjectCategory)} className="h-8 rounded-md border border-border bg-background px-2 text-xs">{CATEGORY_KEYS.map((key) => <option key={key} value={key}>{CATEGORY_LABELS[key]}</option>)}</select>
-                    <button type="button" onClick={() => openProject(project.id)} className="rounded-md border border-border px-3 py-2 text-xs hover:bg-accent">Открыть</button>
+                  <div key={project.id} className={"flex flex-wrap gap-3 rounded-xl border border-border/70 bg-card p-3 " + (projectView === "grid" ? "flex-col items-stretch" : "items-center")}>
+                    <button type="button" onClick={() => openProject(project.id)} className="min-w-0 flex-1 text-left"><div className="mb-2 flex items-center gap-2"><span className="truncate text-sm font-medium">{projectTitle(project)}</span><span className="shrink-0 rounded-md bg-muted px-2 py-1 text-[10px] text-muted-foreground">{project.isProjectInitialized ? "В работе" : "Черновик"}</span></div><div className="line-clamp-2 text-xs text-muted-foreground">{projectSummary(project)}</div><div className="mt-2 text-[11px] text-muted-foreground">{project.messages.length} сообщений · {Object.keys(project.files).length} файлов · {projectDate(project.updatedAt)}</div></button>
+                    <div className="flex items-center justify-between gap-2"><select aria-label={"Категория проекта " + projectTitle(project)} value={categories[project.id] ?? "other"} onChange={(event) => setProjectCategory(project.id, event.target.value as ProjectCategory)} className="h-8 min-w-0 rounded-md border border-border bg-background px-2 text-xs">{CATEGORY_KEYS.map((key) => <option key={key} value={key}>{CATEGORY_LABELS[key]}</option>)}</select><button type="button" onClick={() => openProject(project.id)} className="rounded-md border border-border px-3 py-2 text-xs hover:bg-accent">Открыть</button></div>
                   </div>
                 ))}
                 {filteredProjects.length === 0 && <div className="rounded-xl border border-dashed border-border p-10 text-center text-sm text-muted-foreground">Ничего не найдено. Измени поиск или фильтр.</div>}
