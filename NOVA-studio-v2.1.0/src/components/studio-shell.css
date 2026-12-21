@@ -131,7 +131,17 @@
 .nova-settings-tab strong { color: inherit; font-size: 11px; font-weight: 550; }
 .nova-settings-tab small { color: #999; font-size: 9px; font-weight: 400; }
 .nova-settings-panel { flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: #191919; }
-.nova-settings-tab-content { height: 100%; min-height: 0; overflow: hidden; }
+.nova-settings-tab-content {
+  display: flex;
+  min-height: 0;
+  height: 100%;
+  flex-direction: column;
+  overflow: hidden;
+}
+.nova-settings-tab-content > [data-slot="scroll-area"] {
+  flex: 1 1 auto;
+  min-height: 0;
+}
 .nova-settings-tab-scroll { height: 100%; padding: 24px 30px 34px; }
 .nova-settings-section-intro { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid #333; }
 .nova-settings-section-intro > span { color: #999; font-size: 9px; font-weight: 600; letter-spacing: .08em; }
