@@ -221,11 +221,11 @@ export function SettingsDialog({
         <Tabs value={activeTab} onValueChange={setActiveTab} className="nova-settings-layout">
           <TabsList className="nova-settings-nav">
             <span className="nova-settings-nav-label">ПОДКЛЮЧЕНИЯ</span>
-            <TabsTrigger value="model" className="nova-settings-tab"><ZapIcon /><span><strong>Модели и поиск</strong><small>Провайдеры и API</small></span></TabsTrigger>
+            <TabsTrigger value="model" aria-label={t.settings.tabs.model} className="nova-settings-tab"><ZapIcon /><span><strong>Модели и поиск</strong><small>Провайдеры и API</small></span></TabsTrigger>
             <span className="nova-settings-nav-label">СИСТЕМА</span>
-            <TabsTrigger value="storage" className="nova-settings-tab"><DatabaseIcon /><span><strong>Данные и проекты</strong><small>Хранилище и память</small></span></TabsTrigger>
-            <TabsTrigger value="diagnostics" className="nova-settings-tab"><ActivityIcon /><span><strong>Диагностика</strong><small>Состояние подключений</small></span></TabsTrigger>
-            <TabsTrigger value="advanced" className="nova-settings-tab"><ShieldIcon /><span><strong>Безопасность</strong><small>Разрешения и параметры</small></span></TabsTrigger>
+            <TabsTrigger value="storage" aria-label={t.settings.tabs.storage} className="nova-settings-tab"><DatabaseIcon /><span><strong>Данные и проекты</strong><small>Хранилище и память</small></span></TabsTrigger>
+            <TabsTrigger value="diagnostics" aria-label={t.settings.tabs.diagnostics} className="nova-settings-tab"><ActivityIcon /><span><strong>Диагностика</strong><small>Состояние подключений</small></span></TabsTrigger>
+            <TabsTrigger value="advanced" aria-label={t.settings.tabs.advanced} className="nova-settings-tab"><ShieldIcon /><span><strong>Безопасность</strong><small>Разрешения и параметры</small></span></TabsTrigger>
             <div className="nova-settings-nav-footer"><span className="nova-settings-nav-dot" />Локальные настройки NOVA</div>
           </TabsList>
           <div className="nova-settings-panel">
@@ -253,8 +253,8 @@ export function SettingsDialog({
           {showValidation && (Object.keys(modelErrorsForSave).length > 0 || customSystemPromptError || imageCompressionQualityError) && (
             <p className="mr-auto text-xs text-destructive" role="alert">{t.settings.validation.summary}</p>
           )}
-          <Button variant="outline" onClick={onClose}>Отмена</Button>
-          <Button onClick={handleSave}>Сохранить изменения</Button>
+          <Button variant="outline" onClick={onClose}>{t.settings.cancel}</Button>
+          <Button onClick={handleSave}>{t.settings.save}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
