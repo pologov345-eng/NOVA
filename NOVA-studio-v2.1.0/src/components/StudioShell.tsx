@@ -330,7 +330,6 @@ export function StudioShell({
               <div className="nova-page-intro">
                 <div>
                   <span className="nova-eyebrow">ВОЗМОЖНОСТИ СИСТЕМЫ</span>
-                  <h1>Инструменты</h1>
                   <p>Что уже работает в NOVA и какие возможности ещё строятся.</p>
                 </div>
               </div>
