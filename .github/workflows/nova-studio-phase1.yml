@@ -46,6 +46,18 @@ jobs:
         run: pnpm test:frontend
       - name: Browser build
         run: pnpm build
+      - name: Build artifact validation
+        run: pnpm build:check
+      - name: Desktop security conformance
+        run: pnpm security:desktop
+      - name: Workflow and release checks
+        run: pnpm workflow:check
+      - name: Headless core typecheck
+        run: pnpm headless:typecheck
+      - name: Headless core tests
+        run: pnpm headless:test
+      - name: Formatting check
+        run: pnpm format:check
 
   macos-arm64:
     name: Build macOS Apple Silicon app
@@ -77,6 +89,8 @@ jobs:
         run: cargo metadata --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --format-version 1 --locked > /dev/null
       - name: Check Apple Silicon Rust target
         run: cargo check --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --lib --target aarch64-apple-darwin --locked
+      - name: Rust unit tests (macOS host)
+        run: cargo test --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --lib --locked
       - name: Build NOVA for Apple Silicon
         working-directory: NOVA-studio-v2.1.0
         run: pnpm tauri build --target aarch64-apple-darwin --bundles app,dmg
