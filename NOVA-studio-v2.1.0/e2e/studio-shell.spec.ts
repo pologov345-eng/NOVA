@@ -23,11 +23,16 @@ test("chat-first Studio shell switches to the project workbench", async ({ page 
 
   const shell = page.getByTestId("nova-studio-shell");
   await expect(shell).toBeVisible();
-  await expect(page.getByTestId("nova-chat-mode")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Чат" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("heading", { name: "Главная" })).toBeVisible();
 
   const projectNavigation = page.getByRole("navigation", { name: "Список проектов" });
   await expect(projectNavigation).toBeVisible();
+  await expect(projectNavigation.getByRole("button").first()).toBeVisible();
+  await projectNavigation.getByRole("button").first().click();
+
+  await expect(page.getByTestId("nova-workspace-screen")).toBeVisible();
+  await expect(page.getByTestId("nova-chat-mode")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Чат" })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByRole("button", { name: "Настройки" })).toHaveCount(1);
 
   await page.getByRole("button", { name: "Работа" }).click();

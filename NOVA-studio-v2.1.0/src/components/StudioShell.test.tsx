@@ -54,7 +54,11 @@ describe("StudioShell chat-first workspace", () => {
       />,
     );
 
-    await waitFor(() => expect(screen.getByText("Полноэкранный чат")).toBeTruthy());
+    expect(screen.getByRole("heading", { name: "Главная" })).toBeVisible();
+    expect(screen.getByRole("navigation", { name: "Список проектов" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Сохранённый проект" }));
+    await waitFor(() => expect(screen.getByTestId("nova-workspace-screen")).toBeVisible());
+    expect(screen.getByText("Полноэкранный чат")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Чат" })).toHaveAttribute("aria-pressed", "true");
     expect(screen.queryByTestId("project-info-panel")).toBeNull();
     expect(screen.queryByText("Недавние проекты")).toBeNull();

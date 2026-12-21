@@ -84,9 +84,15 @@ export function StudioShell({
       return;
     }
     if (lastOpenedProjectId.current === activeId) return;
+    const previouslyOpenedProject = lastOpenedProjectId.current;
     lastOpenedProjectId.current = activeId;
-    setPage("workspace");
-    setWorkspaceView("chat");
+    // Keep the Home dashboard as the first-run landing page. Direct project
+    // selections are already handled by openProject/createProject; this effect
+    // only follows project switches initiated inside ChatInterface.
+    if (previouslyOpenedProject !== null) {
+      setPage("workspace");
+      setWorkspaceView("chat");
+    }
   }, [activeId, conversations]);
 
   useEffect(() => {
@@ -238,6 +244,7 @@ export function StudioShell({
           className="nova-workspace"
           style={{ display: page === "workspace" ? "flex" : "none" }}
           aria-hidden={page !== "workspace"}
+          data-testid="nova-workspace-screen"
         >
           <header className="nova-topbar nova-chat-topbar">
             <div className="nova-chat-title" title={currentTitle}>{currentTitle}</div>
