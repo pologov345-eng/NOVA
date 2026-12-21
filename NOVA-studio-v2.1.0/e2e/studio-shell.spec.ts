@@ -39,7 +39,7 @@ test("NOVA Studio navigation and project information panel work across desktop a
 
   const projectInfo = page.getByTestId("project-info-panel");
   await expect(projectInfo).toBeVisible();
-  await expect(page.getByText("Studio E2E Model", { exact: true })).toBeVisible();
+  await expect(projectInfo.getByText("Studio E2E Model", { exact: true })).toBeVisible();
   await page.screenshot({
     path: testInfo.outputPath("nova-studio-desktop.png"),
   });
