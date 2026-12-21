@@ -2,8 +2,6 @@ import { useMemo, useState, type ReactNode } from "react";
 import {
   Activity,
   BookOpen,
-  Check,
-  ChevronDown,
   CircleHelp,
   FolderKanban,
   Home,
