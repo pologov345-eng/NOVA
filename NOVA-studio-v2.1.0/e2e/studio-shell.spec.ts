@@ -30,7 +30,7 @@ test("NOVA Studio navigation and project information panel work across desktop a
   await expect(navigation.getByRole("button", { name: "Главная" })).toBeVisible();
   await navigation.getByRole("button", { name: "Мои проекты" }).click();
   await expect(page.getByRole("heading", { name: "Мои проекты" })).toBeVisible();
-  await expect(page.getByLabel("Категория проекта")).toBeVisible();
+  await expect(page.getByLabel("Категория проекта", { exact: true })).toBeVisible();
   await expect(page.getByLabel("Сортировка проектов")).toBeVisible();
   await expect(page.getByRole("group", { name: "Вид проектов" })).toBeVisible();
 
