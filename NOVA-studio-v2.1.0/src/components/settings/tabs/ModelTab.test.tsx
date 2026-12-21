@@ -155,6 +155,7 @@ describe("ModelTab local-agent capability", () => {
       </TooltipProvider>,
     );
 
+    await user.clear(screen.getByLabelText("API Base URL"));
     await user.type(screen.getByLabelText("API Base URL"), "https://api.anthropic.com");
     expect(setFormData).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -261,7 +262,9 @@ describe("ModelTab local-agent capability", () => {
     expect(
       screen.queryByRole("group", { name: "Runtime" }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "API Type" })).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Расширенные настройки").closest("details"),
+    ).not.toHaveAttribute("open");
     expect(screen.getByLabelText("API Base URL")).toBeVisible();
   });
 
