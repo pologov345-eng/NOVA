@@ -40,7 +40,7 @@ describe("StudioShell chat-first workspace", () => {
   it("opens a restored project in chat mode after conversation hydration", async () => {
     const view = renderShell(null, {});
     expect(screen.getByRole("heading", { name: "Главная" })).toBeVisible();
-    expect(screen.getByRole("button", { name: "Создать проект" })).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Создать проект/ })).toBeVisible();
 
     view.rerender(
       <StudioShell
