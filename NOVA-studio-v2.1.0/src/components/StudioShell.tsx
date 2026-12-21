@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Activity, ArrowUpRight, BookOpen, CheckCircle2, CircleHelp, Clock3,
+  Activity, ArrowUpRight, BookOpen, Clock3,
   FileText, FolderKanban, GitBranch, Home, Layers3, LayoutGrid, List,
-  MessageSquare, PanelRight, PanelRightClose, Plus, Search, Settings2,
+  PanelRight, PanelRightClose, Plus, Search, Settings2,
   ShieldCheck, Sparkles, Wrench, X, Zap,
 } from "lucide-react";
 import type { Conversation } from "../types";
