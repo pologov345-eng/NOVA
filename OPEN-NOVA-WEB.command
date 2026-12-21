@@ -38,8 +38,8 @@ else
   exit 1
 fi
 
-PNPM_VERSION="$("\${PNPM[@]}" --version)"
-PNPM_MAJOR="\${PNPM_VERSION%%.*}"
+PNPM_VERSION="$("${PNPM[@]}" --version)"
+PNPM_MAJOR="${PNPM_VERSION%%.*}"
 if [[ "$PNPM_MAJOR" -lt 10 || "$PNPM_MAJOR" -ge 12 ]]; then
   echo "Установлен pnpm $PNPM_VERSION. Нужен pnpm 10 или 11."
   exit 1
@@ -47,7 +47,7 @@ fi
 
 echo ""
 echo "NOVA: проверяю и устанавливаю зависимости..."
-"\${PNPM[@]}" install --frozen-lockfile
+"${PNPM[@]}" install --frozen-lockfile
 
 echo ""
 echo "Запускаю NOVA в браузере."
@@ -56,4 +56,4 @@ echo "Не закрывай это окно Терминала, пока раб�
 echo "Для остановки нажми Control + C."
 echo ""
 
-"\${PNPM[@]}" dev:browser -- --open
+"${PNPM[@]}" dev:browser -- --open
