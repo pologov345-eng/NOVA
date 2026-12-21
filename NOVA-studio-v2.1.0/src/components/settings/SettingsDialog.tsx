@@ -224,7 +224,7 @@ export function SettingsDialog({
             <TabsTrigger value="model" aria-label={t.settings.tabs.model} className="nova-settings-tab"><ZapIcon /><span><strong>Модели и поиск</strong><small>Провайдеры и API</small></span></TabsTrigger>
             <span className="nova-settings-nav-label">СИСТЕМА</span>
             <TabsTrigger value="storage" aria-label={t.settings.tabs.storage} className="nova-settings-tab"><DatabaseIcon /><span><strong>Данные и проекты</strong><small>Хранилище и память</small></span></TabsTrigger>
-            <TabsTrigger value="diagnostics" aria-label={t.settings.tabs.diagnostics} className="nova-settings-tab"><ActivityIcon /><span><strong>Диагностика</strong><small>Состояние подключений</small></span></TabsTrigger>
+            <TabsTrigger value="diagnostics" aria-label="Диагностика" className="nova-settings-tab"><ActivityIcon /><span><strong>Диагностика</strong><small>Состояние подключений</small></span></TabsTrigger>
             <TabsTrigger value="advanced" aria-label={t.settings.tabs.advanced} className="nova-settings-tab"><ShieldIcon /><span><strong>Безопасность</strong><small>Разрешения и параметры</small></span></TabsTrigger>
             <div className="nova-settings-nav-footer"><span className="nova-settings-nav-dot" />Локальные настройки NOVA</div>
           </TabsList>
