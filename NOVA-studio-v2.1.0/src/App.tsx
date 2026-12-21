@@ -5,7 +5,6 @@ import {
 } from "./lib/conversation/branches";
 import { lazy, Suspense, useCallback, useEffect, useRef } from "react";
 import { Monitor } from "lucide-react";
-import { AppLayout } from "./components/AppLayout";
 import { StudioShell } from "./components/StudioShell";
 import { ChatInterface } from "./components/ChatInterface";
 import { AttachmentIntakeProvider } from "./components/chat/chat-input/AttachmentIntakeContext";
