@@ -63,6 +63,11 @@ async function seedDesignProject(
 ): Promise<string> {
   await page.goto("/");
   await waitForAppReady(page);
+  // First-run flow lands on Home; explicitly open the persisted project before
+  // entering the project workbench, which owns the design preview.
+  const projectNavigation = page.getByRole("navigation", { name: "Список проектов" });
+  await expect(projectNavigation.getByRole("button").first()).toBeVisible();
+  await projectNavigation.getByRole("button").first().click();
   await page.getByRole("button", { name: "Работа" }).click();
   const conversationId = await page.evaluate(
     async ({ files, tokens }) => {
