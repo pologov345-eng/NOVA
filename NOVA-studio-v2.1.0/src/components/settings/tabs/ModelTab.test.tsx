@@ -148,13 +148,28 @@ describe("ModelTab local-agent capability", () => {
       localCliObservationCache: hostCache("unsupported"),
     });
 
+    function StatefulModelTab() {
+      const [formData, updateFormData] = useState<AISettings>({
+        ...aiDefaults,
+        apiBaseUrl: "",
+      });
+      return (
+        <ModelTab
+          formData={formData}
+          setFormData={(next) => {
+            setFormData(next);
+            updateFormData(next);
+          }}
+        />
+      );
+    }
+
     render(
       <TooltipProvider>
-        <ModelTab formData={aiDefaults} setFormData={setFormData} />
+        <StatefulModelTab />
       </TooltipProvider>,
     );
 
-    await user.clear(screen.getByLabelText("API Base URL"));
     await user.type(screen.getByLabelText("API Base URL"), "https://api.anthropic.com");
     expect(setFormData).toHaveBeenLastCalledWith(
       expect.objectContaining({
