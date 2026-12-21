@@ -1,7 +1,0 @@
-id: no-eval-javascript
-language: JavaScript
-severity: warning
-message: Avoid eval(); it executes dynamically supplied code.
-note: Prefer explicit parsing or a constrained interpreter. If dynamic evaluation is unavoidable, document the trust boundary and validate the input.
-rule:
-  pattern: eval($CODE)

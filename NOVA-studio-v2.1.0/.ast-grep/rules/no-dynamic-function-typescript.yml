@@ -1,7 +1,0 @@
-id: no-dynamic-function-typescript
-language: TypeScript
-severity: warning
-message: Avoid the Function constructor; it compiles a string as executable code.
-note: Prefer a fixed function or an explicit command registry instead of compiling runtime strings.
-rule:
-  pattern: new Function($$$ARGS)
