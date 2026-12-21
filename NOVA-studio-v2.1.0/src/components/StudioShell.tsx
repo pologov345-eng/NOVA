@@ -338,8 +338,8 @@ export function StudioShell({
                 <div className="nova-eyebrow"><span className="nova-eyebrow-line" /> PERSONAL AI WORKSPACE</div>
                 <h1>От идеи —<br /><em>к готовому результату.</em></h1>
                 <p>Опиши, что хочешь создать. NOVA поможет организовать работу, выбрать инструменты и сохранить контекст каждого проекта.</p>
-                <button type="button" className="nova-primary-button" onClick={createProject}>
-                  <Plus size={16} /> Создать проект <span>↗</span>
+                <button type="button" className="nova-primary-button" aria-label="Создать проект" onClick={createProject}>
+                  <Plus size={16} /> Создать проект <span aria-hidden="true">↗</span>
                 </button>
                 <div className="nova-hero-glow" aria-hidden="true" />
                 <div className="nova-hero-orbit nova-orbit-one" aria-hidden="true" />

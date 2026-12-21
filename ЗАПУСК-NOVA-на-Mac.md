@@ -8,7 +8,7 @@
 2. Открой приложение «Терминал» и вставь эту команду:
 
 \`\`\`bash
-git clone --depth 1 --branch nova/personal-ai-studio-phase-1 https://github.com/pologov345-eng/NOVA.git "$HOME/NOVA" && "$HOME/NOVA/OPEN-NOVA-WEB.command"
+if [ -d "$HOME/NOVA/.git" ]; then cd "$HOME/NOVA" && git fetch origin nova/personal-ai-studio-phase-1 && git checkout nova/personal-ai-studio-phase-1 && git pull --ff-only origin nova/personal-ai-studio-phase-1; else git clone --depth 1 --branch nova/personal-ai-studio-phase-1 https://github.com/pologov345-eng/NOVA.git "$HOME/NOVA"; fi && "$HOME/NOVA/OPEN-NOVA-WEB.command"
 \`\`\`
 
 Команда скачает NOVA в папку \`~/NOVA\`, проверит зависимости, установит их и откроет веб-интерфейс в браузере.
