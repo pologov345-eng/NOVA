@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   API_PROVIDER_PRESETS,
   defaultModelForApiType,
+  detectApiTypeForBaseUrl,
+  testModelConnection,
   DEFAULT_OPENAI_MODEL,
   fetchModelList,
   isApiKeyOptional,
@@ -11,6 +13,43 @@ import {
 } from "./provider-config";
 
 describe("provider config helpers", () => {
+  it("detects known provider protocols from an API base URL", () => {
+    expect(detectApiTypeForBaseUrl("https://api.anthropic.com")).toBe("anthropic");
+    expect(detectApiTypeForBaseUrl("https://generativelanguage.googleapis.com/v1beta")).toBe("google");
+    expect(detectApiTypeForBaseUrl("https://api.openai.com/v1")).toBe("openai");
+    expect(detectApiTypeForBaseUrl("https://api.groq.com/openai/v1")).toBe("openai-compatible");
+    expect(detectApiTypeForBaseUrl("not a url")).toBeNull();
+  });
+
+  it("tests generation through an OpenAI-compatible model endpoint", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
+      choices: [{ message: { content: "работает" } }],
+    }), { status: 200, headers: { "Content-Type": "application/json" } }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(testModelConnection(
+      "openai-compatible", "https://api.example.com/v1", "test-key", "sample-model",
+    )).resolves.toBe("работает");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.example.com/v1/chat/completions",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({ Authorization: "Bearer test-key" }),
+      }),
+    );
+  });
+
+  it("rejects a successful HTTP response that contains no generated model text", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ choices: [] }), { status: 200 }),
+    ));
+    await expect(testModelConnection(
+      "openai-compatible", "https://api.example.com/v1", "test-key", "sample-model",
+    )).rejects.toThrow("empty response");
+  });
+
+
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.useRealTimers();

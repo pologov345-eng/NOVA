@@ -278,3 +278,157 @@ export async function fetchModelList(
       return [];
   }
 }
+
+
+/**
+ * Best-effort inference from public provider URL patterns. Unknown providers
+ * default to the broadly supported OpenAI-compatible protocol; users can
+ * override this in advanced connection settings.
+ */
+export function detectApiTypeForBaseUrl(value: string): ApiType | null {
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  const hostname = url.hostname.toLowerCase();
+  const pathname = url.pathname.toLowerCase();
+  if (hostname === "api.anthropic.com" || pathname.endsWith("/messages")) return "anthropic";
+  if (hostname === "generativelanguage.googleapis.com" || pathname.includes("/v1beta")) return "google";
+  if (hostname === "api.openai.com" || pathname.endsWith("/responses")) return "openai";
+  return "openai-compatible";
+}
+
+function readGeneratedText(payload: unknown, apiType: ApiType): string {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return "";
+  const record = payload as Record<string, unknown>;
+  if (apiType === "openai-compatible") {
+    const choices = record.choices;
+    if (!Array.isArray(choices) || !choices[0] || typeof choices[0] !== "object") return "";
+    const message = (choices[0] as Record<string, unknown>).message;
+    if (!message || typeof message !== "object") return "";
+    const content = (message as Record<string, unknown>).content;
+    if (typeof content === "string") return content;
+    if (!Array.isArray(content)) return "";
+    return content.flatMap((part) => {
+      if (!part || typeof part !== "object") return [];
+      const text = (part as Record<string, unknown>).text;
+      return typeof text === "string" ? [text] : [];
+    }).join("");
+  }
+  if (apiType === "openai") {
+    if (typeof record.output_text === "string") return record.output_text;
+    const output = record.output;
+    if (!Array.isArray(output)) return "";
+    return output.flatMap((item) => {
+      if (!item || typeof item !== "object") return [];
+      const content = (item as Record<string, unknown>).content;
+      if (!Array.isArray(content)) return [];
+      return content.flatMap((part) => {
+        if (!part || typeof part !== "object") return [];
+        const text = (part as Record<string, unknown>).text;
+        return typeof text === "string" ? [text] : [];
+      });
+    }).join("");
+  }
+  if (apiType === "anthropic") {
+    const content = record.content;
+    if (!Array.isArray(content)) return "";
+    return content.flatMap((part) => {
+      if (!part || typeof part !== "object") return [];
+      const text = (part as Record<string, unknown>).text;
+      return typeof text === "string" ? [text] : [];
+    }).join("");
+  }
+  const candidates = record.candidates;
+  if (!Array.isArray(candidates) || !candidates[0] || typeof candidates[0] !== "object") return "";
+  const content = (candidates[0] as Record<string, unknown>).content;
+  if (!content || typeof content !== "object") return "";
+  const parts = (content as Record<string, unknown>).parts;
+  if (!Array.isArray(parts)) return "";
+  return parts.flatMap((part) => {
+    if (!part || typeof part !== "object") return [];
+    const text = (part as Record<string, unknown>).text;
+    return typeof text === "string" ? [text] : [];
+  }).join("");
+}
+
+/** Sends a deliberate, tiny non-streaming generation request and returns its text. */
+export async function testModelConnection(
+  apiType: ApiType,
+  apiBaseUrl: string,
+  apiKey: string,
+  model: string,
+  signal?: AbortSignal,
+): Promise<string> {
+  const selectedModel = model.trim();
+  if (!selectedModel) throw new Error("A model must be selected before testing.");
+  const baseURL = resolveBaseURL(apiBaseUrl, apiType);
+  const prompt = "Ответь одним словом: работает.";
+  let payload: unknown;
+
+  switch (apiType) {
+    case "openai-compatible":
+      payload = await fetchJsonWithTimeout(`${baseURL}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(apiKey.trim() ? { Authorization: `Bearer ${apiKey}` } : {}),
+        },
+        body: JSON.stringify({
+          model: selectedModel,
+          messages: [{ role: "user", content: prompt }],
+          max_tokens: 16,
+          stream: false,
+        }),
+      }, signal);
+      break;
+    case "openai":
+      payload = await fetchJsonWithTimeout(`${baseURL}/responses`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
+        body: JSON.stringify({
+          model: selectedModel,
+          input: prompt,
+          max_output_tokens: 16,
+          stream: false,
+        }),
+      }, signal);
+      break;
+    case "anthropic":
+      payload = await fetchJsonWithTimeout(`${baseURL}/messages`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-api-key": apiKey,
+          "anthropic-version": "2023-06-01",
+          "anthropic-dangerous-direct-browser-access": "true",
+        },
+        body: JSON.stringify({
+          model: selectedModel,
+          max_tokens: 16,
+          messages: [{ role: "user", content: prompt }],
+        }),
+      }, signal);
+      break;
+    case "google": {
+      const modelPath = selectedModel.replace(/^models\//, "");
+      const url = `${baseURL}/models/${encodeURIComponent(modelPath)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      payload = await fetchJsonWithTimeout(url, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { maxOutputTokens: 16 },
+        }),
+      }, signal);
+      break;
+    }
+  }
+
+  const text = readGeneratedText(payload, apiType).trim();
+  if (!text) throw new Error("The model returned an empty response.");
+  return text.slice(0, 240);
+}

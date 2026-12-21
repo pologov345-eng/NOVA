@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { CheckCircle2, Key, Globe, Cpu, RefreshCw } from "lucide-react";
+import { CheckCircle2, Key, Globe, Cpu, RefreshCw, FlaskConical } from "lucide-react";
 import { useSettingsStore } from "../../../store/settings";
 import type { AISettings } from "../../../store/settings";
 import { Button } from "@/components/ui/button";
@@ -21,6 +21,8 @@ import {
   resolveBaseURL,
   isApiKeyOptional,
   supportsModelCatalog,
+  detectApiTypeForBaseUrl,
+  testModelConnection,
 } from "@/lib/ai/provider-config";
 import type { ApiType } from "@/lib/ai/provider-config";
 import { useT } from "../../../i18n";
@@ -125,6 +127,9 @@ export function ModelTab({
   const [isLoading, setIsLoading] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
+  const [isTestingModel, setIsTestingModel] = useState(false);
+  const [modelTestResult, setModelTestResult] = useState<string | null>(null);
+  const [modelTestError, setModelTestError] = useState<string | null>(null);
   const [isCheckingLocalCliHost, setIsCheckingLocalCliHost] = useState(
     !localCliHostObservation,
   );
@@ -195,6 +200,7 @@ export function ModelTab({
       setModels(ids);
       setFetchFailed(false);
       setFetchError(null);
+      if (!formData.model.trim() && ids[0]) setFormData({ ...formData, model: ids[0] });
       setModelCache({
         models: ids,
         apiType: formData.apiType,
@@ -224,6 +230,8 @@ export function ModelTab({
     setModelCache,
     clearModelCache,
     canFetchModelCatalog,
+    formData.model,
+    setFormData,
   ]);
 
   useEffect(() => {
@@ -284,6 +292,26 @@ export function ModelTab({
     fetchModels,
     canFetchModelCatalog,
   ]);
+
+  const runModelTest = async () => {
+    setIsTestingModel(true);
+    setModelTestResult(null);
+    setModelTestError(null);
+    try {
+      const result = await testModelConnection(
+        formData.apiType, formData.apiBaseUrl, formData.apiKey, formData.model,
+      );
+      setModelTestResult(result);
+    } catch (error) {
+      setModelTestError(
+        error instanceof Error && error.message === "The model returned an empty response."
+          ? "Модель ответила пустым результатом."
+          : getModelFetchErrorMessage(error, t.settings.apiProfiles.modelErrors),
+      );
+    } finally {
+      setIsTestingModel(false);
+    }
+  };
 
   const handleApiTypeChange = (v: string) => {
     const apiType = v as ApiType;
@@ -390,6 +418,9 @@ export function ModelTab({
         ) : null
       ) : (
         <>
+          <details className="nova-advanced-api-settings">
+            <summary>Расширенные настройки</summary>
+            <div className="nova-advanced-api-settings-content">
           <div className="space-y-2">
             <Label htmlFor="apiType">
               <Cpu size={16} className="inline mr-1" />
@@ -456,7 +487,12 @@ export function ModelTab({
               </p>
             </div>
           ) : null}
+            </div>
+          </details>
 
+          <details className="nova-saved-connections">
+            <summary>Сохранённые подключения</summary>
+            <div className="nova-saved-connections-content">
           <div className="space-y-2 rounded-md border border-border p-3">
             <Label htmlFor="apiProfile">{t.settings.apiProfiles.savedConnections}</Label>
             <div className="flex gap-2">
@@ -550,6 +586,8 @@ export function ModelTab({
               {secretStorageHint}
             </p>
           </div>
+            </div>
+          </details>
 
           <div className="space-y-2">
             <Label htmlFor="apiKey">
@@ -594,9 +632,19 @@ export function ModelTab({
               aria-describedby={
                 errors.apiBaseUrl ? "apiBaseUrl-error" : "apiBaseUrl-preview"
               }
-              onChange={(e) =>
-                setFormData({ ...formData, apiBaseUrl: e.target.value })
-              }
+              onChange={(e) => {
+                const apiBaseUrl = e.target.value;
+                const detectedApiType = detectApiTypeForBaseUrl(apiBaseUrl);
+                setFormData({
+                  ...formData,
+                  apiBaseUrl,
+                  ...(detectedApiType && detectedApiType !== formData.apiType
+                    ? { apiType: detectedApiType, model: "" }
+                    : {}),
+                });
+                setModelTestResult(null);
+                setModelTestError(null);
+              }}
               placeholder={DEFAULT_BASE_URLS[formData.apiType]}
             />
             <p
@@ -735,6 +783,26 @@ export function ModelTab({
                 {t.settings.connectionFailed}: {fetchError}
               </p>
             )}
+            <div className="nova-model-test-row">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={() => void runModelTest()}
+                disabled={isTestingModel || !formData.apiBaseUrl.trim() || !formData.model.trim() ||
+                  (!formData.apiKey.trim() && !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))}
+              >
+                <FlaskConical size={14} className={cn("mr-2", isTestingModel && "animate-pulse")} />
+                {isTestingModel ? "Отправляю тестовый запрос…" : "Проверить ответ модели"}
+              </Button>
+            </div>
+            {modelTestResult && (
+              <p role="status" className="nova-model-test-result">
+                <CheckCircle2 size={14} /> Модель ответила: «{modelTestResult}»
+              </p>
+            )}
+            {modelTestError && <p role="alert" className="nova-model-test-error">{modelTestError}</p>}
             <Button
               type="button"
               variant="outline"
@@ -749,10 +817,10 @@ export function ModelTab({
               }
             >
               <RefreshCw size={14} className={cn("mr-2", isLoading && "animate-spin")} />
-              {isLoading ? "Проверка API…" : "Проверить доступ к API"}
+              {isLoading ? "Загружаю список…" : "Обновить список моделей"}
             </Button>
             <p className="text-xs text-muted-foreground">
-              Проверяется endpoint списка моделей; это не отправляет тестовый запрос генерации и не расходует токены модели.
+              Загружается каталог моделей провайдера. Проверка генерации запускается отдельной кнопкой и отправляет короткий запрос.
             </p>
           </div>
         </>

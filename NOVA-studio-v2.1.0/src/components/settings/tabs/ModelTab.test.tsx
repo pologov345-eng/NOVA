@@ -126,6 +126,7 @@ describe("ModelTab local-agent capability", () => {
       </TooltipProvider>,
     );
 
+    await user.click(screen.getByText("Расширенные настройки"));
     await user.click(screen.getByRole("combobox", { name: "API Type" }));
     await user.click(
       screen.getByRole("option", { name: /OpenAI Compatible/i }),
@@ -136,6 +137,28 @@ describe("ModelTab local-agent capability", () => {
         apiType: "openai-compatible",
         apiBaseUrl: "http://localhost:11434",
         model: DEFAULT_OPENAI_MODEL,
+      }),
+    );
+  });
+
+  it("automatically detects a provider protocol from its API URL", async () => {
+    const user = userEvent.setup();
+    const setFormData = vi.fn();
+    useSettingsStore.setState({
+      localCliObservationCache: hostCache("unsupported"),
+    });
+
+    render(
+      <TooltipProvider>
+        <ModelTab formData={aiDefaults} setFormData={setFormData} />
+      </TooltipProvider>,
+    );
+
+    await user.type(screen.getByLabelText("API Base URL"), "https://api.anthropic.com");
+    expect(setFormData).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        apiType: "anthropic",
+        apiBaseUrl: "https://api.anthropic.com",
       }),
     );
   });
@@ -185,6 +208,7 @@ describe("ModelTab local-agent capability", () => {
       </TooltipProvider>,
     );
 
+    await user.click(screen.getByText("Расширенные настройки"));
     await user.click(screen.getByRole("combobox", { name: "Provider preset" }));
     await user.click(
       screen.getByRole("option", { name: "Qwen — Alibaba Cloud Model Studio" }),
@@ -236,7 +260,8 @@ describe("ModelTab local-agent capability", () => {
     expect(
       screen.queryByRole("group", { name: "Runtime" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByRole("combobox", { name: "API Type" })).toBeVisible();
+    expect(screen.queryByRole("combobox", { name: "API Type" })).not.toBeInTheDocument();
+    expect(screen.getByLabelText("API Base URL")).toBeVisible();
   });
 
 
