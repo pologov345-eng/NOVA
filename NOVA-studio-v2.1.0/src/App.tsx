@@ -769,13 +769,7 @@ export default function App() {
         onOpenProject={switchConversation}
         onOpenSettings={() => setIsSettingsOpen(true)}
         chat={chatInterface}
-        work={
-          <AppLayout
-            layout={layout}
-            chat={chatInterface}
-            workspace={projectWorkspace}
-          />
-        }
+        work={projectWorkspace}
       />
 
       <CommandPalette actions={paletteActions} />
