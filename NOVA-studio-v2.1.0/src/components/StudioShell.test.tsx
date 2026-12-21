@@ -2,7 +2,7 @@
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import type { Conversation } from "../types";
 import { StudioShell } from "./StudioShell";
 
@@ -21,7 +21,7 @@ const savedProject = {
 function renderShell(
   activeId: string | null,
   conversations: Record<string, Conversation>,
-  chat: React.ReactNode = <div>Полноэкранный чат</div>,
+  chat: ReactNode = <div>Полноэкранный чат</div>,
 ) {
   return render(
     <StudioShell
