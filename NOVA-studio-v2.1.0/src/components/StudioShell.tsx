@@ -9,6 +9,11 @@ import {
   MessageSquare,
   Plus,
   Search,
+  PanelRight,
+  PanelRightClose,
+  FileText,
+  GitBranch,
+  Clock3,
   Settings2,
   Sparkles,
   Wrench,
@@ -43,6 +48,7 @@ interface StudioShellProps {
   activeId: string | null;
   conversations: Record<string, Conversation>;
   hasConfiguredModelRuntime: boolean;
+  isGenerating: boolean;
   runtime: string;
   modelLabel: string;
   onCreateProject: () => string;
@@ -86,6 +92,7 @@ export function StudioShell({
   activeId,
   conversations,
   hasConfiguredModelRuntime,
+  isGenerating,
   runtime,
   modelLabel,
   onCreateProject,
@@ -100,6 +107,7 @@ export function StudioShell({
   const [categoryFilter, setCategoryFilter] = useState<ProjectCategory | "all">("all");
   const [categories, setCategories] = useState<Record<string, ProjectCategory>>(readCategories);
   const [noteDraft, setNoteDraft] = useState("");
+  const [showProjectInfo, setShowProjectInfo] = useState(true);
   const memories = useMemoryStore((state) => state.memories);
   const addMemory = useMemoryStore((state) => state.add);
   const removeMemory = useMemoryStore((state) => state.remove);
@@ -228,6 +236,15 @@ export function StudioShell({
       </aside>
 
       <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        {page !== "workspace" && (
+          <header className="flex h-12 shrink-0 items-center justify-between border-b border-border/70 px-5">
+            <div className="text-sm font-medium">{({ home: "Главная", projects: "Мои проекты", knowledge: "Библиотека знаний", tools: "Инструменты" } as const)[page]}</div>
+            <div className="flex items-center gap-2">
+              <button type="button" onClick={() => setPage("projects")} className="flex items-center gap-2 rounded-md border border-border px-3 py-1.5 text-xs text-muted-foreground hover:bg-accent hover:text-foreground"><Search size={14} /> Найти проект</button>
+              <button type="button" onClick={onOpenSettings} className="rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Настройки"><Settings2 size={16} /></button>
+            </div>
+          </header>
+        )}
         {page === "workspace" ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <header className="flex h-12 shrink-0 items-center justify-between border-b border-border/70 px-5">
@@ -237,6 +254,9 @@ export function StudioShell({
               <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
                 <span className="max-w-[240px] truncate rounded-md border border-border px-2 py-1">{modelLabel || (runtime === "localCli" ? "Локальный агент" : "Модель не выбрана")}</span>
                 <span className="hidden sm:inline">{activeProject ? projectDate(activeProject.updatedAt) : ""}</span>
+                <button type="button" onClick={() => setShowProjectInfo((current) => !current)} className="rounded-md p-1.5 hover:bg-accent" aria-label={showProjectInfo ? "Скрыть информацию о проекте" : "Показать информацию о проекте"} title={showProjectInfo ? "Скрыть информацию о проекте" : "Показать информацию о проекте"}>
+                  {showProjectInfo ? <PanelRightClose size={16} /> : <PanelRight size={16} />}
+                </button>
               </div>
             </header>
             <div className="min-h-0 flex-1 overflow-hidden">{children}</div>
@@ -340,6 +360,45 @@ export function StudioShell({
           </div>
         )}
       </main>
+      {page === "workspace" && showProjectInfo && (
+        <aside className="hidden w-[248px] shrink-0 flex-col border-l border-border/70 bg-sidebar/40 px-4 py-5 min-[900px]:flex" aria-label="Информация о проекте" data-testid="project-info-panel">
+          <div className="mb-5 flex items-center justify-between">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.14em] text-muted-foreground">Проект</h2>
+            <button type="button" onClick={() => setShowProjectInfo(false)} className="rounded-md p-1.5 text-muted-foreground hover:bg-accent hover:text-foreground" aria-label="Скрыть панель проекта"><PanelRightClose size={15} /></button>
+          </div>
+          <div className="mb-5 min-w-0">
+            <div className="truncate text-sm font-semibold">{activeProject ? projectTitle(activeProject) : "Рабочее пространство"}</div>
+            <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground"><span className={"size-1.5 rounded-full " + (isGenerating ? "bg-emerald-500" : "bg-muted-foreground/50")} />{isGenerating ? "Выполняется задача" : activeProject?.isProjectInitialized ? "Проект готов к работе" : "Новый проект"}</div>
+          </div>
+          <div className="space-y-4 border-t border-border/70 pt-4">
+            <section>
+              <div className="mb-2 flex items-center gap-2 text-xs font-medium"><Clock3 size={14} className="text-muted-foreground" /> Состояние</div>
+              <div className="text-xs text-muted-foreground">{isGenerating ? "NOVA сейчас обрабатывает запрос." : "Нет активных операций."}</div>
+            </section>
+            <section>
+              <div className="mb-2 flex items-center gap-2 text-xs font-medium"><FileText size={14} className="text-muted-foreground" /> Файлы проекта</div>
+              <div className="mb-2 text-xs text-muted-foreground">{activeProject ? Object.keys(activeProject.files).length + Object.keys(activeProject.assets ?? {}).length : 0} файлов и ресурсов</div>
+              <div className="space-y-1">
+                {activeProject && [...Object.keys(activeProject.files), ...Object.keys(activeProject.assets ?? {})].slice(0, 6).map((path) => <div key={path} className="truncate rounded-md px-2 py-1 text-[11px] text-muted-foreground" title={path}>{path}</div>)}
+                {(!activeProject || (Object.keys(activeProject.files).length === 0 && Object.keys(activeProject.assets ?? {}).length === 0)) && <div className="text-[11px] text-muted-foreground">Файлы появятся здесь</div>}
+              </div>
+            </section>
+            <section>
+              <div className="mb-2 flex items-center gap-2 text-xs font-medium"><GitBranch size={14} className="text-muted-foreground" /> Версия проекта</div>
+              <div className="text-xs text-muted-foreground">{activeProject?.activeBranchId ? activeProject.branches?.[activeProject.activeBranchId]?.name ?? "Текущая ветка" : "Основная версия"}</div>
+            </section>
+            <section>
+              <div className="mb-2 text-xs font-medium">Текущий исполнитель</div>
+              <div className="truncate rounded-md border border-border/70 px-2 py-2 text-[11px] text-muted-foreground">{modelLabel || "Модель не выбрана"}</div>
+              <div className="mt-1 text-[10px] text-muted-foreground">{runtime === "localCli" ? "Локальный CLI-агент" : runtime === "api" ? "API-провайдер" : runtime}</div>
+            </section>
+            <section className="border-t border-border/70 pt-3">
+              <div className="flex justify-between text-xs text-muted-foreground"><span>Сообщения</span><span className="tabular-nums">{activeProject?.messages.length ?? 0}</span></div>
+              <div className="mt-2 flex justify-between text-xs text-muted-foreground"><span>Последнее изменение</span><span>{activeProject ? projectDate(activeProject.updatedAt) : "—"}</span></div>
+            </section>
+          </div>
+        </aside>
+      )}
     </div>
   );
 }
