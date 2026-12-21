@@ -37,6 +37,12 @@ test("chat-first Studio shell switches to the project workbench", async ({ page 
   await page.getByRole("button", { name: "Чат" }).click();
   await expect(page.getByTestId("nova-chat-mode")).toBeVisible();
 
+  await page.getByRole("button", { name: "Инструменты" }).click();
+  await expect(page.getByRole("heading", { name: "Инструменты" })).toBeVisible();
+  await expect(page.getByText("Browser Agent и Computer Use")).toBeVisible();
+  await page.getByRole("button", { name: "Главная" }).click();
+  await expect(page.getByTestId("nova-chat-mode")).toBeVisible();
+
   await page.screenshot({ path: testInfo.outputPath("nova-studio-chat-first.png") });
   await page.setViewportSize({ width: 760, height: 800 });
   await expect(page.getByTestId("nova-chat-mode")).toBeVisible();

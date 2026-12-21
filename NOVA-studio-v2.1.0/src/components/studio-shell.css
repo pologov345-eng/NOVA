@@ -250,3 +250,24 @@
   .nova-knowledge-nav { width: 36px; min-height: 36px; justify-content: center; margin: 0 0 10px; padding: 0; }
   .nova-knowledge-nav span { display: none; }
 }
+.nova-tools-page { max-width: 1000px; }
+.nova-tools-page .nova-page-intro { margin-bottom: 20px; }
+.nova-tools-page .nova-tool-grid { gap: 10px; }
+.nova-tools-page .nova-tool-card {
+  border-color: #373737;
+  border-radius: 11px;
+  background: linear-gradient(120deg, #222, #1d1d1d);
+}
+.nova-tools-page .nova-tool-card h2 { color: #eee; font-size: 12px; }
+.nova-tools-page .nova-tool-card p { color: #aaa; font-size: 10px; }
+.nova-tools-page .nova-tool-card button { color: #d3e6c6; }
+.nova-tools-page .nova-tool-icon { border-color: #414141; background: #303030; color: #ddd; }
+.nova-tools-page .nova-tool-state { border-color: #454545; background: #2b2b2b; color: #c8c8c8; }
+.nova-tools-page .nova-tool-state.is-ready { border-color: #405344; background: #253128; color: #c2dec9; }
+.nova-tools-page .nova-tool-state.is-planned { border-color: #414141; background: #292929; color: #aaa; }
+.nova-tools-page .nova-tool-note { color: #999; }
+@media (max-width: 700px) {
+  .nova-tools-page .nova-tool-card { grid-template-columns: 35px minmax(0,1fr); }
+  .nova-tools-page .nova-tool-state { grid-column: 2; justify-self: start; }
+}
+

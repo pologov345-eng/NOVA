@@ -84,6 +84,14 @@ describe("StudioShell chat-first workspace", () => {
     fireEvent.click(screen.getByRole("button", { name: "Чат" }));
     expect(onUnmount).not.toHaveBeenCalled();
 
+    fireEvent.click(screen.getByRole("button", { name: "Инструменты" }));
+    expect(screen.getByRole("heading", { name: "Инструменты" })).toBeVisible();
+    expect(onUnmount).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Главная" }));
+    expect(screen.getByTestId("nova-chat-mode")).toBeVisible();
+    expect(onUnmount).not.toHaveBeenCalled();
+
     fireEvent.click(screen.getByRole("button", { name: "Библиотека знаний" }));
     expect(onUnmount).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Поиск проектов" }));

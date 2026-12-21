@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  BookOpen, ChevronDown, Code2, Plus, Search, Settings2, X,
+  Activity, BookOpen, ChevronDown, Code2, Folder, Home, Plus, Search, Settings2, ShieldCheck, Wrench, X, Zap,
 } from "lucide-react";
 import type { Conversation } from "../types";
 import { useMemoryStore } from "../store/memory";
 import "./studio-shell.css";
 
-type StudioPage = "workspace" | "projects" | "knowledge";
+type StudioPage = "workspace" | "projects" | "knowledge" | "tools";
 type WorkspaceView = "chat" | "work";
 type ProjectCategory = "apps" | "games" | "work" | "creative" | "research" | "documents" | "other";
 
@@ -163,11 +163,27 @@ export function StudioShell({
         </div>
         <button
           type="button"
+          className={"nova-knowledge-nav" + (page === "workspace" ? " is-active" : "")}
+          aria-current={page === "workspace" ? "page" : undefined}
+          onClick={() => { setPage("workspace"); setWorkspaceView("chat"); }}
+        >
+          <Home size={18} /><span>Главная</span>
+        </button>
+        <button
+          type="button"
           className={"nova-knowledge-nav" + (page === "knowledge" ? " is-active" : "")}
           aria-current={page === "knowledge" ? "page" : undefined}
           onClick={() => setPage("knowledge")}
         >
           <BookOpen size={18} /><span>Библиотека знаний</span>
+        </button>
+        <button
+          type="button"
+          className={"nova-knowledge-nav" + (page === "tools" ? " is-active" : "")}
+          aria-current={page === "tools" ? "page" : undefined}
+          onClick={() => setPage("tools")}
+        >
+          <Wrench size={18} /><span>Инструменты</span>
         </button>
 
         {searchOpen && (
@@ -302,6 +318,74 @@ export function StudioShell({
                   </article>
                 ))}
                 {filteredProjects.length === 0 && <div className="nova-empty-state"><strong>Проектов пока нет</strong><p>Нажми «+» рядом с заголовком «Проекты», чтобы начать.</p></div>}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {page === "tools" && (
+          <div className="nova-page-screen">
+            <header className="nova-topbar nova-page-topbar"><h1>Инструменты</h1></header>
+            <div className="nova-page-scroll nova-tools-page">
+              <div className="nova-page-intro">
+                <div>
+                  <span className="nova-eyebrow">ВОЗМОЖНОСТИ СИСТЕМЫ</span>
+                  <h1>Инструменты</h1>
+                  <p>Что уже работает в NOVA и какие возможности ещё строятся.</p>
+                </div>
+              </div>
+              <div className="nova-tool-grid">
+                <article className="nova-tool-card">
+                  <span className="nova-tool-icon"><Folder size={18} /></span>
+                  <div>
+                    <h2>Файлы и рабочее пространство</h2>
+                    <p>Открывай файлы проекта, редактируй код и проверяй результат в предпросмотре.</p>
+                    <button type="button" onClick={() => { setHasVisitedWork(true); setWorkspaceView("work"); setPage("workspace"); }}>
+                      Открыть режим «Работа» <ChevronDown size={14} />
+                    </button>
+                  </div>
+                  <span className="nova-tool-state is-ready">Встроено</span>
+                </article>
+                <article className="nova-tool-card">
+                  <span className="nova-tool-icon"><Zap size={18} /></span>
+                  <div>
+                    <h2>Модели и провайдеры</h2>
+                    <p>Подключай локальные модели и облачные API, сохраняй профили и проверяй реальный ответ модели.</p>
+                    <button type="button" onClick={onOpenSettings}>
+                      Открыть подключения <ChevronDown size={14} />
+                    </button>
+                  </div>
+                  <span className="nova-tool-state">Настройки</span>
+                </article>
+                <article className="nova-tool-card">
+                  <span className="nova-tool-icon"><ShieldCheck size={18} /></span>
+                  <div>
+                    <h2>MCP и навыки</h2>
+                    <p>Расширение инструментов через MCP и навыки зависит от среды запуска и настроенных подключений.</p>
+                    <span className="nova-tool-note">Доступность зависит от настольной или браузерной версии.</span>
+                  </div>
+                  <span className="nova-tool-state">Зависит от среды</span>
+                </article>
+                <article className="nova-tool-card">
+                  <span className="nova-tool-icon"><Activity size={18} /></span>
+                  <div>
+                    <h2>Диагностика</h2>
+                    <p>Состояние модели, время работы NOVA, количество моделей и данные хранилища.</p>
+                    <button type="button" onClick={onOpenSettings}>
+                      Открыть настройки и диагностику <ChevronDown size={14} />
+                    </button>
+                  </div>
+                  <span className="nova-tool-state">Доступно</span>
+                </article>
+                <article className="nova-tool-card">
+                  <span className="nova-tool-icon"><Wrench size={18} /></span>
+                  <div>
+                    <h2>Browser Agent и Computer Use</h2>
+                    <p>Полноценное автономное управление браузером и macOS ещё находится в разработке. Эта версия не имитирует его работу.</p>
+                    <span className="nova-tool-note">Следующий этап разработки</span>
+                  </div>
+                  <span className="nova-tool-state is-planned">В разработке</span>
+                </article>
               </div>
             </div>
           </div>
