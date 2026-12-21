@@ -221,7 +221,7 @@ export function SettingsDialog({
           <div className="nova-settings-side">
             <span className="nova-settings-nav-label">ПОДКЛЮЧЕНИЯ</span>
             <TabsList className="nova-settings-nav" aria-label="Подключения">
-              <TabsTrigger value="model" aria-label="Модели" className="nova-settings-tab"><ZapIcon /><span><strong>Модели</strong><small>Провайдеры и API</small></span></TabsTrigger>
+              <TabsTrigger value="model" aria-label={t.settings.tabs.model} className="nova-settings-tab"><ZapIcon /><span><strong>Модели</strong><small>Провайдеры и API</small></span></TabsTrigger>
               <TabsTrigger value="search" aria-label="Поиск" className="nova-settings-tab"><GlobeSettingsIcon /><span><strong>Поиск</strong><small>Интернет и ресурсы</small></span></TabsTrigger>
             </TabsList>
             <span className="nova-settings-nav-label">СИСТЕМА</span>
@@ -233,7 +233,7 @@ export function SettingsDialog({
           </div>
           <div className="nova-settings-panel">
             <SettingsTabContent value="model">
-              <div className="nova-settings-section-intro"><span>01 / ПОДКЛЮЧЕНИЯ</span><h2>Модели и поиск</h2><p>Управляй AI-провайдерами и инструментами поиска. Секреты остаются в защищённом хранилище, когда оно доступно.</p></div>
+              <div className="nova-settings-section-intro"><span>01 / ПОДКЛЮЧЕНИЯ</span><h2>Модели</h2><p>Управляй AI-провайдерами и инструментами поиска. Секреты остаются в защищённом хранилище, когда оно доступно.</p></div>
               <ModelTab formData={formData} setFormData={setFormData} errors={showValidation ? modelErrorsForSave : {}} runtimeChangeLocked={runtimeChangeLocked} />
             </SettingsTabContent>
             <SettingsTabContent value="search">

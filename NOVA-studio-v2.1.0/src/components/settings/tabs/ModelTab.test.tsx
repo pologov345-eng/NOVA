@@ -127,6 +127,7 @@ describe("ModelTab local-agent capability", () => {
     );
 
     await user.click(screen.getByText("Расширенные настройки"));
+    await user.click(screen.getByText("Расширенные настройки"));
     await user.click(screen.getByRole("combobox", { name: "API Type" }));
     await user.click(
       screen.getByRole("option", { name: /OpenAI Compatible/i }),
@@ -301,6 +302,7 @@ describe("ModelTab local-agent capability", () => {
       </TooltipProvider>,
     );
 
+    await user.click(screen.getByText("Сохранённые подключения"));
     await user.click(screen.getByRole("combobox", { name: "Saved connections" }));
     await user.click(screen.getByRole("option", { name: "Existing profile" }));
     await user.clear(screen.getByLabelText("API Key"));
