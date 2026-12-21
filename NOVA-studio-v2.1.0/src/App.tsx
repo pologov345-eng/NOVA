@@ -759,32 +759,23 @@ export default function App() {
     />
   );
 
-  const activeModelLabel =
-    settings.runtime === "api"
-      ? settings.model
-      : settings.localAgent?.preferences?.[settings.localAgent.provider]?.model ||
-        settings.localAgent?.provider ||
-        "Локальный агент";
-
   return (
     <AttachmentIntakeProvider>
       <StudioShell
         activeId={activeId}
         conversations={conversations}
-        hasConfiguredModelRuntime={hasConfiguredModelRuntime}
-        isGenerating={isGenerating}
-        runtime={settings.runtime}
-        modelLabel={activeModelLabel}
         onCreateProject={createConversation}
         onOpenProject={switchConversation}
         onOpenSettings={() => setIsSettingsOpen(true)}
-      >
-        <AppLayout
-          layout={layout}
-          chat={chatInterface}
-          workspace={projectWorkspace}
-        />
-      </StudioShell>
+        chat={chatInterface}
+        work={
+          <AppLayout
+            layout={layout}
+            chat={chatInterface}
+            workspace={projectWorkspace}
+          />
+        }
+      />
 
       <CommandPalette actions={paletteActions} />
       {projectTemplateLibraryOpen && (

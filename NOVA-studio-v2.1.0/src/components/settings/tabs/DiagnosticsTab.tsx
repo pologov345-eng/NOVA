@@ -2,7 +2,6 @@ import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Activity, CircleHelp, ExternalLink, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
 import { Label } from "@/components/ui/label";
-import { version } from "../../../../package.json";
 import {
   isNativeDesktopHost,
   useApiSecretStorageStatusStore,
@@ -189,7 +188,6 @@ export function DiagnosticsTab({ apiConfigured }: DiagnosticsTabProps) {
         Состояние приложения
       </Label>
       <div className="divide-y divide-border rounded-md border border-border">
-        <DiagnosticRow label="Версия NOVA" value={`v${version}`} />
         <DiagnosticRow
           label="Среда запуска"
           value={nativeHost ? "Настольное приложение Tauri" : "Браузерная версия"}

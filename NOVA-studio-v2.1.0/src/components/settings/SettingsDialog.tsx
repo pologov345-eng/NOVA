@@ -215,35 +215,41 @@ export function SettingsDialog({
         onCloseAutoFocus={handleCloseAutoFocus}
       >
         <DialogHeader className="nova-settings-header">
-          <div className="nova-settings-title-mark"><Settings2Icon /></div>
-          <div><DialogTitle>Настройки NOVA</DialogTitle><p>Модели, подключения, данные и управление рабочей средой.</p></div>
+          <div><DialogTitle>Настройки</DialogTitle><p>Подключения, данные и параметры NOVA.</p></div>
         </DialogHeader>
         <Tabs value={activeTab} onValueChange={setActiveTab} className="nova-settings-layout">
-          <TabsList className="nova-settings-nav">
+          <div className="nova-settings-side">
             <span className="nova-settings-nav-label">ПОДКЛЮЧЕНИЯ</span>
-            <TabsTrigger value="model" aria-label={t.settings.tabs.model} className="nova-settings-tab"><ZapIcon /><span><strong>Модели и поиск</strong><small>Провайдеры и API</small></span></TabsTrigger>
+            <TabsList className="nova-settings-nav" aria-label="Подключения">
+              <TabsTrigger value="model" aria-label="Модели" className="nova-settings-tab"><ZapIcon /><span><strong>Модели</strong><small>Провайдеры и API</small></span></TabsTrigger>
+              <TabsTrigger value="search" aria-label="Поиск" className="nova-settings-tab"><GlobeSettingsIcon /><span><strong>Поиск</strong><small>Интернет и ресурсы</small></span></TabsTrigger>
+            </TabsList>
             <span className="nova-settings-nav-label">СИСТЕМА</span>
-            <TabsTrigger value="storage" aria-label={t.settings.tabs.storage} className="nova-settings-tab"><DatabaseIcon /><span><strong>Данные и проекты</strong><small>Хранилище и память</small></span></TabsTrigger>
-            <TabsTrigger value="diagnostics" aria-label="Диагностика" className="nova-settings-tab"><ActivityIcon /><span><strong>Диагностика</strong><small>Состояние подключений</small></span></TabsTrigger>
-            <TabsTrigger value="advanced" aria-label={t.settings.tabs.advanced} className="nova-settings-tab"><ShieldIcon /><span><strong>Безопасность</strong><small>Разрешения и параметры</small></span></TabsTrigger>
-            <div className="nova-settings-nav-footer"><span className="nova-settings-nav-dot" />Локальные настройки NOVA</div>
-          </TabsList>
+            <TabsList className="nova-settings-nav" aria-label="Система">
+              <TabsTrigger value="storage" aria-label={t.settings.tabs.storage} className="nova-settings-tab"><DatabaseIcon /><span><strong>Данные</strong><small>Хранилище и память</small></span></TabsTrigger>
+              <TabsTrigger value="diagnostics" aria-label="Диагностика" className="nova-settings-tab"><ActivityIcon /><span><strong>Диагностика</strong><small>Состояние среды</small></span></TabsTrigger>
+              <TabsTrigger value="advanced" aria-label={t.settings.tabs.advanced} className="nova-settings-tab"><ShieldIcon /><span><strong>Безопасность</strong><small>Разрешения и параметры</small></span></TabsTrigger>
+            </TabsList>
+          </div>
           <div className="nova-settings-panel">
             <SettingsTabContent value="model">
               <div className="nova-settings-section-intro"><span>01 / ПОДКЛЮЧЕНИЯ</span><h2>Модели и поиск</h2><p>Управляй AI-провайдерами и инструментами поиска. Секреты остаются в защищённом хранилище, когда оно доступно.</p></div>
               <ModelTab formData={formData} setFormData={setFormData} errors={showValidation ? modelErrorsForSave : {}} runtimeChangeLocked={runtimeChangeLocked} />
+            </SettingsTabContent>
+            <SettingsTabContent value="search">
+              <div className="nova-settings-section-intro"><span>02 / ПОДКЛЮЧЕНИЯ</span><h2>Поиск</h2><p>Источники поиска в интернете и каталоги ресурсов.</p></div>
               <SearchServicesTab webSearchForm={webSearchForm} setWebSearchForm={setWebSearchForm} assetSearchForm={assetSearchForm} setAssetSearchForm={setAssetSearchForm} apiType={formData.apiType} runtime={formData.runtime} localNativeSearchAvailable={localNativeSearchAvailable} />
             </SettingsTabContent>
             <SettingsTabContent value="storage">
-              <div className="nova-settings-section-intro"><span>02 / ДАННЫЕ</span><h2>Данные и проекты</h2><p>Хранилище, импорт и сохранность рабочих материалов.</p></div>
+              <div className="nova-settings-section-intro"><span>03 / СИСТЕМА</span><h2>Данные</h2><p>Хранилище и сохранность рабочих материалов.</p></div>
               <StorageTab runtimeChangeLocked={runtimeChangeLocked} />
             </SettingsTabContent>
             <SettingsTabContent value="diagnostics">
-              <div className="nova-settings-section-intro"><span>03 / СОСТОЯНИЕ СИСТЕМЫ</span><h2>Диагностика</h2><p>Проверка конфигурации и состояния доступных компонентов.</p></div>
+              <div className="nova-settings-section-intro"><span>04 / СИСТЕМА</span><h2>Диагностика</h2><p>Состояние подключений и локальной среды.</p></div>
               <DiagnosticsTab apiConfigured={Boolean(formData.apiBaseUrl && formData.model)} />
             </SettingsTabContent>
             <SettingsTabContent value="advanced">
-              <div className="nova-settings-section-intro"><span>04 / УПРАВЛЕНИЕ</span><h2>Безопасность и параметры</h2><p>Профили доступа, системные ограничения и поведение NOVA.</p></div>
+              <div className="nova-settings-section-intro"><span>05 / СИСТЕМА</span><h2>Безопасность</h2><p>Разрешения и ограничения доступа.</p></div>
               <SystemTab form={systemForm} setForm={setSystemForm} />
               <AdvancedTab form={systemForm} setForm={setSystemForm} customSystemPromptError={customSystemPromptError} runtimeChangeLocked={runtimeChangeLocked} permissionProfileLabels={t.settings.permissionProfile} imageCompressionQualityDraft={imageCompressionQualityDraft} onImageCompressionQualityDraftChange={setImageCompressionQualityDraft} />
             </SettingsTabContent>
@@ -269,8 +275,8 @@ function SettingsTabContent({ value, children }: { value: string; children: Reac
   );
 }
 
-function Settings2Icon() { return <span aria-hidden="true">✳</span>; }
 function ZapIcon() { return <span aria-hidden="true">✦</span>; }
 function DatabaseIcon() { return <span aria-hidden="true">▤</span>; }
 function ActivityIcon() { return <span aria-hidden="true">⌁</span>; }
+function GlobeSettingsIcon() { return <span aria-hidden="true">◎</span>; }
 function ShieldIcon() { return <span aria-hidden="true">◇</span>; }

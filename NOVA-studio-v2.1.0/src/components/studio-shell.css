@@ -1,0 +1,170 @@
+/* NOVA Studio refresh — chat-first shell inspired by the supplied dark workspace reference. */
+.nova-shell-v2 {
+  --nova-bg: #171717; --nova-panel: #202020; --nova-line: #303030;
+  --nova-text: #eeeeee; --nova-dim: #999999;
+  min-height: 0; background: var(--nova-bg); color: var(--nova-text);
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  letter-spacing: 0;
+}
+.nova-shell-v2 button, .nova-shell-v2 input, .nova-shell-v2 select, .nova-shell-v2 textarea { font: inherit; }
+.nova-shell-v2 .nova-sidebar {
+  width: 276px; flex: 0 0 276px; padding: 12px 10px 10px;
+  background: #202020; border-right: 1px solid #2d2d2d;
+}
+.nova-shell-v2 .nova-brand, .nova-shell-v2 .nova-create-button, .nova-shell-v2 .nova-nav,
+.nova-shell-v2 .nova-nav-label, .nova-shell-v2 .nova-sidebar-section,
+.nova-shell-v2 .nova-runtime-card, .nova-shell-v2 .nova-sidebar-version { display: none !important; }
+.nova-sidebar-tools { display: flex; align-items: center; gap: 7px; padding: 2px 3px 16px; }
+.nova-sidebar-tool {
+  display: grid; place-items: center; width: 36px; height: 36px; border: 0;
+  border-radius: 9px; background: transparent; color: #b7b7b7; cursor: pointer;
+}
+.nova-sidebar-tool:hover, .nova-sidebar-tool.is-active { background: #303030; color: #fff; }
+.nova-sidebar-search {
+  display: flex; align-items: center; gap: 9px; height: 38px; margin: 0 1px 15px;
+  padding: 0 10px; border: 1px solid #454545; border-radius: 9px; background: #292929; color: #aaa;
+}
+.nova-sidebar-search input { width: 100%; min-width: 0; border: 0; outline: 0; color: #f0f0f0; background: transparent; font-size: 12px; }
+.nova-sidebar-search button { display: grid; place-items: center; border: 0; background: transparent; color: #999; cursor: pointer; }
+.nova-project-nav { display: flex; min-height: 0; flex: 1; flex-direction: column; overflow: hidden; }
+.nova-project-nav-heading { display: flex; align-items: center; justify-content: space-between; padding: 2px 5px 9px 10px; }
+.nova-project-nav-heading > button:first-child { padding: 4px 0; border: 0; background: transparent; color: #aaa; font-size: 13px; font-weight: 600; cursor: pointer; }
+.nova-project-nav-heading > button:first-child:hover { color: #fff; }
+.nova-add-project { display: grid; place-items: center; width: 29px; height: 29px; border: 0; border-radius: 8px; background: transparent; color: #bdbdbd; cursor: pointer; }
+.nova-add-project:hover { background: #333; color: #fff; }
+.nova-project-nav-list { display: flex; min-height: 0; flex-direction: column; gap: 2px; overflow: auto; }
+.nova-project-nav-item {
+  display: flex; align-items: center; gap: 10px; min-height: 36px; width: 100%; padding: 0 10px;
+  border: 0; border-radius: 8px; background: transparent; color: #c5c5c5; font-size: 12px; text-align: left; cursor: pointer;
+}
+.nova-project-nav-item > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nova-project-nav-item:hover { background: #2b2b2b; color: #fff; }
+.nova-project-nav-item.is-active { background: #303030; color: #fff; }
+.nova-project-nav-dot { width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: #777; }
+.nova-project-nav-item.is-active .nova-project-nav-dot { background: #d7d7d7; }
+.nova-shell-v2 .nova-sidebar-empty { margin: 8px 10px; color: #777; font-size: 11px; }
+.nova-shell-v2 .nova-sidebar-bottom { margin-top: auto; padding: 9px 0 0; border-top: 1px solid #343434; }
+.nova-shell-v2 .nova-settings-link {
+  display: flex; align-items: center; gap: 11px; width: 100%; min-height: 40px; margin: 0; padding: 0 10px;
+  border: 0; border-radius: 8px; background: transparent; color: #c1c1c1; font-size: 12px; text-align: left; cursor: pointer;
+}
+.nova-shell-v2 .nova-settings-link:hover { background: #303030; color: #fff; }
+.nova-shell-v2 .nova-main { min-width: 0; background: #171717; background-image: none; }
+.nova-shell-v2 .nova-workspace { min-height: 0; }
+.nova-shell-v2 .nova-topbar {
+  position: relative; min-height: 54px; padding: 0 20px; border-bottom: 1px solid #2b2b2b; background: #171717;
+}
+.nova-shell-v2 .nova-chat-topbar { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: 12px; }
+.nova-chat-title { min-width: 0; overflow: hidden; color: #e6e6e6; font-size: 13px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
+.nova-mode-switch { display: flex; align-items: center; gap: 3px; padding: 3px; border: 1px solid #383838; border-radius: 10px; background: #242424; }
+.nova-mode-switch button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 75px; height: 30px;
+  padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: #aaa; font-size: 12px; cursor: pointer;
+}
+.nova-mode-switch button:hover { color: #fff; }
+.nova-mode-switch button.is-active { background: #3a3a3a; color: #fff; box-shadow: 0 1px 2px #0005; }
+.nova-topbar-spacer { min-width: 0; }
+.nova-shell-v2 .nova-workspace-content { min-width: 0; background: #171717; }
+.nova-chat-mode, .nova-work-mode { width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
+.nova-chat-mode { display: flex; justify-content: center; }
+.nova-chat-mode > * { width: 100%; max-width: 1100px; height: 100%; min-width: 0; }
+.nova-work-mode > * { width: 100%; height: 100%; min-width: 0; }
+.nova-page-screen { display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; flex-direction: column; }
+.nova-shell-v2 .nova-page-topbar { justify-content: flex-start; }
+.nova-page-topbar h1 { margin: 0; color: #eee; font-size: 15px; font-weight: 600; }
+.nova-shell-v2 .nova-page-scroll { width: 100%; max-width: 1050px; padding: 26px 30px 44px; }
+.nova-shell-v2 .nova-project-toolbar { gap: 8px; margin-bottom: 18px; }
+.nova-shell-v2 .nova-search-field { height: 40px; border-color: #3a3a3a; border-radius: 9px; background: #222; }
+.nova-shell-v2 .nova-search-field input { color: #eee; font-size: 12px; }
+.nova-shell-v2 .nova-project-toolbar select, .nova-shell-v2 .nova-project-card-wrap select {
+  min-height: 38px; border-color: #3a3a3a; border-radius: 9px; background: #222; color: #c8c8c8; font-size: 11px;
+}
+.nova-shell-v2 .nova-project-list { gap: 9px; }
+.nova-shell-v2 .nova-project-card { min-height: 126px; padding: 15px 17px 12px; border-color: #343434; border-radius: 11px; background: #202020; }
+.nova-shell-v2 .nova-project-card:hover { border-color: #555; background: #252525; transform: none; }
+.nova-shell-v2 .nova-project-number { color: #858585; font-size: 9px; }
+.nova-shell-v2 .nova-project-date { color: #888; font-size: 10px; }
+.nova-shell-v2 .nova-project-card > strong { margin-top: 11px; color: #f0f0f0; font-size: 13px; }
+.nova-shell-v2 .nova-project-card > p { color: #aaa; font-size: 11px; }
+.nova-shell-v2 .nova-project-card-bottom { border-top-color: #353535; color: #888; font-size: 10px; }
+.nova-shell-v2 .nova-project-card-bottom svg { color: #aaa; }
+.nova-shell-v2 .nova-project-card-wrap select { height: 31px; min-height: 31px; margin-top: 5px; }
+.nova-shell-v2 .nova-note-composer, .nova-shell-v2 .nova-note-card { border-color: #353535; border-radius: 11px; background: #202020; }
+.nova-shell-v2 .nova-note-composer label { color: #eee; }
+.nova-shell-v2 .nova-note-composer textarea { border-color: #404040; border-radius: 9px; background: #181818; color: #eee; font-size: 12px; }
+.nova-shell-v2 .nova-note-composer button { border-color: #555; border-radius: 8px; background: #353535; color: #eee; }
+.nova-shell-v2 .nova-note-card p { color: #ddd; font-size: 12px; }
+.nova-shell-v2 .nova-empty-state { border-color: #454545; border-radius: 11px; }
+.nova-shell-v2 .nova-empty-state > strong { color: #eee; font-size: 13px; }
+.nova-shell-v2 .nova-empty-state > p { color: #999; font-size: 11px; }
+.nova-shell-v2 .nova-empty-state > button { border-color: #444; background: #2a2a2a; color: #eee; }
+.nova-shell-v2 .nova-knowledge-page { max-width: 900px; }
+.nova-shell-v2 .nova-note-composer > div > span { color: #888; font-size: 10px; }
+.nova-shell-v2 .nova-note-icon { background: #303030; color: #ddd; }
+.nova-shell-v2 .nova-note-card button { color: #999; }
+.nova-shell-v2 .nova-note-card button:hover { background: #383838; color: #eee; }
+.nova-settings-dialog {
+  width: min(1180px, calc(100vw - 48px)) !important; max-width: min(1180px, calc(100vw - 48px)) !important;
+  height: min(860px, calc(100dvh - 48px)) !important; max-height: calc(100dvh - 48px) !important;
+  border: 1px solid #393939 !important; border-radius: 15px !important; background: #191919 !important; color: #ededed !important;
+}
+.nova-settings-header { min-height: 64px; padding: 16px 22px !important; border-bottom: 1px solid #333; background: #202020 !important; }
+.nova-settings-title-mark { display: none !important; }
+.nova-settings-header [data-slot="dialog-title"] { color: #f2f2f2 !important; font-size: 16px !important; font-weight: 600 !important; }
+.nova-settings-header p { color: #969696 !important; font-size: 11px !important; }
+.nova-settings-layout { display: flex !important; flex: 1; min-height: 0; gap: 0 !important; overflow: hidden; }
+.nova-settings-side {
+  display: flex; width: 238px; flex: 0 0 238px; min-height: 0; flex-direction: column; gap: 8px;
+  padding: 18px 12px; overflow-y: auto; border-right: 1px solid #333; background: #202020;
+}
+.nova-settings-nav-label { margin: 10px 9px 2px; color: #878787; font-size: 9px; font-weight: 650; letter-spacing: .08em; }
+.nova-settings-nav { display: flex !important; width: 100%; flex-direction: column !important; align-items: stretch !important; gap: 3px !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; }
+.nova-settings-tab {
+  display: flex !important; align-items: center !important; justify-content: flex-start !important; gap: 10px !important;
+  width: 100%; min-height: 42px; padding: 8px 10px !important; border: 1px solid transparent !important;
+  border-radius: 8px !important; background: transparent !important; color: #b0b0b0 !important; text-align: left;
+}
+.nova-settings-tab:hover { background: #2b2b2b !important; color: #fff !important; }
+.nova-settings-tab[data-state="active"] { border-color: #414141 !important; background: #333 !important; color: #fff !important; box-shadow: none !important; }
+.nova-settings-tab > span[aria-hidden="true"] { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: #383838; color: #ddd; font-size: 14px; }
+.nova-settings-tab > span:last-child { display: flex; flex-direction: column; gap: 2px; }
+.nova-settings-tab strong { color: inherit; font-size: 11px; font-weight: 550; }
+.nova-settings-tab small { color: #999; font-size: 9px; font-weight: 400; }
+.nova-settings-panel { flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: #191919; }
+.nova-settings-tab-content { height: 100%; min-height: 0; overflow: hidden; }
+.nova-settings-tab-scroll { height: 100%; padding: 24px 30px 34px; }
+.nova-settings-section-intro { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid #333; }
+.nova-settings-section-intro > span { color: #999; font-size: 9px; font-weight: 600; letter-spacing: .08em; }
+.nova-settings-section-intro h2 { margin: 6px 0 4px; color: #f1f1f1; font-size: 21px; font-weight: 600; letter-spacing: -.03em; }
+.nova-settings-section-intro p { margin: 0; color: #999; font-size: 11px; line-height: 1.55; }
+.nova-settings-footer { min-height: 60px; padding: 11px 20px !important; border-top: 1px solid #333; background: #202020 !important; }
+.nova-settings-footer button { min-height: 34px; font-size: 11px; }
+.nova-settings-dialog [data-slot="scroll-area-viewport"] { max-height: 100%; }
+@media (max-width: 900px) {
+  .nova-shell-v2 .nova-sidebar { width: 220px; flex-basis: 220px; }
+  .nova-chat-mode > * { max-width: none; }
+}
+@media (max-width: 700px) {
+  .nova-shell-v2 .nova-sidebar { width: 66px; flex-basis: 66px; align-items: center; padding: 10px 7px; }
+  .nova-sidebar-tools { flex-direction: column; padding: 0 0 13px; }
+  .nova-sidebar-search, .nova-project-nav-heading > button:first-child, .nova-project-nav-list, .nova-settings-link span { display: none !important; }
+  .nova-project-nav { flex: 1; }
+  .nova-project-nav-heading { justify-content: center; padding: 0; }
+  .nova-sidebar-bottom { width: 100%; }
+  .nova-shell-v2 .nova-settings-link { justify-content: center; padding: 0; }
+  .nova-shell-v2 .nova-page-scroll { padding: 18px 14px 28px; }
+  .nova-shell-v2 .nova-project-toolbar { flex-wrap: wrap; }
+  .nova-shell-v2 .nova-search-field { flex-basis: 100%; }
+  .nova-chat-title { font-size: 11px; }
+  .nova-mode-switch button { min-width: 58px; padding: 0 8px; }
+  .nova-settings-dialog { width: calc(100vw - 12px) !important; max-width: calc(100vw - 12px) !important; height: calc(100dvh - 12px) !important; max-height: calc(100dvh - 12px) !important; }
+  .nova-settings-layout { flex-direction: column !important; }
+  .nova-settings-side { width: 100%; flex: 0 0 auto; padding: 7px 8px; border-right: 0; border-bottom: 1px solid #333; }
+  .nova-settings-nav-label { display: none; }
+  .nova-settings-nav { flex-direction: row !important; flex-wrap: wrap; gap: 4px !important; }
+  .nova-settings-tab { width: auto; min-height: 35px; flex: 1; justify-content: center !important; padding: 5px !important; }
+  .nova-settings-tab > span[aria-hidden="true"], .nova-settings-tab small { display: none !important; }
+  .nova-settings-tab > span:last-child { display: block; }
+  .nova-settings-tab strong { font-size: 9px; }
+  .nova-settings-tab-scroll { padding: 15px 14px 22px; }
+}

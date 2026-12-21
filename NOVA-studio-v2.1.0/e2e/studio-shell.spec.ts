@@ -1,9 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { waitForAppReady } from "./helpers/app-ready";
 
-test("NOVA Studio navigation and project information panel work across desktop and narrow layouts", async ({
-  page,
-}, testInfo) => {
+test("chat-first Studio shell switches to the project workbench", async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/");
   await waitForAppReady(page);
@@ -25,40 +23,22 @@ test("NOVA Studio navigation and project information panel work across desktop a
 
   const shell = page.getByTestId("nova-studio-shell");
   await expect(shell).toBeVisible();
+  await expect(page.getByTestId("nova-chat-mode")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Чат" })).toHaveAttribute("aria-pressed", "true");
 
-  const navigation = page.getByRole("navigation", { name: "Основная навигация" });
-  await expect(navigation.getByRole("button", { name: "Главная" })).toBeVisible();
-  await navigation.getByRole("button", { name: "Мои проекты" }).click();
-  await expect(page.getByRole("heading", { name: "Мои проекты" })).toBeVisible();
-  await expect(page.getByLabel("Категория проекта", { exact: true })).toBeVisible();
-  await expect(page.getByLabel("Сортировка проектов")).toBeVisible();
-  await expect(page.getByRole("group", { name: "Вид проектов" })).toBeVisible();
+  const projectNavigation = page.getByRole("navigation", { name: "Список проектов" });
+  await expect(projectNavigation).toBeVisible();
+  await expect(page.getByRole("button", { name: "Настройки" })).toHaveCount(1);
 
-  await navigation.getByRole("button", { name: "Главная" }).click();
-  await page.getByRole("button", { name: "Создать проект" }).click();
+  await page.getByRole("button", { name: "Работа" }).click();
+  await expect(page.getByTestId("nova-work-mode")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Работа" })).toHaveAttribute("aria-pressed", "true");
 
-  const projectInfo = page.getByTestId("project-info-panel");
-  await expect(projectInfo).toBeVisible();
-  await expect(projectInfo.getByText("Studio E2E Model", { exact: true })).toBeVisible();
-  await page.screenshot({
-    path: testInfo.outputPath("nova-studio-desktop.png"),
-  });
+  await page.getByRole("button", { name: "Чат" }).click();
+  await expect(page.getByTestId("nova-chat-mode")).toBeVisible();
 
-  await page
-    .getByRole("button", { name: "Скрыть информацию о проекте" })
-    .click();
-  await expect(projectInfo).toBeHidden();
-  await page
-    .getByRole("button", { name: "Показать информацию о проекте" })
-    .click();
-  await expect(projectInfo).toBeVisible();
-
+  await page.screenshot({ path: testInfo.outputPath("nova-studio-chat-first.png") });
   await page.setViewportSize({ width: 760, height: 800 });
-  await expect(
-    page.getByRole("button", { name: "Показать информацию о проекте" }),
-  ).toBeHidden();
-  await expect(projectInfo).toBeHidden();
-  await page.screenshot({
-    path: testInfo.outputPath("nova-studio-narrow.png"),
-  });
+  await expect(page.getByTestId("nova-chat-mode")).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath("nova-studio-chat-narrow.png") });
 });

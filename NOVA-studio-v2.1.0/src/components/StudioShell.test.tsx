@@ -17,96 +17,56 @@ const savedProject = {
   updatedAt: 2,
 } as Conversation;
 
-function renderShell(
-  activeId: string | null,
-  conversations: Record<string, Conversation>,
-) {
+function renderShell(activeId: string | null, conversations: Record<string, Conversation>) {
   return render(
     <StudioShell
       activeId={activeId}
       conversations={conversations}
-      hasConfiguredModelRuntime
-      isGenerating={false}
-      runtime="api"
-      modelLabel="Тестовая модель"
       onCreateProject={() => "new-project"}
       onOpenProject={vi.fn()}
       onOpenSettings={vi.fn()}
-    >
-      <div>Содержимое рабочего пространства</div>
-    </StudioShell>,
+      chat={<div>Полноэкранный чат</div>}
+      work={<div>Рабочее пространство проекта</div>}
+    />,
   );
 }
 
-describe("StudioShell project workspace", () => {
-  it("opens a restored project after asynchronous conversation hydration", async () => {
+describe("StudioShell chat-first workspace", () => {
+  it("opens a restored project in chat mode after conversation hydration", async () => {
     const view = renderShell(null, {});
-
-    expect(screen.queryByText("Содержимое рабочего пространства")).toBeNull();
+    expect(screen.queryByText("Полноэкранный чат")).toBeTruthy();
 
     view.rerender(
       <StudioShell
         activeId={savedProject.id}
         conversations={{ [savedProject.id]: savedProject }}
-        hasConfiguredModelRuntime
-        isGenerating={false}
-        runtime="api"
-        modelLabel="Тестовая модель"
         onCreateProject={() => "new-project"}
         onOpenProject={vi.fn()}
         onOpenSettings={vi.fn()}
-      >
-        <div>Содержимое рабочего пространства</div>
-      </StudioShell>,
+        chat={<div>Полноэкранный чат</div>}
+        work={<div>Рабочее пространство проекта</div>}
+      />,
     );
 
-    await waitFor(() => {
-      expect(screen.getByText("Содержимое рабочего пространства")).toBeTruthy();
-    });
-    expect(screen.getByTestId("project-info-panel")).toBeTruthy();
-    expect(screen.getAllByText("Сохранённый проект").length).toBeGreaterThan(0);
-
-    fireEvent.click(screen.getByRole("button", { name: "Главная" }));
-    expect(screen.queryByText("Содержимое рабочего пространства")).toBeNull();
-
-    const secondProject = {
-      ...savedProject,
-      id: "second-project",
-      title: "Второй проект",
-    };
-
-    view.rerender(
-      <StudioShell
-        activeId={secondProject.id}
-        conversations={{ [secondProject.id]: secondProject }}
-        hasConfiguredModelRuntime
-        isGenerating={false}
-        runtime="api"
-        modelLabel="Тестовая модель"
-        onCreateProject={() => "new-project"}
-        onOpenProject={vi.fn()}
-        onOpenSettings={vi.fn()}
-      >
-        <div>Содержимое рабочего пространства</div>
-      </StudioShell>,
-    );
-
-    await waitFor(() => {
-      expect(screen.getByText("Содержимое рабочего пространства")).toBeTruthy();
-    });
-    expect(screen.getAllByText("Второй проект").length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.getByText("Полноэкранный чат")).toBeTruthy());
+    expect(screen.getByRole("button", { name: "Чат" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.queryByTestId("project-info-panel")).toBeNull();
+    expect(screen.queryByText("Недавние проекты")).toBeNull();
   });
 
-  it("allows the project information panel to be collapsed", async () => {
+  it("switches between chat and the actual project workspace", async () => {
     renderShell(savedProject.id, { [savedProject.id]: savedProject });
 
-    const panel = await screen.findByTestId("project-info-panel");
-    expect(panel).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Работа" }));
+    expect(screen.getByText("Рабочее пространство проекта")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Работа" })).toHaveAttribute("aria-pressed", "true");
 
-    fireEvent.click(screen.getByRole("button", { name: "Скрыть панель проекта" }));
+    fireEvent.click(screen.getByRole("button", { name: "Чат" }));
+    expect(screen.getByText("Полноэкранный чат")).toBeTruthy();
+  });
 
-    await waitFor(() => {
-      expect(screen.queryByTestId("project-info-panel")).toBeNull();
-    });
+  it("keeps a single settings entry in the left navigation", () => {
+    renderShell(savedProject.id, { [savedProject.id]: savedProject });
+    expect(screen.getAllByRole("button", { name: "Настройки" })).toHaveLength(1);
   });
 });

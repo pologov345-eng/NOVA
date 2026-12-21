@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { History, Monitor, PanelLeftOpen, Settings, ShieldCheck } from "lucide-react";
+import { History, Monitor, PanelLeftOpen, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useT } from "../../i18n";
@@ -23,7 +23,6 @@ function formatElapsed(seconds: number): string {
 
 export function ChatHeader({
   isGenerating,
-  onOpenSettings,
   onOpenVisualEditor,
   onToggleSessionList,
   onOpenSnapshotHistory,
@@ -64,22 +63,6 @@ export function ChatHeader({
             </Button>
           </TooltipTrigger>
           <TooltipContent>{t.header.sessions}</TooltipContent>
-        </Tooltip>
-        <Tooltip>
-          <TooltipTrigger asChild>
-            <Button
-              variant="ghost"
-              size="icon"
-              data-settings-focus-fallback="true"
-              onClick={onOpenSettings}
-              disabled={isGenerating}
-              aria-label={t.header.settings}
-              className="h-8 w-8 shrink-0"
-            >
-              <Settings size={18} aria-hidden="true" />
-            </Button>
-          </TooltipTrigger>
-          <TooltipContent>{t.header.settings}</TooltipContent>
         </Tooltip>
         <Tooltip>
           <TooltipTrigger asChild>
