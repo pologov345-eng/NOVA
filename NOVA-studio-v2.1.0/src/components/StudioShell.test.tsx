@@ -86,7 +86,8 @@ describe("StudioShell chat-first workspace", () => {
     expect(onUnmount).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Инструменты" }));
-    expect(screen.getByRole("heading", { name: "Инструменты" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Инструменты" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("heading", { name: "Возможности NOVA" })).toBeVisible();
     expect(onUnmount).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole("button", { name: "Главная" }));
