@@ -539,6 +539,7 @@ test("keeps the project default separate from a manual override while token and 
     const { useConversationStore } = await import(conversationUrl);
     useConversationStore.getState().switchConversation(id);
   }, conversationId);
+  await page.getByRole("button", { name: "Работа" }).click();
   await expect(page.getByTestId("design-canvas")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Mobile" })).toHaveAttribute(
     "aria-pressed",
