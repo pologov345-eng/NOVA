@@ -821,6 +821,13 @@ export default function App() {
     />
   );
 
+  const activeModelLabel =
+    settings.runtime === "api"
+      ? settings.model
+      : settings.localAgent?.preferences?.[settings.localAgent.provider]?.model ||
+        settings.localAgent?.provider ||
+        "Локальный агент";
+
   return (
     <AttachmentIntakeProvider>
       <StudioShell
@@ -829,7 +836,7 @@ export default function App() {
         hasConfiguredModelRuntime={hasConfiguredModelRuntime}
         isGenerating={isGenerating}
         runtime={settings.runtime}
-        modelLabel={settings.runtime === "api" ? settings.model : (settings.localAgent?.preferences?.[settings.localAgent.provider]?.model || settings.localAgent?.provider || "Локальный агент")}
+        modelLabel={activeModelLabel}
         onCreateProject={createConversation}
         onOpenProject={switchConversation}
         onOpenSettings={() => setIsSettingsOpen(true)}
