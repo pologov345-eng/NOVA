@@ -7,6 +7,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef } from "react";
 import { ExternalLink, Globe2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { AppLayout } from "./components/AppLayout";
+import { StudioShell } from "./components/StudioShell";
 import { ChatInterface } from "./components/ChatInterface";
 import { AttachmentIntakeProvider } from "./components/chat/chat-input/AttachmentIntakeContext";
 import { CommandPalette } from "./components/command-palette/CommandPalette";
@@ -822,11 +823,21 @@ export default function App() {
 
   return (
     <AttachmentIntakeProvider>
-      <AppLayout
-        layout={layout}
-        chat={chatInterface}
-        workspace={projectWorkspace}
-      />
+      <StudioShell
+        activeId={activeId}
+        conversations={conversations}
+        hasConfiguredModelRuntime={hasConfiguredModelRuntime}
+        runtime={settings.runtime}
+        onCreateProject={createConversation}
+        onOpenProject={switchConversation}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+      >
+        <AppLayout
+          layout={layout}
+          chat={chatInterface}
+          workspace={projectWorkspace}
+        />
+      </StudioShell>
 
       <CommandPalette actions={paletteActions} />
       {projectTemplateLibraryOpen && (
