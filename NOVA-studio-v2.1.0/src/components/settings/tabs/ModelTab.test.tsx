@@ -127,7 +127,6 @@ describe("ModelTab local-agent capability", () => {
     );
 
     await user.click(screen.getByText("Расширенные настройки"));
-    await user.click(screen.getByText("Расширенные настройки"));
     await user.click(screen.getByRole("combobox", { name: "API Type" }));
     await user.click(
       screen.getByRole("option", { name: /OpenAI Compatible/i }),
@@ -237,6 +236,7 @@ describe("ModelTab local-agent capability", () => {
       </TooltipProvider>,
     );
 
+    await user.click(screen.getByText("Расширенные настройки"));
     await user.click(screen.getByRole("combobox", { name: "API Type" }));
     await user.click(screen.getByRole("option", { name: /Google/i }));
 
