@@ -1,0 +1,77 @@
+{
+  "schemaVersion": 1,
+  "skills": [
+    {
+      "id": "debug-web-app",
+      "name": "debug-web-app",
+      "description": "Diagnose reproducible web-app failures with evidence, isolate the smallest cause, apply a scoped fix, and verify the original symptom. Use for runtime errors, broken interactions, incorrect data flow, rendering failures, or regressions; do not use for speculative cleanup.",
+      "version": "2.0.0",
+      "tags": ["debugging", "web", "reliability"],
+      "entry": "debug-web-app/SKILL.md",
+      "files": ["debug-web-app/SKILL.md"]
+    },
+    {
+      "id": "build-tailwind-ui",
+      "name": "build-tailwind-ui",
+      "description": "Build and refine interfaces in projects that already use Tailwind CSS. Use for responsive layout, project tokens, state variants, dark mode, shadcn-style components, and maintainable class composition; do not use to choose the product's overall art direction.",
+      "version": "2.0.0",
+      "tags": ["tailwind", "css", "ui", "responsive"],
+      "entry": "build-tailwind-ui/SKILL.md",
+      "files": ["build-tailwind-ui/SKILL.md"]
+    },
+    {
+      "id": "build-accessible-ui",
+      "name": "build-accessible-ui",
+      "description": "Build or repair accessible web interfaces using native semantics, keyboard and focus behavior, clear forms, perceivable states, and appropriate ARIA. Use when implementing or reviewing interactive UI; pair it with the project's existing accessibility and browser requirements.",
+      "version": "2.0.0",
+      "tags": ["accessibility", "a11y", "ui", "forms"],
+      "entry": "build-accessible-ui/SKILL.md",
+      "files": ["build-accessible-ui/SKILL.md"]
+    },
+    {
+      "id": "write-safe-typescript",
+      "name": "write-safe-typescript",
+      "description": "Write and refactor TypeScript with trustworthy boundary validation, narrowing, discriminated unions, useful inference, safe async flows, and readable public types. Use when type design or unsafe data handling materially affects correctness; avoid type-level machinery without a concrete payoff.",
+      "version": "2.0.0",
+      "tags": ["typescript", "types", "correctness"],
+      "entry": "write-safe-typescript/SKILL.md",
+      "files": ["write-safe-typescript/SKILL.md"]
+    },
+    {
+      "id": "art-direct-web",
+      "name": "art-direct-web",
+      "description": "Art-direct marketing sites, landing pages, portfolios, editorial pages, and campaign experiences from a concrete brief. Use when visual narrative, composition, typography, imagery, and motion are central; use design-product-ui instead for routine application workflows.",
+      "version": "2.1.1",
+      "tags": ["frontend", "art-direction", "marketing", "editorial"],
+      "entry": "art-direct-web/SKILL.md",
+      "files": ["art-direct-web/SKILL.md"]
+    },
+    {
+      "id": "design-product-ui",
+      "name": "design-product-ui",
+      "description": "Design and implement product interfaces such as dashboards, settings, forms, data views, and multi-step workflows. Use for hierarchy, density, navigation, interaction states, responsive behavior, and accessible product UI; use art-direct-web for marketing-led experiences.",
+      "version": "2.1.1",
+      "tags": ["frontend", "product-ui", "interaction", "accessibility"],
+      "entry": "design-product-ui/SKILL.md",
+      "files": ["design-product-ui/SKILL.md"]
+    },
+    {
+      "id": "review-code",
+      "name": "review-code",
+      "description": "Review a requested diff, file set, or repository scope for concrete correctness, security, performance, reliability, and maintainability problems. Use when the user wants findings or merge confidence; report only unless fixes or external actions are explicitly requested.",
+      "version": "2.0.0",
+      "tags": ["review", "correctness", "security", "performance"],
+      "entry": "review-code/SKILL.md",
+      "files": ["review-code/SKILL.md"]
+    },
+    {
+      "id": "simplify-code",
+      "name": "simplify-code",
+      "description": "Simplify user-selected or newly changed code while preserving observable behavior and established contracts. Use to reduce unnecessary nesting, duplication, indirection, or cleverness in a bounded area; do not turn a focused cleanup into a broad refactor.",
+      "version": "2.0.0",
+      "tags": ["refactoring", "clarity", "maintainability"],
+      "entry": "simplify-code/SKILL.md",
+      "files": ["simplify-code/SKILL.md"]
+    }
+  ]
+}
