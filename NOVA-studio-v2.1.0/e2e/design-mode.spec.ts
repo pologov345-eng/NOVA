@@ -63,6 +63,7 @@ async function seedDesignProject(
 ): Promise<string> {
   await page.goto("/");
   await waitForAppReady(page);
+  await page.getByRole("button", { name: "Работа" }).click();
   const conversationId = await page.evaluate(
     async ({ files, tokens }) => {
       const conversationUrl = "/src/store/conversation.ts";
