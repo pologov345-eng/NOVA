@@ -112,7 +112,7 @@
 .nova-settings-title-mark { display: none !important; }
 .nova-settings-header [data-slot="dialog-title"] { color: #f2f2f2 !important; font-size: 16px !important; font-weight: 600 !important; }
 .nova-settings-header p { color: #969696 !important; font-size: 11px !important; }
-.nova-settings-layout { display: flex !important; flex: 1; min-height: 0; gap: 0 !important; overflow: hidden; }
+.nova-settings-layout { display: flex !important; flex-direction: row !important; flex: 1; min-height: 0; gap: 0 !important; overflow: hidden; }
 .nova-settings-side {
   display: flex; width: 238px; flex: 0 0 238px; min-height: 0; flex-direction: column; gap: 8px;
   padding: 18px 12px; overflow-y: auto; border-right: 1px solid #333; background: #202020;

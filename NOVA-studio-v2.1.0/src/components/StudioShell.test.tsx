@@ -2,6 +2,7 @@
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { useEffect } from "react";
 import type { Conversation } from "../types";
 import { StudioShell } from "./StudioShell";
 
@@ -17,7 +18,11 @@ const savedProject = {
   updatedAt: 2,
 } as Conversation;
 
-function renderShell(activeId: string | null, conversations: Record<string, Conversation>) {
+function renderShell(
+  activeId: string | null,
+  conversations: Record<string, Conversation>,
+  chat: React.ReactNode = <div>Полноэкранный чат</div>,
+) {
   return render(
     <StudioShell
       activeId={activeId}
@@ -25,7 +30,7 @@ function renderShell(activeId: string | null, conversations: Record<string, Conv
       onCreateProject={() => "new-project"}
       onOpenProject={vi.fn()}
       onOpenSettings={vi.fn()}
-      chat={<div>Полноэкранный чат</div>}
+      chat={chat}
       work={<div>Рабочее пространство проекта</div>}
     />,
   );
@@ -63,6 +68,26 @@ describe("StudioShell chat-first workspace", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Чат" }));
     expect(screen.getByText("Полноэкранный чат")).toBeTruthy();
+  });
+
+  it("keeps the chat and its draft component mounted while changing screens", () => {
+    const onUnmount = vi.fn();
+    function ChatWithLifecycle() {
+      useEffect(() => () => onUnmount(), []);
+      return <div>Полноэкранный чат</div>;
+    }
+
+    renderShell(savedProject.id, { [savedProject.id]: savedProject }, <ChatWithLifecycle />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Работа" }));
+    expect(onUnmount).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Чат" }));
+    expect(onUnmount).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Библиотека знаний" }));
+    expect(onUnmount).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Поиск проектов" }));
+    expect(onUnmount).not.toHaveBeenCalled();
   });
 
   it("keeps a single settings entry in the left navigation", () => {

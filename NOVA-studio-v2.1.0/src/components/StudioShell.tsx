@@ -68,6 +68,7 @@ export function StudioShell({
 }: StudioShellProps) {
   const [page, setPage] = useState<StudioPage>("workspace");
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("chat");
+  const [hasVisitedWork, setHasVisitedWork] = useState(false);
   const [query, setQuery] = useState("");
   const [searchOpen, setSearchOpen] = useState(false);
   const [projectSort, setProjectSort] = useState<"recent" | "oldest" | "name">("recent");
@@ -217,29 +218,59 @@ export function StudioShell({
       </aside>
 
       <main className="nova-main">
-        {page === "workspace" ? (
-          <div className="nova-workspace">
-            <header className="nova-topbar nova-chat-topbar">
-              <div className="nova-chat-title" title={currentTitle}>{currentTitle}</div>
-              <div className="nova-mode-switch" role="group" aria-label="Режим работы NOVA">
-                <button type="button" className={workspaceView === "chat" ? "is-active" : ""} aria-pressed={workspaceView === "chat"} onClick={() => setWorkspaceView("chat")}>
-                  Чат
-                </button>
-                <button type="button" className={workspaceView === "work" ? "is-active" : ""} aria-pressed={workspaceView === "work"} onClick={() => setWorkspaceView("work")}>
-                  <Code2 size={14} /> Работа
-                </button>
-              </div>
-              <div className="nova-topbar-spacer" aria-hidden="true" />
-            </header>
-            <div className="nova-workspace-content">
-              {workspaceView === "chat" ? (
-                <div className="nova-chat-mode" data-testid="nova-chat-mode">{chat}</div>
-              ) : (
-                <div className="nova-work-mode" data-testid="nova-work-mode">{work}</div>
-              )}
+        <div
+          className="nova-workspace"
+          style={{ display: page === "workspace" ? "flex" : "none" }}
+          aria-hidden={page !== "workspace"}
+        >
+          <header className="nova-topbar nova-chat-topbar">
+            <div className="nova-chat-title" title={currentTitle}>{currentTitle}</div>
+            <div className="nova-mode-switch" role="group" aria-label="Режим работы NOVA">
+              <button
+                type="button"
+                className={workspaceView === "chat" ? "is-active" : ""}
+                aria-pressed={workspaceView === "chat"}
+                onClick={() => setWorkspaceView("chat")}
+              >
+                Чат
+              </button>
+              <button
+                type="button"
+                className={workspaceView === "work" ? "is-active" : ""}
+                aria-pressed={workspaceView === "work"}
+                onClick={() => {
+                  setHasVisitedWork(true);
+                  setWorkspaceView("work");
+                }}
+              >
+                <Code2 size={14} /> Работа
+              </button>
             </div>
+            <div className="nova-topbar-spacer" aria-hidden="true" />
+          </header>
+          <div className="nova-workspace-content">
+            <div
+              className="nova-chat-mode"
+              data-testid="nova-chat-mode"
+              style={{ display: workspaceView === "chat" ? "flex" : "none" }}
+              aria-hidden={workspaceView !== "chat"}
+            >
+              {chat}
+            </div>
+            {hasVisitedWork && (
+              <div
+                className="nova-work-mode"
+                data-testid="nova-work-mode"
+                style={{ display: workspaceView === "work" ? "block" : "none" }}
+                aria-hidden={workspaceView !== "work"}
+              >
+                {work}
+              </div>
+            )}
           </div>
-        ) : page === "projects" ? (
+        </div>
+
+        {page === "projects" && (
           <div className="nova-page-screen">
             <header className="nova-topbar nova-page-topbar"><h1>Проекты</h1></header>
             <div className="nova-page-scroll nova-projects-page">
@@ -274,7 +305,9 @@ export function StudioShell({
               </div>
             </div>
           </div>
-        ) : (
+        )}
+
+        {page === "knowledge" && (
           <div className="nova-page-screen">
             <header className="nova-topbar nova-page-topbar"><h1>Библиотека знаний</h1></header>
             <div className="nova-page-scroll nova-knowledge-page">
