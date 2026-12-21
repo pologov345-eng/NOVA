@@ -14,7 +14,9 @@
       {
         "title": "NOVA — AI App Studio",
         "width": 1280,
-        "height": 820
+        "height": 820,
+        "minWidth": 1100,
+        "minHeight": 720
       }
     ],
     "security": {
