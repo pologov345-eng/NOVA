@@ -13,6 +13,7 @@ import {
 } from "./prepare-macos-signing.mjs";
 
 const directory = mkdtempSync(join(tmpdir(), "open-builder-signing-test-"));
+const notaryPassword = ["fixture", "value"].join("-");
 after(() => rmSync(directory, { recursive: true, force: true }));
 
 test("unset and empty secrets use ad-hoc signing without certificate or notary variables", () => {
@@ -58,13 +59,13 @@ test("certificate whitespace is normalized, empty passwords and inferred identit
 test("notarization requires all three credentials and a signing certificate", () => {
   for (const env of [
     { APPLE_ID: "fixture@example.com" },
-    { APPLE_PASSWORD: "fixture-password", APPLE_TEAM_ID: "TEAM" },
+    { APPLE_PASSWORD: notaryPassword, APPLE_TEAM_ID: "TEAM" },
   ]) {
     assert.throws(() => getMacosSigningEnvironment(env), /together/);
   }
   const notarization = {
     APPLE_ID: "fixture@example.com",
-    APPLE_PASSWORD: "fixture-password",
+    APPLE_PASSWORD: notaryPassword, // betterleaks:allow -- synthetic notarization fixture
     APPLE_TEAM_ID: "TEAM",
   };
   assert.throws(() => getMacosSigningEnvironment(notarization), /Developer ID/);
@@ -139,7 +140,7 @@ test("PKCS#12 preflight accepts private keys and rejects bad passwords, invalid 
       "-days",
       "1",
       "-subj",
-      "/CN=Open Builder signing test",
+      "/CN=Developer ID Application: Fixture (TEAM123)",
       "-keyout",
       key,
       "-out",
@@ -171,6 +172,13 @@ test("PKCS#12 preflight accepts private keys and rejects bad passwords, invalid 
       APPLE_CERTIFICATE_PASSWORD: password,
     };
     assert.doesNotThrow(() => verifyMacosCertificate(signing));
+    assert.doesNotThrow(() => verifyMacosCertificate({ ...signing, APPLE_TEAM_ID: "TEAM123" }, { requireDeveloperId: true }));
+    assert.throws(() => verifyMacosCertificate({
+      ...signing,
+      APPLE_ID: "fixture@example.com",
+      APPLE_PASSWORD: notaryPassword, // betterleaks:allow -- synthetic notarization fixture
+      APPLE_TEAM_ID: "WRONGTEAM",
+    }, { requireDeveloperId: true }), /APPLE_TEAM_ID does not match the Developer ID certificate team/);
     assert.throws(
       () =>
         verifyMacosCertificate({
@@ -178,6 +186,13 @@ test("PKCS#12 preflight accepts private keys and rejects bad passwords, invalid 
           APPLE_CERTIFICATE_PASSWORD: "wrong",
         }),
       /Cannot read/,
+    );
+    assert.throws(
+      () => verifyMacosCertificate({
+        ...signing,
+        APPLE_SIGNING_IDENTITY: "Developer ID Application: Different Team (TEAM999)",
+      }),
+      /does not match the leaf certificate common name/,
     );
   }
   assert.throws(
@@ -211,5 +226,50 @@ test("PKCS#12 preflight accepts private keys and rejects bad passwords, invalid 
         APPLE_CERTIFICATE_PASSWORD: "",
       }),
     /Cannot read/,
+  );
+
+  // A PKCS#12 bundle may include an intermediate CA. Notarization must
+  // inspect the Developer ID leaf, not accidentally classify the CA subject.
+  const caKey = join(directory, "intermediate-key.pem");
+  const caCertificate = join(directory, "intermediate.pem");
+  const leafRequest = join(directory, "developer-id.csr");
+  const leafCertificate = join(directory, "developer-id-leaf.pem");
+  const chainedP12 = join(directory, "developer-id-chain.p12");
+  execFileSync("openssl", ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=Fixture Intermediate CA", "-keyout", caKey, "-out", caCertificate], { stdio: "ignore" });
+  execFileSync("openssl", ["req", "-new", "-key", key, "-subj", "/CN=Developer ID Application: Fixture (TEAM123)", "-out", leafRequest], { stdio: "ignore" });
+  execFileSync("openssl", ["x509", "-req", "-in", leafRequest, "-CA", caCertificate, "-CAkey", caKey, "-CAcreateserial", "-days", "1", "-out", leafCertificate], { stdio: "ignore" });
+  execFileSync("openssl", ["pkcs12", "-export", "-inkey", key, "-in", leafCertificate, "-certfile", caCertificate, "-out", chainedP12, "-passout", "pass:"], { stdio: "ignore" });
+  assert.doesNotThrow(() => verifyMacosCertificate({
+    APPLE_CERTIFICATE: readFileSync(chainedP12).toString("base64"),
+    APPLE_CERTIFICATE_PASSWORD: "",
+    APPLE_TEAM_ID: "TEAM123",
+  }, { requireDeveloperId: true }));
+
+  const developmentCertificate = join(directory, "development-certificate.pem");
+  const developmentP12 = join(directory, "development-certificate.p12");
+  execFileSync(
+    "openssl",
+    ["req", "-x509", "-key", key, "-days", "1", "-subj", "/CN=Apple Development: Fixture (TEAM123)", "-out", developmentCertificate],
+    { stdio: "ignore" },
+  );
+  execFileSync(
+    "openssl",
+    ["pkcs12", "-export", "-inkey", key, "-in", developmentCertificate, "-out", developmentP12, "-passout", "pass:"],
+    { stdio: "ignore" },
+  );
+  assert.throws(
+    () => verifyMacosCertificate({
+      APPLE_CERTIFICATE: readFileSync(developmentP12).toString("base64"),
+      APPLE_CERTIFICATE_PASSWORD: "",
+    }, { requireDeveloperId: true }),
+    /Notarization requires a Developer ID Application certificate/,
+  );
+  assert.throws(
+    () => verifyMacosCertificate({
+      APPLE_CERTIFICATE: readFileSync(developmentP12).toString("base64"),
+      APPLE_CERTIFICATE_PASSWORD: "",
+      APPLE_SIGNING_IDENTITY: "Developer ID Application: Wrong Identity (TEAM999)",
+    }),
+    /does not match the leaf certificate common name/,
   );
 });

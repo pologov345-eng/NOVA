@@ -226,6 +226,8 @@ class FakeBackend implements GenerationBackend {
 
   setReadOnlyMode(_readOnly: boolean): void {}
 
+  setReadOnlyPolicyLock(_locked: boolean): void {}
+
   setExecutionMode(mode: ExecutionMode): void {
     this.mode = mode;
   }

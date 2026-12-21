@@ -148,6 +148,12 @@ export function normalizeHttpUrl(
     if (url.protocol !== "http:" && url.protocol !== "https:") {
       return { ok: false, error: `${label} must use http(s)` };
     }
+    if (url.username || url.password) {
+      return {
+        ok: false,
+        error: `${label} must not contain embedded credentials`,
+      };
+    }
     url.hash = "";
     return { ok: true, url: url.toString() };
   } catch {

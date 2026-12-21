@@ -148,6 +148,45 @@ describe("HostToolCatalog", () => {
     expect(reopened.authority.has("mcp_demo_lookup")).toBe(false);
   });
 
+  it("keeps explicitly read-only MCP tools usable in read-only runs while treating other MCP tools as mutating", () => {
+    const readOnlyDefinition = Object.assign(
+      tool({
+        description: "Read a record",
+        inputSchema: z.object({}),
+      }),
+      { annotations: { readOnlyHint: true } },
+    );
+    const mutatingDefinition = tool({
+      description: "Update a record",
+      inputSchema: z.object({}),
+    });
+    const catalog = new HostToolCatalog([]);
+    const readOnlyRun = catalog.openRun({
+      tools: { mcp_read_record: readOnlyDefinition },
+      context: {
+        ...context("plan"),
+        allowedMcpAliases: new Set(["mcp_read_record"]),
+      },
+      allowedDynamicNames: new Set(["mcp_read_record"]),
+    });
+    const mutatingRun = catalog.openRun({
+      tools: { mcp_update_record: mutatingDefinition },
+      context: {
+        ...context("plan"),
+        allowedMcpAliases: new Set(["mcp_update_record"]),
+      },
+      allowedDynamicNames: new Set(["mcp_update_record"]),
+    });
+
+    expect(readOnlyRun.authority.get("mcp_read_record")?.effects).toEqual([
+      "network",
+    ]);
+    expect(mutatingRun.authority.get("mcp_update_record")?.effects).toEqual([
+      "network",
+      "write_runtime",
+    ]);
+  });
+
   it("fails closed on static and adapter name collisions", () => {
     const catalog = new HostToolCatalog([record]);
     const replacement = tool({

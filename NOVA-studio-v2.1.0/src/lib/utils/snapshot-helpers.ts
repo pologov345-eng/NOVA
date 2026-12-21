@@ -5,17 +5,28 @@ import { useSnapshotStore } from "../../store/snapshot";
 /**
  * Snapshot the current files of the active conversation, keyed to its latest
  * assistant message so the user can roll back to this exact UI state.
+ * Tool checkpoints are created after each project-changing tool callback,
+ * not only when the whole run completes.
  */
-export function createSnapshotForCurrentState(): void {
+export function createSnapshotForCurrentState(label?: string): void {
   const state = useConversationStore.getState();
   const conv = state.activeId ? state.conversations[state.activeId] : null;
-  if (!conv || Object.keys(conv.files).length === 0) return;
+  if (!conv) return;
+  const snapshotStore = useSnapshotStore.getState();
+  const hasSnapshotHistory = snapshotStore.getSnapshots(conv.id).length > 0;
+  if (Object.keys(conv.files).length === 0 && !hasSnapshotHistory) return;
   const merged = mergeMessages(conv.messages);
   for (let i = merged.length - 1; i >= 0; i--) {
     if (merged[i].role === "assistant") {
-      useSnapshotStore
-        .getState()
-        .createSnapshot(conv.id, merged[i].id, conv.files, conv.assets ?? {});
+      const snapshot = snapshotStore.createSnapshot(
+        conv.id,
+        merged[i].id,
+        conv.files,
+        conv.assets ?? {},
+      );
+      if (snapshot && label) {
+        snapshotStore.renameSnapshot(conv.id, snapshot.id, label);
+      }
       return;
     }
   }

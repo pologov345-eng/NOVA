@@ -5,6 +5,9 @@ export interface SkillEntry {
   version: string;
   allowedTools?: string[];
   tags?: string[];
+  license?: string;
+  compatibility?: string;
+  metadata?: Record<string, string>;
   autoEnabled: boolean;
   source: "builtin" | "imported";
   installedAt: number;
@@ -19,6 +22,9 @@ export interface SkillManifestEntry {
   version: string;
   allowedTools?: string[];
   tags?: string[];
+  license?: string;
+  compatibility?: string;
+  metadata?: Record<string, string>;
   entry: string;
   files: string[];
 }

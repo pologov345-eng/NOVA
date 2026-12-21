@@ -554,6 +554,10 @@ export class LocalAgentGenerator implements GenerationBackend {
     this.host.setReadOnlyMode(readOnly);
   }
 
+  setReadOnlyPolicyLock(locked: boolean): void {
+    this.host.setReadOnlyPolicyLock(locked);
+  }
+
   setExecutionMode(mode: ExecutionMode): void {
     this.host.setExecutionMode(mode);
   }
