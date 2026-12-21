@@ -76,6 +76,22 @@ function getModelFetchErrorMessage(
   return messages.generic;
 }
 
+const MODEL_TEST_RECORD_KEY = "nova.model-test-record.v1";
+
+function clearModelTestRecord() {
+  try { window.localStorage.removeItem(MODEL_TEST_RECORD_KEY); } catch { /* storage may be unavailable */ }
+}
+
+function persistModelTestRecord(record: {
+  apiType: ApiType;
+  apiBaseUrl: string;
+  model: string;
+  success: boolean;
+  checkedAt: number;
+}) {
+  try { window.localStorage.setItem(MODEL_TEST_RECORD_KEY, JSON.stringify(record)); } catch { /* storage may be unavailable */ }
+}
+
 interface ModelTabProps {
   formData: AISettings;
   setFormData: (v: AISettings) => void;
@@ -302,7 +318,21 @@ export function ModelTab({
         formData.apiType, formData.apiBaseUrl, formData.apiKey, formData.model,
       );
       setModelTestResult(result);
+      persistModelTestRecord({
+        apiType: formData.apiType,
+        apiBaseUrl: formData.apiBaseUrl.replace(/\/+$/, ""),
+        model: formData.model.trim(),
+        success: true,
+        checkedAt: Date.now(),
+      });
     } catch (error) {
+      persistModelTestRecord({
+        apiType: formData.apiType,
+        apiBaseUrl: formData.apiBaseUrl.replace(/\/+$/, ""),
+        model: formData.model.trim(),
+        success: false,
+        checkedAt: Date.now(),
+      });
       setModelTestError(
         error instanceof Error && error.message === "The model returned an empty response."
           ? "Модель ответила пустым результатом."
@@ -314,6 +344,7 @@ export function ModelTab({
   };
 
   const handleApiTypeChange = (v: string) => {
+    clearModelTestRecord();
     const apiType = v as ApiType;
     setFormData({
       ...formData,
@@ -499,6 +530,7 @@ export function ModelTab({
               <Select
                 value={selectedProfileId}
                 onValueChange={(id) => {
+                  clearModelTestRecord();
                   const profile = apiProfiles.find((item) => item.id === id);
                   if (!profile) return;
                   setSelectedProfileId(id);
@@ -600,9 +632,12 @@ export function ModelTab({
               value={formData.apiKey}
               aria-invalid={Boolean(errors.apiKey)}
               aria-describedby={errors.apiKey ? "apiKey-error" : "apiKey-hint"}
-              onChange={(e) =>
-                setFormData({ ...formData, apiKey: e.target.value })
-              }
+              onChange={(e) => {
+                clearModelTestRecord();
+                setModelTestResult(null);
+                setModelTestError(null);
+                setFormData({ ...formData, apiKey: e.target.value });
+              }}
               placeholder="sk-..."
             />
             <p id="apiKey-hint" className="text-xs text-muted-foreground">
@@ -633,6 +668,7 @@ export function ModelTab({
                 errors.apiBaseUrl ? "apiBaseUrl-error" : "apiBaseUrl-preview"
               }
               onChange={(e) => {
+                clearModelTestRecord();
                 const apiBaseUrl = e.target.value;
                 const detectedApiType = detectApiTypeForBaseUrl(apiBaseUrl);
                 setFormData({
@@ -677,7 +713,12 @@ export function ModelTab({
               <div className="flex gap-2">
                 <Select
                   value={formData.model}
-                  onValueChange={(v) => setFormData({ ...formData, model: v })}
+                  onValueChange={(v) => {
+                    clearModelTestRecord();
+                    setModelTestResult(null);
+                    setModelTestError(null);
+                    setFormData({ ...formData, model: v });
+                  }}
                 >
                   <SelectTrigger
                     id="model"
@@ -729,9 +770,12 @@ export function ModelTab({
                   value={formData.model}
                   aria-invalid={Boolean(errors.model)}
                   aria-describedby={errors.model ? "model-error" : "model-hint"}
-                  onChange={(e) =>
-                    setFormData({ ...formData, model: e.target.value })
-                  }
+                  onChange={(e) => {
+                    clearModelTestRecord();
+                    setModelTestResult(null);
+                    setModelTestError(null);
+                    setFormData({ ...formData, model: e.target.value });
+                  }}
                   placeholder={t.settings.model.hint}
                   className="flex-1"
                 />

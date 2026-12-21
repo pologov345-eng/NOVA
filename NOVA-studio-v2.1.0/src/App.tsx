@@ -57,6 +57,7 @@ const ProjectTemplateDialog = lazy(() =>
 
 export default function App() {
   const t = useT();
+  const appStartedAt = useRef(Date.now()).current;
   const activeId = useConversationStore((s) => s.activeId);
   const hasHydrated = useConversationStore((s) => s._hasHydrated);
   const conversations = useConversationStore((s) => s.conversations);
@@ -797,6 +798,7 @@ export default function App() {
             onSaveAssetSearch={handleSaveAssetSearchSettings}
             systemSettings={systemSettings}
             onSaveSystem={handleSaveSystemSettings}
+            sessionStartedAt={appStartedAt}
             runtimeChangeLocked={isGenerating}
           />
         </Suspense>

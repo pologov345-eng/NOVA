@@ -32,6 +32,7 @@ interface SettingsDialogProps {
   onSaveAssetSearch: (settings: AssetSearchSettings) => void;
   systemSettings: SystemSettings;
   onSaveSystem: (settings: SystemSettings) => void;
+  sessionStartedAt?: number;
   runtimeChangeLocked?: boolean;
 }
 
@@ -93,6 +94,7 @@ function areAISettingsEqual(left: AISettings, right: AISettings): boolean {
 export function SettingsDialog({
   isOpen, onClose, settings, onSave, webSearchSettings, onSaveWebSearch,
   assetSearchSettings, onSaveAssetSearch, systemSettings, onSaveSystem,
+  sessionStartedAt,
   runtimeChangeLocked = false,
 }: SettingsDialogProps) {
   const t = useT();
@@ -139,6 +141,29 @@ export function SettingsDialog({
   const localCliObservation = useSettingsStore(
     (state) => state.localCliObservationCache.providers[formData.localAgent.provider],
   );
+  const modelCache = useSettingsStore((state) => state.modelCache);
+  const fallbackSessionStartedAt = useRef(Date.now()).current;
+  const configuredModelCount = useMemo(() => {
+    if (formData.runtime === "localCli") {
+      return formData.localAgent.preferences[formData.localAgent.provider].model.trim() ? 1 : 0;
+    }
+    const identities = new Set<string>();
+    const addModel = (apiType: string, apiBaseUrl: string, model: string) => {
+      if (apiBaseUrl.trim() && model.trim()) identities.add(`${apiType}|${apiBaseUrl.replace(/\/+$/, "")}|${model.trim()}`);
+    };
+    addModel(formData.apiType, formData.apiBaseUrl, formData.model);
+    for (const profile of formData.apiProfiles ?? []) {
+      addModel(profile.apiType, profile.apiBaseUrl, profile.model);
+    }
+    return identities.size;
+  }, [formData]);
+  const availableModelCount =
+    modelCache &&
+    modelCache.apiType === formData.apiType &&
+    modelCache.apiBaseUrl.replace(/\/+$/, "") === formData.apiBaseUrl.replace(/\/+$/, "") &&
+    modelCache.apiKey === formData.apiKey
+      ? modelCache.models.length
+      : null;
   const localNativeSearchAvailable = formData.runtime === "localCli" &&
     localCliObservation?.status !== "unavailable" &&
     localCliObservation?.capabilities.nativeSearch === true;
@@ -246,7 +271,20 @@ export function SettingsDialog({
             </SettingsTabContent>
             <SettingsTabContent value="diagnostics">
               <div className="nova-settings-section-intro"><span>04 / СИСТЕМА</span><h2>Диагностика</h2><p>Состояние подключений и локальной среды.</p></div>
-              <DiagnosticsTab apiConfigured={Boolean(formData.apiBaseUrl && formData.model)} />
+              <DiagnosticsTab
+                apiConfigured={formData.runtime === "localCli" || Boolean(
+                  formData.apiBaseUrl && formData.model &&
+                  (formData.apiKey.trim() || isApiKeyOptional(formData.apiType, formData.apiBaseUrl))
+                )}
+                sessionStartedAt={sessionStartedAt ?? fallbackSessionStartedAt}
+                apiType={formData.apiType}
+                apiBaseUrl={formData.apiBaseUrl}
+                model={formData.model}
+                modelCount={configuredModelCount}
+                availableModelCount={availableModelCount}
+                localRuntime={formData.runtime === "localCli"}
+                localProvider={formData.localAgent.provider}
+              />
             </SettingsTabContent>
             <SettingsTabContent value="advanced">
               <div className="nova-settings-section-intro"><span>05 / СИСТЕМА</span><h2>Безопасность</h2><p>Разрешения и ограничения доступа.</p></div>

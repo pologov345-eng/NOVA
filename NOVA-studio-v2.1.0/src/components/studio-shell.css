@@ -186,3 +186,45 @@
 .nova-model-test-result { border: 1px solid #365543; background: #1d2b22; color: #b6dfc3; }
 .nova-model-test-result svg { flex: 0 0 auto; margin-top: 1px; }
 .nova-model-test-error { border: 1px solid #604040; background: #302020; color: #e6b2b2; }
+
+.nova-diagnostics { display: grid; gap: 13px; }
+.nova-diagnostic-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 9px; }
+.nova-diagnostic-metric {
+  min-width: 0; padding: 13px; border: 1px solid #373737; border-radius: 10px; background: #202020;
+}
+.nova-diagnostic-metric-heading { display: flex; align-items: center; gap: 7px; color: #999; font-size: 10px; }
+.nova-diagnostic-metric-heading svg { color: #aaa; }
+.nova-diagnostic-metric > strong { display: block; margin-top: 11px; color: #eee; font-size: 18px; font-weight: 600; letter-spacing: -.03em; }
+.nova-diagnostic-metric > small { display: block; margin-top: 4px; color: #858585; font-size: 9px; line-height: 1.45; }
+.nova-diagnostic-metric.is-success > strong { color: #d3ebd9; }
+.nova-diagnostic-metric.is-warning > strong { color: #d9c7a6; }
+.nova-diagnostic-model-status {
+  display: flex; align-items: flex-start; gap: 10px; padding: 12px 13px;
+  border: 1px solid #383838; border-radius: 9px; background: #202020;
+}
+.nova-diagnostic-status-dot { width: 7px; height: 7px; flex: 0 0 7px; margin-top: 5px; border-radius: 50%; background: #9c9c9c; }
+.nova-diagnostic-model-status.is-success .nova-diagnostic-status-dot { background: #77bd8c; }
+.nova-diagnostic-model-status.is-error .nova-diagnostic-status-dot { background: #c77979; }
+.nova-diagnostic-model-status strong { color: #e7e7e7; font-size: 11px; font-weight: 600; }
+.nova-diagnostic-model-status p { margin: 3px 0 0; color: #939393; font-size: 10px; line-height: 1.5; }
+.nova-diagnostics-details { border: 1px solid #383838; border-radius: 9px; background: #202020; }
+.nova-diagnostics-details > summary { padding: 11px 13px; color: #c4c4c4; font-size: 11px; font-weight: 550; cursor: pointer; list-style: none; }
+.nova-diagnostics-details > summary::-webkit-details-marker { display:none; }
+.nova-diagnostics-details > summary::after { content: "+"; float: right; color:#999; font-size:15px; }
+.nova-diagnostics-details[open] > summary::after { content: "−"; }
+.nova-diagnostics-details-content { display: grid; gap: 16px; padding: 14px; border-top: 1px solid #383838; }
+.nova-diagnostics-details-content h3 { margin: 0 0 8px; color: #ddd; font-size: 11px; font-weight: 600; }
+.nova-diagnostics-details-content .text-sm { font-size: 11px; }
+.nova-diagnostics-details-content .text-xs { font-size: 10px; }
+.nova-diagnostics-refresh {
+  display: inline-flex; align-items: center; justify-self: start; gap: 8px; min-height: 34px;
+  padding: 0 11px; border: 1px solid #3d3d3d; border-radius: 8px; background: #252525;
+  color: #c7c7c7; font-size: 10px; cursor: pointer;
+}
+.nova-diagnostics-refresh:hover { background:#303030; color:#fff; }
+.nova-diagnostics-refresh:disabled { opacity:.55; cursor:wait; }
+@media (max-width: 650px) {
+  .nova-diagnostic-grid { grid-template-columns: 1fr 1fr; gap: 6px; }
+  .nova-diagnostic-metric { padding: 10px; }
+  .nova-diagnostic-metric > strong { font-size: 15px; }
+}

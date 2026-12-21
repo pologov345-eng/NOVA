@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { Activity, CircleHelp, ExternalLink, RefreshCw, ShieldAlert, Trash2 } from "lucide-react";
-import { Label } from "@/components/ui/label";
+import {
+  Activity, CircleHelp, Clock3, Layers3, RefreshCw, ShieldAlert, Trash2,
+  Thermometer,
+} from "lucide-react";
 import {
   isNativeDesktopHost,
   useApiSecretStorageStatusStore,
@@ -13,9 +15,28 @@ import {
   subscribeAppErrorLog,
   type AppErrorEntry,
 } from "../../../lib/security/app-error-log";
+import type { ApiType } from "../../../lib/ai/provider-config";
+
+const MODEL_TEST_RECORD_KEY = "nova.model-test-record.v1";
 
 interface DiagnosticsTabProps {
   apiConfigured: boolean;
+  sessionStartedAt: number;
+  apiType: ApiType;
+  apiBaseUrl: string;
+  model: string;
+  modelCount: number;
+  availableModelCount: number | null;
+  localRuntime: boolean;
+  localProvider: string;
+}
+
+interface ModelTestRecord {
+  apiType: ApiType;
+  apiBaseUrl: string;
+  model: string;
+  success: boolean;
+  checkedAt: number;
 }
 
 interface StorageEstimate {
@@ -37,6 +58,26 @@ interface PlatformCapabilities {
   localAgents: boolean;
 }
 
+function readModelTestRecord(): ModelTestRecord | null {
+  try {
+    const raw = window.localStorage.getItem(MODEL_TEST_RECORD_KEY);
+    if (!raw) return null;
+    const value: unknown = JSON.parse(raw);
+    if (!value || typeof value !== "object") return null;
+    const record = value as Partial<ModelTestRecord>;
+    if (
+      typeof record.apiType !== "string" ||
+      typeof record.apiBaseUrl !== "string" ||
+      typeof record.model !== "string" ||
+      typeof record.success !== "boolean" ||
+      typeof record.checkedAt !== "number"
+    ) return null;
+    return record as ModelTestRecord;
+  } catch {
+    return null;
+  }
+}
+
 function formatBytes(value: number | undefined): string {
   if (value === undefined || !Number.isFinite(value)) return "Недоступно";
   if (value < 1024) return `${Math.round(value)} Б`;
@@ -48,6 +89,41 @@ function formatBytes(value: number | undefined): string {
     unit += 1;
   }
   return `${size.toFixed(1)} ${units[unit]}`;
+}
+
+function formatElapsed(milliseconds: number): string {
+  const totalMinutes = Math.max(0, Math.floor(milliseconds / 60_000));
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) return `${days} д ${hours} ч`;
+  if (hours > 0) return `${hours} ч ${minutes} мин`;
+  return `${minutes} мин`;
+}
+
+function Metric({
+  icon: Icon,
+  label,
+  value,
+  detail,
+  tone = "neutral",
+}: {
+  icon: typeof Activity;
+  label: string;
+  value: string;
+  detail: string;
+  tone?: "neutral" | "success" | "warning";
+}) {
+  return (
+    <div className={`nova-diagnostic-metric is-${tone}`}>
+      <div className="nova-diagnostic-metric-heading">
+        <Icon size={15} aria-hidden="true" />
+        <span>{label}</span>
+      </div>
+      <strong>{value}</strong>
+      <small>{detail}</small>
+    </div>
+  );
 }
 
 function DiagnosticRow({
@@ -70,7 +146,10 @@ function DiagnosticRow({
   );
 }
 
-export function DiagnosticsTab({ apiConfigured }: DiagnosticsTabProps) {
+export function DiagnosticsTab({
+  apiConfigured, sessionStartedAt, apiType, apiBaseUrl, model,
+  modelCount, availableModelCount, localRuntime, localProvider,
+}: DiagnosticsTabProps) {
   const storageStatus = useApiSecretStorageStatusStore((state) => state.status);
   const [estimate, setEstimate] = useState<StorageEstimate | null>(null);
   const [estimateAvailable, setEstimateAvailable] = useState<boolean | null>(null);
@@ -79,7 +158,26 @@ export function DiagnosticsTab({ apiConfigured }: DiagnosticsTabProps) {
   const [appErrors, setAppErrors] = useState<AppErrorEntry[]>([]);
   const [platformCapabilities, setPlatformCapabilities] = useState<PlatformCapabilities | null>(null);
   const [platformCheck, setPlatformCheck] = useState<"checking" | "available" | "unavailable" | "not-applicable">("checking");
+  const [now, setNow] = useState(() => Date.now());
+  const [modelTestRecord, setModelTestRecord] = useState<ModelTestRecord | null>(readModelTestRecord);
   const nativeHost = isNativeDesktopHost();
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const record = readModelTestRecord();
+    setModelTestRecord(
+      record &&
+      record.apiType === apiType &&
+      record.apiBaseUrl.replace(/\/+$/, "") === apiBaseUrl.replace(/\/+$/, "") &&
+      record.model === model
+        ? record
+        : null,
+    );
+  }, [apiType, apiBaseUrl, model]);
 
   const refresh = useCallback(async () => {
     setChecking(true);
@@ -107,19 +205,14 @@ export function DiagnosticsTab({ apiConfigured }: DiagnosticsTabProps) {
     }
   }, []);
 
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  useEffect(() => { void refresh(); }, [refresh]);
 
   useEffect(() => {
     const stopCapture = startAppErrorCapture();
     const updateErrors = () => setAppErrors(getAppErrorLog());
     const unsubscribe = subscribeAppErrorLog(updateErrors);
     updateErrors();
-    return () => {
-      unsubscribe();
-      stopCapture();
-    };
+    return () => { unsubscribe(); stopCapture(); };
   }, []);
 
   useEffect(() => {
@@ -151,10 +244,9 @@ export function DiagnosticsTab({ apiConfigured }: DiagnosticsTabProps) {
         : storageStatus === "checking"
           ? "Проверяется системное хранилище"
           : "Локальное хранилище браузера";
-
   const keyStorageDetail =
     storageStatus === "unavailable"
-      ? "Ключи могли остаться в локальных настройках для восстановления"
+      ? "Системное хранилище ключей не подтвердило доступность"
       : storageStatus === "browser"
         ? "Ключи браузерной версии хранятся локально"
         : undefined;
@@ -175,205 +267,198 @@ export function DiagnosticsTab({ apiConfigured }: DiagnosticsTabProps) {
   const domainErrorCount = domainEstimates
     ? Object.values(domainEstimates).filter((item) => Boolean(item.error)).length
     : null;
-
   const browserUsage =
     estimate?.usage !== undefined && estimate?.quota !== undefined && estimate.quota > 0
       ? `${Math.min(100, (estimate.usage / estimate.quota) * 100).toFixed(1)}% квоты`
       : undefined;
 
+  const modelStatus = localRuntime
+    ? "Локальный агент выбран"
+    : !apiConfigured
+      ? "Не настроена"
+      : modelTestRecord?.success
+        ? "Ответ получен"
+        : modelTestRecord
+          ? "Последний тест завершился ошибкой"
+          : "Не проверена";
+  const modelDetail = localRuntime
+    ? `Провайдер: ${localProvider}`
+    : modelTestRecord
+      ? `Проверка: ${new Date(modelTestRecord.checkedAt).toLocaleString("ru-RU")}`
+      : "Для проверки отправь короткий тестовый запрос в разделе «Модели».";
+
   return (
-    <div className="space-y-3">
-      <Label>
-        <Activity size={16} className="mr-1 inline" />
-        Состояние приложения
-      </Label>
-      <div className="divide-y divide-border rounded-md border border-border">
-        <DiagnosticRow
-          label="Среда запуска"
-          value={nativeHost ? "Настольное приложение Tauri" : "Браузерная версия"}
-          detail={typeof navigator !== "undefined" ? navigator.platform : undefined}
+    <div className="nova-diagnostics">
+      <div className="nova-diagnostic-grid">
+        <Metric
+          icon={Thermometer}
+          label="Температура компьютера"
+          value="Нет данных"
+          detail={nativeHost
+            ? "Нативный датчик macOS ещё не подключён"
+            : "Браузер не имеет доступа к датчикам"}
+          tone="warning"
         />
-        <DiagnosticRow
-          label="Состояние сети"
-          value={typeof navigator !== "undefined" ? (navigator.onLine ? "Сетевое соединение отмечено как доступное" : "Нет соединения по данным браузера") : "Недоступно"}
-          detail="Это локальный индикатор; доступность конкретного API проверяется отдельно"
+        <Metric
+          icon={Clock3}
+          label="Время работы NOVA"
+          value={formatElapsed(now - sessionStartedAt)}
+          detail="С момента запуска приложения"
+          tone="success"
         />
-        <DiagnosticRow
-          label="Потоки процессора"
-          value={typeof navigator !== "undefined" && navigator.hardwareConcurrency ? String(navigator.hardwareConcurrency) : "Недоступно"}
+        <Metric
+          icon={Layers3}
+          label="Модели в подключениях"
+          value={String(modelCount)}
+          detail={modelCount === 1 ? "1 сохранённая модель" : "Уникальные модели в профилях"}
         />
-        <DiagnosticRow
-          label="Язык системы/браузера"
-          value={typeof navigator !== "undefined" ? navigator.language : "Недоступно"}
-        />
-        <DiagnosticRow
-          label="Параметры ИИ"
-          value={apiConfigured ? "Адрес и модель указаны" : "Не настроены"}
-          detail="Это проверка заполнения настроек, а не тест доступности API"
-        />
-        <DiagnosticRow
-          label="Хранение ключей API"
-          value={keyStorageLabel}
-          detail={keyStorageDetail}
+        <Metric
+          icon={Activity}
+          label="Каталог провайдера"
+          value={availableModelCount === null ? "Не проверен" : String(availableModelCount)}
+          detail={availableModelCount === null ? "Список моделей ещё не получен" : "Моделей найдено"}
+          tone={availableModelCount === null ? "neutral" : "success"}
         />
       </div>
 
-      <Label>
-        <Activity size={16} className="mr-1 inline" />
-        Возможности настольной среды
-      </Label>
-      <div className="divide-y divide-border rounded-md border border-border">
-        <DiagnosticRow
-          label="Проверка Tauri"
-          value={platformCheck === "checking" ? "Проверяется…" : platformCheck === "available" ? "Команда диагностики отвечает" : platformCheck === "unavailable" ? "Команда недоступна" : "Не применяется в браузере"}
-          detail="Проверяется ответ встроенной команды, а не системные разрешения macOS"
-        />
-        {([
-          ["Удалённые потоки MCP", "remoteStreaming"],
-          ["Локальные MCP-процессы", "stdio"],
-          ["OAuth loopback", "oauthLoopback"],
-          ["Скрипты навыков", "skillScripts"],
-          ["Локальные ИИ-агенты", "localAgents"],
-        ] as const).map(([label, key]) => (
-          <DiagnosticRow
-            key={key}
-            label={label}
-            value={platformCapabilities ? (platformCapabilities[key] ? "Поддерживается сборкой" : "Не поддерживается") : "Нет данных"}
-          />
-        ))}
+      <div className={`nova-diagnostic-model-status ${modelTestRecord?.success ? "is-success" : modelTestRecord ? "is-error" : ""}`}>
+        <span className="nova-diagnostic-status-dot" />
+        <div>
+          <strong>{modelStatus}</strong>
+          <p>{modelDetail}</p>
+        </div>
       </div>
 
-      <Label>
-        <ShieldAlert size={16} className="mr-1 inline" />
-        Сетевой контроль macOS
-      </Label>
-      <div className="space-y-2 rounded-md border border-border p-3">
-        <p className="text-sm">
-          LuLu от Objective-See — отдельный firewall для контроля исходящих соединений приложений macOS.
-          Он не входит в NOVA и не устанавливается автоматически.
-        </p>
-        <p className="text-xs text-muted-foreground">
-          Для установки macOS потребует вручную разрешить Network Extension и System Extension.
-          После включения проверьте, что правила не блокируют нужные API, MCP-серверы и локальные модели.
-        </p>
-        <a
-          href="https://objective-see.org/products/lulu.html"
-          target="_blank"
-          rel="noreferrer"
-          className="inline-flex items-center gap-2 text-sm text-primary underline-offset-4 hover:underline"
-        >
-          Официальный сайт и инструкция LuLu
-          <ExternalLink size={13} />
-        </a>
-      </div>
+      <details className="nova-diagnostics-details">
+        <summary>Подробная диагностика</summary>
+        <div className="nova-diagnostics-details-content">
+          <section>
+            <h3>Среда</h3>
+            <div className="divide-y divide-border rounded-md border border-border">
+              <DiagnosticRow
+                label="Тип запуска"
+                value={nativeHost ? "Настольное приложение Tauri" : "Браузерная версия"}
+                detail={typeof navigator !== "undefined" ? navigator.platform : undefined}
+              />
+              <DiagnosticRow
+                label="Сеть"
+                value={typeof navigator !== "undefined" ? (navigator.onLine ? "Подключена" : "Нет соединения") : "Недоступно"}
+                detail="Локальный индикатор; доступность конкретного API проверяется отдельно."
+              />
+              <DiagnosticRow label="Хранение ключей API" value={keyStorageLabel} detail={keyStorageDetail} />
+              <DiagnosticRow
+                label="Проверка Tauri"
+                value={platformCheck === "checking" ? "Проверяется…" : platformCheck === "available" ? "Команда отвечает" : platformCheck === "unavailable" ? "Команда недоступна" : "Только для настольной версии"}
+              />
+              {([
+                ["Удалённые потоки MCP", "remoteStreaming"],
+                ["Локальные MCP-процессы", "stdio"],
+                ["OAuth", "oauthLoopback"],
+                ["Скрипты навыков", "skillScripts"],
+                ["Локальные ИИ-агенты", "localAgents"],
+              ] as const).map(([label, key]) => (
+                <DiagnosticRow
+                  key={key}
+                  label={label}
+                  value={platformCapabilities ? (platformCapabilities[key] ? "Поддерживается" : "Недоступно") : "Нет данных"}
+                />
+              ))}
+            </div>
+          </section>
 
-      <Label>
-        <Activity size={16} className="mr-1 inline" />
-        Данные приложения
-      </Label>
-      <div className="divide-y divide-border rounded-md border border-border">
-        <DiagnosticRow
-          label="Оценённый объём данных NOVA"
-          value={domainTotalBytes === null ? "Недоступно" : formatBytes(domainTotalBytes)}
-          detail={domainErrorCount === null ? "Проверка не завершена" : domainErrorCount > 0 ? `Не удалось оценить разделов: ${domainErrorCount}` : "Все разделы проверены"}
-        />
-        {domainRows.map(([label, ...ids]) => {
-          const entries = ids.map((id) => domainEstimates?.[id]);
-          const available = entries.filter((entry): entry is StorageDomainEstimate => Boolean(entry && !entry.error));
-          const failed = entries.some((entry) => !entry || Boolean(entry.error));
-          const bytes = available.reduce((sum, entry) => sum + entry.bytes, 0);
-          const items = available.reduce((sum, entry) => sum + entry.items, 0);
-          return (
-            <DiagnosticRow
-              key={label}
-              label={label}
-              value={domainEstimates === null ? "Недоступно" : failed ? `${formatBytes(bytes)} (частично)` : formatBytes(bytes)}
-              detail={domainEstimates === null ? undefined : `${items} элементов`}
-            />
-          );
-        })}
-      </div>
+          <section>
+            <h3>Данные приложения</h3>
+            <div className="divide-y divide-border rounded-md border border-border">
+              <DiagnosticRow
+                label="Общий объём данных"
+                value={domainTotalBytes === null ? "Недоступно" : formatBytes(domainTotalBytes)}
+                detail={domainErrorCount === null ? "Проверка не завершена" : domainErrorCount > 0 ? `Не оценено разделов: ${domainErrorCount}` : "Все разделы проверены"}
+              />
+              {domainRows.map(([label, ...ids]) => {
+                const entries = ids.map((id) => domainEstimates?.[id]);
+                const available = entries.filter((entry): entry is StorageDomainEstimate => Boolean(entry && !entry.error));
+                const failed = entries.some((entry) => !entry || Boolean(entry.error));
+                const bytes = available.reduce((sum, entry) => sum + entry.bytes, 0);
+                const items = available.reduce((sum, entry) => sum + entry.items, 0);
+                return (
+                  <DiagnosticRow
+                    key={label}
+                    label={label}
+                    value={domainEstimates === null ? "Недоступно" : failed ? `${formatBytes(bytes)} (частично)` : formatBytes(bytes)}
+                    detail={domainEstimates === null ? undefined : `${items} элементов`}
+                  />
+                );
+              })}
+            </div>
+          </section>
 
-      <Label>
-        <Activity size={16} className="mr-1 inline" />
-        Браузерное хранилище
-      </Label>
-      <div className="divide-y divide-border rounded-md border border-border">
-        <DiagnosticRow
-          label="Использовано"
-          value={formatBytes(estimate?.usage)}
-          detail={browserUsage}
-        />
-        <DiagnosticRow
-          label="Доступная квота"
-          value={formatBytes(estimate?.quota)}
-        />
-        <DiagnosticRow
-          label="Оценка хранилища"
-          value={
-            estimateAvailable === null
-              ? "Проверка не завершена"
-              : estimateAvailable
-                ? "Получена"
-                : "Недоступна в этой среде"
-          }
-        />
-      </div>
+          <section>
+            <h3>Хранилище</h3>
+            <div className="divide-y divide-border rounded-md border border-border">
+              <DiagnosticRow label="Использовано" value={formatBytes(estimate?.usage)} detail={browserUsage} />
+              <DiagnosticRow label="Доступная квота" value={formatBytes(estimate?.quota)} />
+              <DiagnosticRow
+                label="Оценка браузерного хранилища"
+                value={estimateAvailable === null ? "Проверка не завершена" : estimateAvailable ? "Получена" : "Недоступна"}
+              />
+            </div>
+            <p className="mt-2 text-xs text-muted-foreground">
+              Эта оценка не включает Keychain, файлы macOS, папки проектов и данные локальных моделей.
+            </p>
+          </section>
 
-      {storageStatus === "unavailable" ? (
-        <p className="flex gap-2 text-xs text-amber-600" role="status">
-          <ShieldAlert size={15} className="mt-0.5 shrink-0" />
-          Системное хранилище ключей не подтвердило доступность. Проверьте разрешения macOS и повторите запуск; NOVA сохраняет резервные данные, чтобы не потерять существующие ключи.
-        </p>
-      ) : (
-        <p className="flex gap-2 text-xs text-muted-foreground">
-          <CircleHelp size={15} className="mt-0.5 shrink-0" />
-          Оценка браузерного хранилища не включает все файлы macOS, Keychain, папки проектов и данные моделей на диске.
-        </p>
-      )}
+          <section>
+            <h3>Ошибки приложения</h3>
+            <div className="space-y-2 rounded-md border border-border p-3">
+              <p className="text-xs text-muted-foreground">
+                Событий: {appErrors.length}. Записываются тип и время ошибки; содержимое запросов, сообщения и ключи не собираются.
+              </p>
+              {appErrors.length === 0 ? (
+                <p className="text-sm text-muted-foreground">Ошибок пока нет.</p>
+              ) : (
+                <div className="divide-y divide-border">
+                  {appErrors.slice(-5).reverse().map((entry) => (
+                    <div key={entry.id} className="flex items-start justify-between gap-3 py-2">
+                      <span className="text-sm">{entry.summary}</span>
+                      <span className="shrink-0 text-right text-xs text-muted-foreground">
+                        {new Date(entry.at).toLocaleString()}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <button
+                type="button"
+                onClick={clearAppErrorLog}
+                disabled={appErrors.length === 0}
+                className="inline-flex h-8 items-center gap-2 rounded-md border border-input px-3 text-xs hover:bg-accent disabled:opacity-50"
+              >
+                <Trash2 size={13} /> Очистить журнал
+              </button>
+            </div>
+          </section>
 
-      <Label>
-        <Activity size={16} className="mr-1 inline" />
-        Ошибки приложения
-      </Label>
-      <div className="space-y-2 rounded-md border border-border p-3">
-        <p className="text-xs text-muted-foreground">
-          Сохранено событий: {appErrors.length}. Записываются только тип и время ошибки;
-          сообщения, стек вызовов, адреса запросов и содержимое данных не собираются.
-        </p>
-        {appErrors.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Ошибок пока не зарегистрировано.</p>
-        ) : (
-          <div className="divide-y divide-border">
-            {appErrors.slice(-5).reverse().map((entry) => (
-              <div key={entry.id} className="flex items-start justify-between gap-3 py-2">
-                <span className="text-sm">{entry.summary}</span>
-                <span className="shrink-0 text-right text-xs text-muted-foreground">
-                  {new Date(entry.at).toLocaleString()}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-        <button
-          type="button"
-          onClick={clearAppErrorLog}
-          disabled={appErrors.length === 0}
-          className="inline-flex h-8 items-center gap-2 rounded-md border border-input px-3 text-xs hover:bg-accent disabled:opacity-50"
-        >
-          <Trash2 size={13} />
-          Очистить журнал ошибок
-        </button>
-      </div>
+          {storageStatus === "unavailable" && (
+            <p className="flex gap-2 text-xs text-amber-600" role="status">
+              <ShieldAlert size={15} className="mt-0.5 shrink-0" />
+              Системное хранилище ключей не подтвердило доступность. Проверь разрешения macOS.
+            </p>
+          )}
+          <p className="flex gap-2 text-xs text-muted-foreground">
+            <CircleHelp size={15} className="mt-0.5 shrink-0" />
+            Точная температура процессора пока не считывается. NOVA не заменяет её вымышленным числом.
+          </p>
+        </div>
+      </details>
 
       <button
         type="button"
         onClick={() => void refresh()}
         disabled={checking}
-        className="inline-flex h-9 items-center gap-2 rounded-md border border-input px-3 text-sm hover:bg-accent disabled:opacity-50"
+        className="nova-diagnostics-refresh"
       >
         <RefreshCw size={14} className={checking ? "animate-spin" : ""} />
-        {checking ? "Проверка…" : "Обновить диагностику"}
+        {checking ? "Обновляю…" : "Обновить диагностику"}
       </button>
     </div>
   );
