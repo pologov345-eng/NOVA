@@ -118,7 +118,7 @@
   padding: 18px 12px; overflow-y: auto; border-right: 1px solid #333; background: #202020;
 }
 .nova-settings-nav-label { margin: 10px 9px 2px; color: #878787; font-size: 9px; font-weight: 650; letter-spacing: .08em; }
-.nova-settings-nav { display: flex !important; width: 100%; flex-direction: column !important; align-items: stretch !important; gap: 3px !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; }
+.nova-settings-nav { display: flex !important; width: 100%; height: auto !important; min-height: 0; flex-direction: column !important; align-items: stretch !important; gap: 3px !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; }
 .nova-settings-tab {
   display: flex !important; align-items: center !important; justify-content: flex-start !important; gap: 10px !important;
   width: 100%; min-height: 42px; padding: 8px 10px !important; border: 1px solid transparent !important;
