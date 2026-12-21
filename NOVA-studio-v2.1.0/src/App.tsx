@@ -827,6 +827,7 @@ export default function App() {
         activeId={activeId}
         conversations={conversations}
         hasConfiguredModelRuntime={hasConfiguredModelRuntime}
+        isGenerating={isGenerating}
         runtime={settings.runtime}
         modelLabel={settings.runtime === "api" ? settings.model : (settings.localAgent?.preferences?.[settings.localAgent.provider]?.model || settings.localAgent?.provider || "Локальный агент")}
         onCreateProject={createConversation}
