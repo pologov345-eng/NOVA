@@ -23,7 +23,11 @@ describe("ask_user_question contract", () => {
   it.each([
     "First inspect any project files",
     "Never ask the user for a discoverable fact",
-    "batch 1-4 independent questions",
+    "state what you understood",
+    "Separate confirmed understanding from assumptions",
+    "all useful independent questions together",
+    "Do not artificially limit clarification to one question",
+    "batching 1-4 questions",
     "ask exactly one question per call",
     '"(Recommended)" or "（推荐）"',
     "observable success criteria",
