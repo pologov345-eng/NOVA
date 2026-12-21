@@ -1,6 +1,11 @@
 name: NOVA native checks
 
 on:
+  pull_request:
+    branches: [nova/russian-browser-api]
+    paths:
+      - "NOVA-studio-v2.1.0/**"
+      - ".github/workflows/nova-native-checks.yml"
   push:
     branches:
       - nova/russian-browser-api
