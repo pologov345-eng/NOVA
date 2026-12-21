@@ -65,6 +65,36 @@ describe("StudioShell project workspace", () => {
     });
     expect(screen.getByTestId("project-info-panel")).toBeTruthy();
     expect(screen.getAllByText("Сохранённый проект").length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "Главная" }));
+    expect(screen.queryByText("Содержимое рабочего пространства")).toBeNull();
+
+    const secondProject = {
+      ...savedProject,
+      id: "second-project",
+      title: "Второй проект",
+    };
+
+    view.rerender(
+      <StudioShell
+        activeId={secondProject.id}
+        conversations={{ [secondProject.id]: secondProject }}
+        hasConfiguredModelRuntime
+        isGenerating={false}
+        runtime="api"
+        modelLabel="Тестовая модель"
+        onCreateProject={() => "new-project"}
+        onOpenProject={vi.fn()}
+        onOpenSettings={vi.fn()}
+      >
+        <div>Содержимое рабочего пространства</div>
+      </StudioShell>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByText("Содержимое рабочего пространства")).toBeTruthy();
+    });
+    expect(screen.getAllByText("Второй проект").length).toBeGreaterThan(0);
   });
 
   it("allows the project information panel to be collapsed", async () => {
