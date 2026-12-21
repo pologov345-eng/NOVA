@@ -66,7 +66,7 @@ jobs:
       - name: Packaged CLI smoke test
         run: pnpm headless:smoke
       - name: Scoped formatting check for changed configuration and source files
-        run: pnpm exec prettier --check NOVA-studio-v2.1.0/src/App.tsx NOVA-studio-v2.1.0/src/store/settings/system.ts NOVA-studio-v2.1.0/src-tauri/tauri.conf.json NOVA-studio-v2.1.0/src/lib/mcp/agnes/types.ts NOVA-studio-v2.1.0/src/lib/mcp/agnes/runtime.test.ts .github/workflows/nova-studio-phase1.yml
+        run: pnpm exec prettier --check src/App.tsx src/store/settings/system.ts src-tauri/tauri.conf.json src/lib/mcp/agnes/types.ts src/lib/mcp/agnes/runtime.test.ts ../.github/workflows/nova-studio-phase1.yml
 
   macos-arm64:
     name: Build macOS Apple Silicon app
