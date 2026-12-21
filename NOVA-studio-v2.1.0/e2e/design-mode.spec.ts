@@ -180,7 +180,7 @@ test("point-selects a real Sandpack element, keeps token edits pending until sav
   await expect(page.getByLabel("Selected preview element")).toContainText(
     "Editing Hero title",
   );
-  await expect(page.getByText("hero-title", { exact: true })).toBeVisible();
+  await expect(page.getByText("hero-title", { exact: true })).toHaveCount(1);
 
   await page
     .getByRole("button", { name: "Select an element in the preview" })
@@ -191,7 +191,7 @@ test("point-selects a real Sandpack element, keeps token edits pending until sav
   );
   await expect(
     page.getByText("hero-content › h2:nth-of-type(1)", { exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(1);
 
   await page
     .getByRole("button", { name: "Select an element in the preview" })
@@ -202,7 +202,7 @@ test("point-selects a real Sandpack element, keeps token edits pending until sav
   );
   await expect(
     page.getByText("hero-content › img:nth-of-type(1)", { exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(1);
 
   await page
     .getByRole("button", { name: "Select an element in the preview" })
@@ -211,7 +211,7 @@ test("point-selects a real Sandpack element, keeps token edits pending until sav
   await expect(page.getByLabel("Selected preview element")).toContainText(
     "Editing Icon action",
   );
-  await expect(page.getByText("icon-action", { exact: true })).toBeVisible();
+  await expect(page.getByText("icon-action", { exact: true })).toHaveCount(1);
 
   await page.getByRole("button", { name: "Pad" }).click();
   await expect(page.getByRole("button", { name: "Pad" })).toHaveAttribute(

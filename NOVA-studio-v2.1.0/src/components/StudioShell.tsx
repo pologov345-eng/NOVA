@@ -383,11 +383,12 @@ export function StudioShell({
 
         {page === "tools" && (
           <div className="nova-page-screen">
-            <header className="nova-topbar nova-page-topbar"><h1>Возможности NOVA</h1></header>
+            <header className="nova-topbar nova-page-topbar"><h1>Инструменты</h1></header>
             <div className="nova-page-scroll nova-tools-page">
               <div className="nova-page-intro">
                 <div>
                   <span className="nova-eyebrow">ВОЗМОЖНОСТИ СИСТЕМЫ</span>
+                  <h2>Возможности NOVA</h2>
                   <p>Что уже работает в NOVA и какие возможности ещё строятся.</p>
                 </div>
               </div>
@@ -429,7 +430,7 @@ export function StudioShell({
                     <h2>Диагностика</h2>
                     <p>Состояние модели, время работы NOVA, количество моделей и данные хранилища.</p>
                     <button type="button" onClick={onOpenSettings}>
-                      Открыть настройки и диагностику <ChevronDown size={14} />
+                      Открыть настройки <ChevronDown size={14} />
                     </button>
                   </div>
                   <span className="nova-tool-state">Доступно</span>
