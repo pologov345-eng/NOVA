@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   API_PROVIDER_PRESETS,
   defaultModelForApiType,
+  recommendModel,
   detectApiTypeForBaseUrl,
   testModelConnection,
   DEFAULT_OPENAI_MODEL,
@@ -97,6 +98,50 @@ describe("provider config helpers", () => {
         "https://generativelanguage.googleapis.com",
       ),
     ).toBe(true);
+  });
+
+  it("offers named cloud and local providers", () => {
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "openai")).toMatchObject({
+      label: "OpenAI", apiType: "openai", category: "cloud",
+    });
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "anthropic")).toMatchObject({
+      label: "Claude", apiType: "anthropic", category: "cloud",
+    });
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "google")).toMatchObject({
+      label: "Gemini", apiType: "google", category: "cloud",
+    });
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "ollama")).toMatchObject({
+      label: "Ollama", category: "local",
+    });
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "lm-studio")).toMatchObject({
+      label: "LM Studio", category: "local",
+    });
+  });
+
+  it("recommends the strongest chat model in a real provider catalogue", () => {
+    expect(recommendModel(
+      ["claude-3-5-haiku", "claude-sonnet-4-5", "claude-opus-4-5", "text-embedding-3-large"],
+      "anthropic",
+    )).toBe("claude-opus-4-5");
+    expect(recommendModel(["gemini-2.5-flash", "gemini-2.5-pro"], "google")).toBe("gemini-2.5-pro");
+    expect(recommendModel(["text-embedding-3-large", "whisper-1"], "openai")).toBeNull();
+  });
+
+  it("falls back to the native Ollama model catalogue", async () => {
+    const requests: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requests.push(url);
+      if (url.endsWith("/v1/models")) return new Response("Not found", { status: 404 });
+      return Response.json({ models: [{ name: "qwen3:8b" }, { name: "llama3.2" }] });
+    }));
+    await expect(fetchModelList("openai-compatible", "http://localhost:11434", "")).resolves.toEqual([
+      "llama3.2", "qwen3:8b",
+    ]);
+    expect(requests).toEqual([
+      "http://localhost:11434/v1/models",
+      "http://localhost:11434/api/tags",
+    ]);
   });
 
   it("appends provider version paths only when needed", () => {

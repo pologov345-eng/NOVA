@@ -24,7 +24,7 @@ export interface SystemSettings {
 }
 
 export const systemDefaults: SystemSettings = {
-  language: "system",
+  language: "ru",
   theme: "dark",
   reverseProxy: false,
   reverseProxyAllowedHosts: "",

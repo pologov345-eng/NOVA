@@ -8,26 +8,41 @@ export const DEFAULT_OPENAI_MODEL = "";
  * use editable URL templates; users can always choose "Custom" and enter any
  * compatible endpoint of their own.
  */
-export const API_PROVIDER_PRESETS = [
-  { id: "lm-studio", label: "LM Studio", baseUrl: "http://localhost:1234/v1" },
-  { id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434/v1" },
-  { id: "sambanova", label: "SambaNova Cloud", baseUrl: "https://api.sambanova.ai/v1" },
-  { id: "zai", label: "Z.ai", baseUrl: "https://api.z.ai/api/paas/v4" },
+export interface ApiProviderPreset {
+  id: string;
+  label: string;
+  baseUrl: string;
+  apiType: ApiType;
+  category: "cloud" | "local";
+  defaultModel?: string;
+}
+
+/** Provider catalogue shown to people; endpoint details stay in advanced settings. */
+export const API_PROVIDER_PRESETS: readonly ApiProviderPreset[] = [
+  { id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com", apiType: "openai", category: "cloud" },
+  { id: "anthropic", label: "Claude", baseUrl: "https://api.anthropic.com", apiType: "anthropic", category: "cloud" },
+  { id: "google", label: "Gemini", baseUrl: "https://generativelanguage.googleapis.com", apiType: "google", category: "cloud" },
+  { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com", apiType: "openai-compatible", category: "cloud" },
+  { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api", apiType: "openai-compatible", category: "cloud" },
+  { id: "groq", label: "Groq", baseUrl: "https://api.groq.com/openai/v1", apiType: "openai-compatible", category: "cloud" },
+  { id: "mistral", label: "Mistral", baseUrl: "https://api.mistral.ai/v1", apiType: "openai-compatible", category: "cloud" },
+  { id: "xai", label: "xAI", baseUrl: "https://api.x.ai/v1", apiType: "openai-compatible", category: "cloud" },
   {
     id: "qwen-model-studio",
-    label: "Qwen — Alibaba Cloud Model Studio",
-    // The legacy international endpoint remains available without a workspace ID.
-    // Region-specific workspace endpoints can be entered in the editable URL field.
+    label: "Qwen",
     baseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+    apiType: "openai-compatible",
+    category: "cloud",
+    defaultModel: "qwen-plus",
   },
-  { id: "kilo", label: "Kilo AI Gateway", baseUrl: "https://ai-gateway.kilo.ai/api/v1" },
-  { id: "zro-moonmath", label: "ZRO MoonMath", baseUrl: "https://zro.moonmath.ai/v1" },
-  {
-    id: "cloudflare",
-    label: "Cloudflare Workers AI",
-    baseUrl: "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1",
-  },
-] as const;
+  { id: "sambanova", label: "SambaNova", baseUrl: "https://api.sambanova.ai/v1", apiType: "openai-compatible", category: "cloud" },
+  { id: "zai", label: "Z.ai", baseUrl: "https://api.z.ai/api/paas/v4", apiType: "openai-compatible", category: "cloud" },
+  { id: "kilo", label: "Kilo", baseUrl: "https://ai-gateway.kilo.ai/api/v1", apiType: "openai-compatible", category: "cloud" },
+  { id: "zro-moonmath", label: "ZRO MoonMath", baseUrl: "https://zro.moonmath.ai/v1", apiType: "openai-compatible", category: "cloud" },
+  { id: "cloudflare", label: "Cloudflare Workers AI", baseUrl: "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1", apiType: "openai-compatible", category: "cloud" },
+  { id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434", apiType: "openai-compatible", category: "local" },
+  { id: "lm-studio", label: "LM Studio", baseUrl: "http://localhost:1234/v1", apiType: "openai-compatible", category: "local" },
+];
 
 /**
  * Local OpenAI-compatible servers commonly run without authentication.
@@ -89,6 +104,53 @@ const DEFAULT_VERSION_PATHS: Record<ApiType, string> = {
   anthropic: "/v1",
   google: "/v1beta",
 };
+
+export type ModelTask = "general" | "coding" | "reasoning" | "fast";
+
+const NON_CHAT_MODEL_RE = /(?:embed|embedding|rerank|moderation|whisper|transcri|tts|text-to-speech|image-gen|realtime|audio)/i;
+
+function modelPreferenceScore(model: string, apiType: ApiType, task: ModelTask): number {
+  const id = model.toLowerCase();
+  if (NON_CHAT_MODEL_RE.test(id)) return -10_000;
+  let score = 0;
+  if (/(?:opus|o3|o1|r1|reasoner|reasoning|thinking)/.test(id)) score += task === "fast" ? 5 : 45;
+  if (/(?:sonnet|pro|gpt-5|gemini-3|gemini-2\.5|deepseek-v3|qwen3)/.test(id)) score += 38;
+  if (/(?:flash|haiku|mini|lite|small|turbo)/.test(id)) score += task === "fast" ? 42 : -8;
+  if (task === "coding" && /(?:code|coder|devstral)/.test(id)) score += 36;
+  if (task === "reasoning" && /(?:reason|thinking|opus|r1|o3|o1)/.test(id)) score += 32;
+  if (task === "fast" && /(?:fast|flash|haiku|mini|turbo)/.test(id)) score += 22;
+  if (apiType === "anthropic") {
+    if (id.includes("opus")) score += 60;
+    else if (id.includes("sonnet")) score += 48;
+    else if (id.includes("haiku")) score += task === "fast" ? 45 : -5;
+  }
+  if (apiType === "google") {
+    if (id.includes("pro")) score += 48;
+    if (id.includes("flash")) score += task === "fast" ? 45 : -5;
+  }
+  const datedVersion = id.match(/(?:^|[-.])(\d{1,4})[.-](\d{1,3})(?:[.-](\d{1,3}))?/);
+  if (datedVersion) {
+    score += Number(datedVersion[1]) * 0.1 + Number(datedVersion[2]) * 0.01;
+    if (datedVersion[3]) score += Number(datedVersion[3]) * 0.001;
+  }
+  if (/(?:preview|experimental|latest)/.test(id)) score -= 3;
+  return score;
+}
+
+/** Selects a chat model from the provider's real catalogue. */
+export function recommendModel(
+  models: readonly string[],
+  apiType: ApiType,
+  task: ModelTask = "coding",
+): string | null {
+  const chatModels = models.filter((model) => !NON_CHAT_MODEL_RE.test(model));
+  if (chatModels.length === 0) return null;
+  return [...chatModels].sort((a, b) => {
+    const scoreDifference =
+      modelPreferenceScore(b, apiType, task) - modelPreferenceScore(a, apiType, task);
+    return scoreDifference || a.localeCompare(b);
+  })[0] ?? null;
+}
 
 export const MODEL_LIST_LIMITS = {
   timeoutMs: 10_000,
@@ -225,6 +287,18 @@ export function resolveBaseURL(url: string, apiType: ApiType): string {
   return cleaned + DEFAULT_VERSION_PATHS[apiType];
 }
 
+function isOllamaEndpoint(apiBaseUrl: string): boolean {
+  try {
+    const url = new URL(apiBaseUrl);
+    return (
+      (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]") &&
+      (url.port === "11434" || url.port === "")
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function fetchModelList(
   apiType: ApiType,
   apiBaseUrl: string,
@@ -240,9 +314,20 @@ export async function fetchModelList(
       if (apiKey.trim() || !isApiKeyOptional(apiType, apiBaseUrl)) {
         headers.Authorization = `Bearer ${apiKey}`;
       }
-      const json = await fetchJsonWithTimeout(`${baseURL}/models`, { headers }, signal);
+      try {
+        const json = await fetchJsonWithTimeout(`${baseURL}/models`, { headers }, signal);
+        const ids = finalizeModelIds(
+          readModelArray(json, "data").map((model) => readModelId(model, "id")),
+        );
+        if (ids.length > 0 || !isOllamaEndpoint(apiBaseUrl)) return ids;
+      } catch (error) {
+        if (!isOllamaEndpoint(apiBaseUrl)) throw error;
+        if (signal?.aborted) throw error;
+      }
+      const nativeBase = apiBaseUrl.replace(/\/+$/, "").replace(/\/v1$/i, "");
+      const nativeJson = await fetchJsonWithTimeout(`${nativeBase}/api/tags`, {}, signal);
       return finalizeModelIds(
-        readModelArray(json, "data").map((model) => readModelId(model, "id")),
+        readModelArray(nativeJson, "models").map((model) => readModelId(model, "name")),
       );
     }
 

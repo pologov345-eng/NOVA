@@ -55,6 +55,7 @@ export interface AISettings {
   apiKey: string;
   apiBaseUrl: string;
   model: string;
+  modelSelectionMode?: "automatic" | "manual";
   /** Saved connection presets. API keys are persisted by the secret-aware settings storage. */
   apiProfiles?: ApiConnectionProfile[];
   localAgent: LocalAgentSettings;
@@ -66,6 +67,7 @@ export const aiDefaults: AISettings = {
   apiKey: "",
   apiBaseUrl: "",
   model: DEFAULT_OPENAI_MODEL,
+  modelSelectionMode: "automatic",
   localAgent: {
     provider: "codex",
     preferences: {
