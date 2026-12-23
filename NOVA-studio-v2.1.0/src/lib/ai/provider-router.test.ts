@@ -131,6 +131,37 @@ describe("provider task router", () => {
     expect(getRoutableProviderConnections(settings)).toHaveLength(1);
   });
 
+  it("prefers a catalogue-backed route over a stronger-looking saved fallback", async () => {
+    const settings = createSettings({
+      apiProfiles: [
+        {
+          id: "stale-qwen-profile",
+          name: "Qwen saved fallback",
+          apiType: "openai-compatible",
+          apiBaseUrl: "https://qwen.example.com/v1",
+          apiKey: "qwen-secret",
+          model: "qwen3-coder-480b",
+        },
+      ],
+    });
+    const fetchModels = vi.fn(async (_apiType: ApiType, baseUrl: string) => {
+      if (baseUrl.includes("openai")) return ["gpt-4.1-mini"];
+      throw new Error("profile catalogue unavailable");
+    });
+
+    const route = await selectProviderForTask({
+      settings,
+      prompt: "Сделай код компонента React",
+      fetchModels,
+    });
+
+    expect(route).toMatchObject({
+      connection: { id: "active" },
+      model: "gpt-4.1-mini",
+      method: "automatic",
+    });
+  });
+
   it("keeps profiles with different fallback models at the same endpoint", async () => {
     const settings = createSettings({
       model: "",

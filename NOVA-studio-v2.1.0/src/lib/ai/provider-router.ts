@@ -242,6 +242,9 @@ export async function selectProviderForTask(input: {
   );
   eligible.sort(
     (a, b) =>
+      // A model seen in a live provider catalogue outranks a saved fallback.
+      // Within the same confidence tier, compare task fit and then prefer active.
+      Number(b.method === "automatic") - Number(a.method === "automatic") ||
       b.score - a.score ||
       Number(b.connection.source === "active") -
         Number(a.connection.source === "active") ||
