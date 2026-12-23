@@ -535,7 +535,7 @@ export const en: typeof zh = {
     autoDesignFixActivity: "Automatic Design repair",
     providerRoute: {
       latest: "Model used",
-      history: "Model selection history ({count})",
+      history: "Earlier model selections ({count})",
       switchedAfter: "switched after",
       operations: {
         generate: "Request",

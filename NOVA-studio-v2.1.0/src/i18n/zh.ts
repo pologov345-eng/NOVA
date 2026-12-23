@@ -468,7 +468,7 @@ export const zh = {
     autoDesignFixActivity: "自动设计修复",
     providerRoute: {
       latest: "本次使用的模型",
-      history: "模型选择历史（{count}）",
+      history: "此前的模型选择（{count}）",
       switchedAfter: "切换原因",
       operations: {
         generate: "请求",

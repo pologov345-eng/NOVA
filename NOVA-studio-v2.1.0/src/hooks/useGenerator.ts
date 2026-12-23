@@ -500,16 +500,24 @@ function userMessageTextForDraft(message: Message): string {
 
 function persistProviderRouteHistory(
   conversationId: string,
-  messageIndex: number,
+  requestMessage: Message | undefined,
+  fallbackIndex: number,
   route: ProviderRouteSelection,
   operation: "generate" | "retry" | "continue",
 ): void {
-  if (messageIndex < 0) return;
+  if (!requestMessage) return;
   const entry = createProviderRouteHistoryEntry(route, operation);
   useConversationStore
     .getState()
-    .setMessagesForConversation(conversationId, (messages) =>
-      messages.map((message, index) =>
+    .setMessagesForConversation(conversationId, (messages) => {
+      const byId = requestMessage.id
+        ? messages.findIndex((message) => message.id === requestMessage.id)
+        : -1;
+      const byReference = messages.indexOf(requestMessage);
+      const messageIndex =
+        byId >= 0 ? byId : byReference >= 0 ? byReference : fallbackIndex;
+      if (messageIndex < 0) return messages;
+      return messages.map((message, index) =>
         index === messageIndex && message.role === "user"
           ? {
               ...message,
@@ -522,8 +530,8 @@ function persistProviderRouteHistory(
               },
             }
           : message,
-      ),
-    );
+      );
+    });
 }
 
 function providerRouteExclusionLabel(exclusion: ProviderRouteExclusion): string {
@@ -4097,6 +4105,7 @@ export function useGenerator({
         if (providerRoute) {
           persistProviderRouteHistory(
             runConversationId,
+            currentRequest,
             currentMessageIndex,
             providerRoute,
             "generate",
@@ -4443,10 +4452,11 @@ export function useGenerator({
       if (retryProviderRoute) {
         setSelectedModelSummary(formatProviderRouteSummary(retryProviderRoute));
         const retryRequestIndex = lastRunRequest
-          ? retryConversation?.messages.indexOf(lastRunRequest) ?? -1
+          ? useConversationStore.getState().conversations[runConversationId]?.messages.indexOf(lastRunRequest) ?? -1
           : -1;
         persistProviderRouteHistory(
           runConversationId,
+          lastRunRequest,
           retryRequestIndex,
           retryProviderRoute,
           "retry",
@@ -5167,9 +5177,15 @@ export function useGenerator({
       if (!isCurrentRun()) return;
       if (continueProviderRoute) {
         setSelectedModelSummary(formatProviderRouteSummary(continueProviderRoute));
+        const currentContinueMessages =
+          useConversationStore.getState().conversations[runConversationId]?.messages ?? [];
+        const currentLastUserRequestIndex = lastUserRequest
+          ? currentContinueMessages.indexOf(lastUserRequest)
+          : lastUserRequestIndex;
         persistProviderRouteHistory(
           runConversationId,
-          lastUserRequestIndex,
+          lastUserRequest,
+          currentLastUserRequestIndex,
           continueProviderRoute,
           "continue",
         );

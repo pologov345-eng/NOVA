@@ -281,7 +281,7 @@ export const ru = {
     autoDesignFixActivity: "Автоматическое исправление дизайна",
     providerRoute: {
       latest: "Модель для этого запроса",
-      history: "История выбора моделей ({count})",
+      history: "Предыдущие попытки ({count})",
       switchedAfter: "переключение после сбоя",
       operations: {
         generate: "Запуск",

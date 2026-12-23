@@ -261,11 +261,11 @@ export const MessageBubble = memo(function MessageBubble({
                 <summary className="cursor-pointer select-none hover:text-foreground">
                   {t.chat.providerRoute.history.replace(
                     "{count}",
-                    String(providerRouteHistory.length),
+                    String(providerRouteHistory.length - 1),
                   )}
                 </summary>
                 <ol className="mt-1 space-y-1 pl-4">
-                  {providerRouteHistory.map((entry, index) => (
+                  {providerRouteHistory.slice(0, -1).map((entry, index) => (
                     <li key={`${entry.recordedAt}-${entry.operation}-${index}`}>
                       {formatProviderRouteHistoryEntry(entry)}
                     </li>

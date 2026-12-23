@@ -227,7 +227,18 @@ describe("useGenerator optimistic request lifecycle", () => {
         role: "user",
         content: "Build it",
         forcedSkillIds: ["review-code"],
-        metadata: { designExpectedChangeModes: ["migrate"] },
+        metadata: expect.objectContaining({
+          designExpectedChangeModes: ["migrate"],
+          providerRouteHistory: [
+            expect.objectContaining({
+              operation: "generate",
+              providerName: "OpenAI",
+              model: "gpt-4.1",
+              method: "manual",
+              selectionReason: "manual",
+            }),
+          ],
+        }),
       }),
     ]);
 
