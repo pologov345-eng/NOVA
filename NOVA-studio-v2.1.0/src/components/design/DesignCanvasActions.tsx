@@ -112,13 +112,14 @@ export function DesignCanvasActions({
             <TooltipTrigger asChild>
               <DropdownMenuTrigger asChild>
                 <Button
-                  className="hidden xl:inline-flex"
-                  size="icon-sm"
-                  variant="ghost"
+                  className="hidden xl:inline-flex gap-2 px-2.5"
+                  size="sm"
+                  variant="outline"
                   aria-label={t.annotation.title}
                   disabled={busy || Boolean(annotationUnavailableReason)}
                 >
                   <ScanEye size={16} />
+                  <span>{t.annotation.title}</span>
                 </Button>
               </DropdownMenuTrigger>
             </TooltipTrigger>

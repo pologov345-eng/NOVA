@@ -30,6 +30,7 @@ describe("ViewToolbar preview availability", () => {
     );
     const camera = screen.getByRole("button", { name: "Mark what to change" });
     expect(camera.querySelector("svg")).toHaveClass("lucide-scan-eye");
+    expect(camera).toHaveTextContent("Mark what to change");
     await userEvent.click(camera);
     expect(onAnnotate).not.toHaveBeenCalled();
     await userEvent.click(
@@ -146,6 +147,8 @@ describe("ViewToolbar preview availability", () => {
       }),
     );
     expect(onToggleDesignSelection).toHaveBeenCalledOnce();
+    expect(screen.getByRole("button", { name: "Select an element in the preview" }))
+      .toHaveTextContent("Select an element in the preview");
     expect(
       screen
         .getByRole("button", { name: "Select an element in the preview" })
