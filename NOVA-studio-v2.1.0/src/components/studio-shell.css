@@ -408,3 +408,27 @@
 .nova-settings-dialog :is([class*="border-emerald-"],[class*="border-green-"],[class*="border-lime-"],[class*="border-amber-"],[class*="border-yellow-"],[class*="border-red-"],[class*="border-rose-"],[class*="border-orange-"],[class*="border-destructive"]) {
   border-color: #484848 !important;
 }
+
+
+/* Security details and permission journal: neutral, structured, readable. */
+.nova-security-facts { display:grid; gap:12px; margin:14px 0; }
+.nova-security-facts-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; }
+.nova-security-facts-grid article,.nova-security-boundary,.nova-security-journal {
+  min-width:0; border:1px solid #393939; border-radius:10px; background:#1b1b1b; padding:13px;
+}
+.nova-security-facts-grid h4,.nova-security-journal h4 {
+  display:flex; align-items:center; gap:7px; margin:0; color:#eee; font-size:11px; font-weight:650;
+}
+.nova-security-facts-grid p,.nova-security-journal p,.nova-security-boundary p {
+  margin:6px 0 0; color:#a5a5a5; font-size:10px; line-height:1.55;
+}
+.nova-security-boundary { display:flex; align-items:flex-start; gap:9px; color:#bbb; }
+.nova-security-boundary > svg { flex:0 0 auto; margin-top:1px; }
+.nova-security-boundary strong { color:#e4e4e4; font-weight:650; }
+.nova-security-journal { display:flex; align-items:center; justify-content:space-between; gap:14px; }
+.nova-security-journal > div { min-width:0; }
+.nova-security-journal span { display:inline-block; margin-top:7px; color:#e0e0e0; font-size:10px; font-weight:600; }
+@media (max-width:640px) {
+  .nova-security-facts-grid { grid-template-columns:1fr; }
+  .nova-security-journal { align-items:flex-start; flex-direction:column; }
+}

@@ -9,6 +9,8 @@ import {
   ShieldAlert,
   ShieldCheck,
   TerminalSquare,
+  History,
+  Info,
 } from "lucide-react";
 import type { PermissionProfile, SystemSettings } from "../../../store/settings";
 import {
@@ -29,6 +31,11 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useT } from "../../../i18n";
 import { useApiSecretStorageStatusStore } from "../../../lib/secure-storage";
+import {
+  getPermissionActivity,
+  subscribePermissionActivity,
+} from "../../../lib/security/activity-log";
+import { PermissionActivityDialog } from "../../chat/PermissionActivityDialog";
 
 interface PermissionProfileLabels {
   label: string;
@@ -124,6 +131,10 @@ export function AdvancedTab({
     getProxyLog(),
   );
   const [supportsSkillScripts, setSupportsSkillScripts] = useState(false);
+  const [permissionJournalOpen, setPermissionJournalOpen] = useState(false);
+  const [permissionActivityCount, setPermissionActivityCount] = useState(() =>
+    getPermissionActivity().length,
+  );
   const [
     localImageCompressionQualityDraft,
     setLocalImageCompressionQualityDraft,
@@ -155,6 +166,12 @@ export function AdvancedTab({
     return () => {
       active = false;
     };
+  }, []);
+
+  useEffect(() => {
+    const refresh = () => setPermissionActivityCount(getPermissionActivity().length);
+    refresh();
+    return subscribePermissionActivity(refresh);
   }, []);
 
   return (
@@ -227,6 +244,39 @@ export function AdvancedTab({
         </p>
       </div>
       </section>
+
+      <section className="nova-security-facts">
+        <div className="nova-security-facts-grid">
+          <article>
+            <h4>{t.permissionActivity.coveredTitle}</h4>
+            <p>{t.permissionActivity.coveredDescription}</p>
+          </article>
+          <article>
+            <h4>{t.permissionActivity.grantsTitle}</h4>
+            <p>{t.permissionActivity.grantsDescription}</p>
+          </article>
+        </div>
+        <div className="nova-security-boundary">
+          <Info size={15} />
+          <p><strong>{t.permissionActivity.boundaryTitle}</strong> {t.permissionActivity.boundaryDescription}</p>
+        </div>
+        <div className="nova-security-journal">
+          <div>
+            <h4><History size={15} /> {t.permissionActivity.title}</h4>
+            <p>{t.permissionActivity.recordsDescription}</p>
+            <span>{t.permissionActivity.recordsCount.replace("{count}", String(permissionActivityCount))}</span>
+          </div>
+          <Button type="button" variant="outline" onClick={() => setPermissionJournalOpen(true)}>
+            {t.permissionActivity.open}
+          </Button>
+        </div>
+      </section>
+
+      <PermissionActivityDialog
+        open={permissionJournalOpen}
+        conversationId=""
+        onClose={() => setPermissionJournalOpen(false)}
+      />
 
       <details className="nova-security-advanced">
         <summary>Дополнительные настройки и журналы</summary>
