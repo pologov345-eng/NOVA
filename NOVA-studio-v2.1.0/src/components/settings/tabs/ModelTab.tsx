@@ -34,7 +34,8 @@ import type { ModelFieldErrors } from "../SettingsDialog";
 import { CapsuleGroup } from "@/components/ui/capsule-group";
 import { LocalAgentSettings } from "./LocalAgentSettings";
 import { isLocalAgentHost } from "../../../lib/local-agent/tauri";
-import { saveActiveApiSecret, useApiSecretStorageStatusStore } from "../../../lib/secure-storage";
+import { saveActiveApiSecret, useApiSecretStorageStatusStore, isNativeDesktopHost } from "../../../lib/secure-storage";
+import { connectOpenRouterOAuth } from "../../../lib/ai/openrouter-oauth";
 
 const API_ENDPOINTS: Record<ApiType, string> = {
   "openai-compatible": "/chat/completions",
@@ -158,6 +159,8 @@ export function ModelTab({
   const [modelTestError, setModelTestError] = useState<string | null>(null);
   const [connectionSaveStatus, setConnectionSaveStatus] = useState<string | null>(null);
   const [isSavingConnection, setIsSavingConnection] = useState(false);
+  const [isConnectingOpenRouter, setIsConnectingOpenRouter] = useState(false);
+  const [openRouterOAuthStatus, setOpenRouterOAuthStatus] = useState<string | null>(null);
 
   const [isCheckingLocalCliHost, setIsCheckingLocalCliHost] = useState(
     !localCliHostObservation,
@@ -186,6 +189,62 @@ export function ModelTab({
     }
     void inspectLocalCliHost(false);
   }, [inspectLocalCliHost, localCliHostObservation]);
+
+  const handleOpenRouterOAuth = async () => {
+    if (!isNativeDesktopHost() || !onSaveConnection || isConnectingOpenRouter) return;
+
+    setIsConnectingOpenRouter(true);
+    setOpenRouterOAuthStatus(null);
+    const previousKey = formData.apiKey;
+    try {
+      const connected = await connectOpenRouterOAuth();
+      const recommendedModel =
+        recommendModel(connected.models, "openai-compatible", "general") ??
+        connected.models[0];
+      const nextSettings: AISettings = {
+        ...formData,
+        runtime: "api",
+        apiType: "openai-compatible",
+        apiBaseUrl: "https://openrouter.ai/api",
+        apiKey: connected.apiKey,
+        model: recommendedModel,
+        modelSelectionMode: "automatic",
+      };
+
+      const storage = await saveActiveApiSecret(connected.apiKey);
+      if (storage !== "secure") {
+        await saveActiveApiSecret(previousKey).catch(() => undefined);
+        throw new Error("Не удалось сохранить ключ OpenRouter в Связке ключей macOS.");
+      }
+
+      const saved = onSaveConnection(nextSettings);
+      if (!saved) {
+        await saveActiveApiSecret(previousKey).catch(() => undefined);
+        throw new Error("NOVA не приняла параметры OpenRouter. Проверь настройки подключения.");
+      }
+
+      setFormData(nextSettings);
+      setModels(connected.models);
+      setFetchFailed(false);
+      setFetchError(null);
+      setModelCache({
+        models: connected.models,
+        apiType: "openai-compatible",
+        apiBaseUrl: "https://openrouter.ai/api",
+        apiKey: connected.apiKey,
+      });
+      setConnectionSaveStatus("OpenRouter подключён. Ключ сохранён и проверен в Связке ключей macOS.");
+      setOpenRouterOAuthStatus("Вход выполнен. NOVA получила каталог моделей и выбрала стартовую модель автоматически.");
+    } catch (error) {
+      setOpenRouterOAuthStatus(
+        error instanceof Error
+          ? error.message
+          : "Не удалось подключить OpenRouter. Попробуй ещё раз.",
+      );
+    } finally {
+      setIsConnectingOpenRouter(false);
+    }
+  };
 
   const fetchModels = useCallback(async () => {
     // A changed profile or a manual refresh supersedes the previous request.
@@ -605,6 +664,36 @@ export function ModelTab({
                 {errors.apiKey && <p id="apiKey-error" role="alert" className="text-xs text-destructive">{errors.apiKey}</p>}
               </div>
             </details>
+          ) : null}
+
+          {selectedProviderId === "openrouter" ? (
+            <div className="nova-provider-hint space-y-2" data-testid="openrouter-oauth">
+              <div className="font-medium">Подключить OpenRouter без копирования ключа</div>
+              <p>
+                Войди в OpenRouter в открывшемся браузере. NOVA не получает твой пароль.
+                Запросы оплачиваются с твоего баланса OpenRouter.
+              </p>
+              {isNativeDesktopHost() ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void handleOpenRouterOAuth()}
+                  disabled={isConnectingOpenRouter || !onSaveConnection}
+                >
+                  {isConnectingOpenRouter ? "Подключаю OpenRouter…" : "Войти через OpenRouter"}
+                </Button>
+              ) : (
+                <p>
+                  Автоматический вход доступен в настольной NOVA: выданный ключ будет
+                  сохранён в Связке ключей macOS. В браузерной версии эта функция
+                  отключена, чтобы не хранить секрет в браузерном хранилище.
+                </p>
+              )}
+              {openRouterOAuthStatus ? (
+                <p role="status" className="nova-provider-feedback">{openRouterOAuthStatus}</p>
+              ) : null}
+            </div>
           ) : null}
 
           <div className="nova-model-mode-section">

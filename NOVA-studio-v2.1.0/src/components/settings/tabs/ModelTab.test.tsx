@@ -125,6 +125,31 @@ describe("ModelTab local-agent capability", () => {
     expect(screen.getByText("Своё подключение")).toBeVisible();
   });
 
+  it("explains why OpenRouter one-click sign-in is unavailable in browser mode", async () => {
+    const user = userEvent.setup();
+    useSettingsStore.setState({
+      localCliObservationCache: hostCache("unsupported"),
+    });
+
+    render(
+      <TooltipProvider>
+        <ModelTab formData={aiDefaults} setFormData={vi.fn()} />
+      </TooltipProvider>,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "Провайдер" }));
+    await user.click(screen.getByRole("option", { name: "OpenRouter" }));
+
+    expect(screen.getByTestId("openrouter-oauth")).toHaveTextContent(
+      "Автоматический вход доступен в настольной NOVA",
+    );
+    expect(screen.getByTestId("openrouter-oauth")).toHaveTextContent(
+      "Связке ключей macOS",
+    );
+    expect(screen.queryByRole("button", { name: "Войти через OpenRouter" }))
+      .not.toBeInTheDocument();
+  });
+
   it("hides provider URL details and links to the official API key page", async () => {
     const user = userEvent.setup();
     useSettingsStore.setState({
