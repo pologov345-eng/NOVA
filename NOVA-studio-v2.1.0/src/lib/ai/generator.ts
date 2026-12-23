@@ -1277,11 +1277,12 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
           throw new DOMException(part.reason ?? "Aborted", "AbortError");
 
         case "finish-step":
+          const resolvedModelId = part.response?.modelId;
           if (
-            typeof part.response.modelId === "string" &&
-            part.response.modelId.trim()
+            typeof resolvedModelId === "string" &&
+            resolvedModelId.trim()
           ) {
-            this.events.onModelResolved?.(part.response.modelId);
+            this.events.onModelResolved?.(resolvedModelId);
           }
           if (part.finishReason === "error") {
             throw Object.assign(
