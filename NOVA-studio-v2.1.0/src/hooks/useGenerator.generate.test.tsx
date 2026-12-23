@@ -14,10 +14,26 @@ import { useGenerator } from "./useGenerator";
 
 const generateSmartTitle = vi.hoisted(() => vi.fn());
 const createOpenAIGeneratorMock = vi.hoisted(() => vi.fn());
+const isSkillsAvailableMock = vi.hoisted(() => vi.fn(() => true));
+const prepareForcedSkillsMock = vi.hoisted(() => vi.fn(async (_ids: string[]) => []));
+const getSkillRegistryMock = vi.hoisted(() => vi.fn(async () => ({
+  getAutoEnabled: () => [],
+  prepareForcedSkills: prepareForcedSkillsMock,
+})));
 
 vi.mock("../lib/utils/smart-title", () => ({ generateSmartTitle }));
 vi.mock("../lib/ai/client", () => ({
   createOpenAIGenerator: createOpenAIGeneratorMock,
+}));
+vi.mock("../lib/skills/fs", () => ({
+  isSkillsAvailable: isSkillsAvailableMock,
+}));
+vi.mock("../lib/skills/instance", () => ({
+  getSkillRegistry: getSkillRegistryMock,
+}));
+vi.mock("../lib/skills/tool-handler", () => ({
+  buildSkillsPromptSection: () => "",
+  buildForcedSkillsPromptSection: () => "",
 }));
 
 function createLifecycleTestBackend(initialFiles: ProjectFiles = {}) {
@@ -83,6 +99,14 @@ describe("useGenerator optimistic request lifecycle", () => {
   beforeEach(() => {
     generateSmartTitle.mockReset();
     generateSmartTitle.mockResolvedValue("First request title");
+    isSkillsAvailableMock.mockReturnValue(true);
+    prepareForcedSkillsMock.mockReset();
+    prepareForcedSkillsMock.mockResolvedValue([]);
+    getSkillRegistryMock.mockReset();
+    getSkillRegistryMock.mockResolvedValue({
+      getAutoEnabled: () => [],
+      prepareForcedSkills: prepareForcedSkillsMock,
+    });
     createOpenAIGeneratorMock.mockReset();
     createOpenAIGeneratorMock.mockImplementation(
       (_config: unknown, _events: unknown, initialFiles?: ProjectFiles) =>
@@ -205,6 +229,7 @@ describe("useGenerator optimistic request lifecycle", () => {
     });
 
     expect(hook.result.current.isGenerating).toBe(false);
+    expect(prepareForcedSkillsMock).toHaveBeenCalledWith(["review-code"]);
     expect(
       useConversationStore.getState().conversations[conversationId].messages,
     ).toHaveLength(1);
