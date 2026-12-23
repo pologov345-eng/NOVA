@@ -165,13 +165,11 @@ function toolExecutionHasSideEffect(name: string): boolean {
   return true;
 }
 
-const PROVIDER_REQUEST_FAILURE_MARKER = "__novaProviderRequestFailure";
+const providerRequestFailureErrors = new WeakSet<object>();
 
 export function isProviderRequestFailure(error: unknown): boolean {
   return Boolean(
-    error &&
-      typeof error === "object" &&
-      (error as Record<string, unknown>)[PROVIDER_REQUEST_FAILURE_MARKER] === true,
+    error && typeof error === "object" && providerRequestFailureErrors.has(error),
   );
 }
 
@@ -182,22 +180,8 @@ function markProviderRequestFailure(error: unknown): Error {
       : new Error(typeof error === "string" ? error : "Provider request failed.", {
           cause: error,
         });
-  try {
-    Object.defineProperty(normalized, PROVIDER_REQUEST_FAILURE_MARKER, {
-      configurable: false,
-      enumerable: false,
-      value: true,
-    });
-    return normalized;
-  } catch {
-    const wrapped = new Error(normalized.message, { cause: normalized });
-    Object.defineProperty(wrapped, PROVIDER_REQUEST_FAILURE_MARKER, {
-      configurable: false,
-      enumerable: false,
-      value: true,
-    });
-    return wrapped;
-  }
+  providerRequestFailureErrors.add(normalized);
+  return normalized;
 }
 
 export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {

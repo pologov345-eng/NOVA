@@ -338,6 +338,14 @@ export async function selectProviderForTask(input: {
   );
 
   const best = eligible[0];
+  if (!best && connections.length > 0) {
+    throw Object.assign(
+      new Error(
+        "NOVA could not find an available connected provider with a usable model. Check the saved provider connections and retry.",
+      ),
+      { statusCode: 503, retryable: true },
+    );
+  }
   return best
     ? {
         connection: best.connection,

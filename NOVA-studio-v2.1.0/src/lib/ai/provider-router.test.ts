@@ -221,6 +221,33 @@ describe("provider task router", () => {
     });
   });
 
+  it("does not silently fall back to a failed provider when no route is usable", async () => {
+    const settings = createSettings({
+      model: "",
+      apiProfiles: [
+        {
+          id: "unavailable-profile",
+          name: "Unavailable profile",
+          apiType: "openai-compatible",
+          apiBaseUrl: "https://profile.example.com/v1",
+          apiKey: "profile-secret",
+          model: "",
+        },
+      ],
+    });
+
+    await expect(selectProviderForTask({
+      settings,
+      prompt: "Сделай код компонента",
+      fetchModels: vi.fn(async () => {
+        throw new Error("provider unavailable");
+      }),
+    })).rejects.toMatchObject({
+      statusCode: 503,
+      retryable: true,
+    });
+  });
+
   it("does not suppress manual provider selection after a failure", async () => {
     const settings = createSettings({ modelSelectionMode: "manual" });
     const active = getRoutableProviderConnections(settings)[0];
