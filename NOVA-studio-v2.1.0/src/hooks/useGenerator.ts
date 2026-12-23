@@ -2777,6 +2777,7 @@ export function useGenerator({
         | "getCurrentProjectFiles"
         | "commitDelegatedProjectFiles"
         | "projectPermissionSession"
+        | "resolveApiKey"
         | "onProjectPermissionAuthorityChange"
         | "onProjectPermissionRequestFinished"
         | "runtimePlatform"

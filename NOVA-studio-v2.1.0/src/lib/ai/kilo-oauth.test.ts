@@ -78,7 +78,7 @@ describe("Kilo OAuth 2.1 PKCE", () => {
     const dependencies: Partial<KiloOAuthDependencies> = {
       isNativeDesktop: () => true,
       startLoopback: vi.fn(async () => loopback),
-      openExternalUrl: vi.fn(async (url) => {
+      openExternalUrl: vi.fn(async () => {
         authorizationUrl = new URL(url);
         resolveCallback(new URLSearchParams({
           code: "single-use-auth-code",
