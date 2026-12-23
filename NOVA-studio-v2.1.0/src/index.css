@@ -638,3 +638,33 @@ body {
   .nova-settings-header { padding:13px 15px !important; }
   .nova-settings-footer { padding:10px 13px !important; }
 }
+
+
+/* Search settings: explain each provider before asking for credentials. */
+.nova-search-provider-guide {
+  display: grid;
+  gap: 7px;
+  padding: 13px 14px;
+  border: 1px solid hsl(var(--border));
+  border-radius: 12px;
+  background: hsl(var(--card) / .55);
+}
+.nova-search-provider-guide-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: hsl(var(--foreground));
+  font-size: 13px;
+}
+.nova-search-provider-guide-title svg { color: hsl(var(--muted-foreground)); flex: 0 0 auto; }
+.nova-search-provider-guide p {
+  margin: 0;
+  color: hsl(var(--muted-foreground));
+  font-size: 12px;
+  line-height: 1.55;
+}
+.nova-search-provider-guide small {
+  color: hsl(var(--foreground) / .78);
+  font-size: 11px;
+  line-height: 1.45;
+}
