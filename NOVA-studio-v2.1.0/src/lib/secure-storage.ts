@@ -309,6 +309,23 @@ function setStorageStatus(status: SecretStorageStatus): void {
   useApiSecretStorageStatusStore.getState().setStatus(status);
 }
 
+/** Writes the active API credential and verifies it can be read back. */
+export async function saveActiveApiSecret(secret: string): Promise<SecretStorageStatus> {
+  const normalized = secret.trim();
+  if (normalized) {
+    await setApiSecret(ACTIVE_API_SECRET_ACCOUNT, normalized);
+    const stored = await getApiSecret(ACTIVE_API_SECRET_ACCOUNT);
+    if (stored !== normalized) throw new Error("API key verification failed after saving.");
+  } else {
+    await deleteApiSecret(ACTIVE_API_SECRET_ACCOUNT);
+    const stored = await getApiSecret(ACTIVE_API_SECRET_ACCOUNT);
+    if (stored !== null) throw new Error("API key could not be cleared.");
+  }
+  const status: SecretStorageStatus = isNativeDesktopHost() ? "secure" : "browser";
+  setStorageStatus(status);
+  return status;
+}
+
 export function createApiSecretAwareStorage() {
   return {
     getItem: async (name: string): Promise<string | null> => {
