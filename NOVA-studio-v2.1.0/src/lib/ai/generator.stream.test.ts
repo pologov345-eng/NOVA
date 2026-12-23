@@ -73,6 +73,33 @@ describe("WebAppGenerator bounded runs", () => {
     expect(isProviderRequestFailure(new Error("A project file operation failed."))).toBe(false);
   });
 
+  it("resolves a fresh API key before every provider iteration", async () => {
+    const resolveApiKey = vi
+      .fn<() => Promise<string>>()
+      .mockResolvedValueOnce("oauth-access-token-first")
+      .mockResolvedValueOnce("oauth-access-token-second");
+    streamTextMock
+      .mockReturnValueOnce(
+        streamParts([{
+          type: "tool-call",
+          toolCallId: "read-files",
+          toolName: "list_files",
+          input: {},
+        }]),
+      )
+      .mockReturnValueOnce(
+        streamParts([{ type: "text-delta", text: "Finished with refreshed token." }]),
+      );
+
+    const result = await createGenerator({
+      resolveApiKey,
+      tools: { list_files: BUILTIN_TOOLS.list_files },
+    }).generate("Inspect the project");
+
+    expect(result.text).toBe("Finished with refreshed token.");
+    expect(resolveApiKey).toHaveBeenCalledTimes(2);
+  });
+
   it("reports the model ID returned by the provider for a streamed step", async () => {
     const onModelResolved = vi.fn();
     streamTextMock.mockReturnValueOnce(

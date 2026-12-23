@@ -270,6 +270,32 @@ describe("ModelTab local-agent capability", () => {
     );
   });
 
+  it("explains that Kilo OAuth sign-in is desktop-only in browser mode", async () => {
+    const user = userEvent.setup();
+    useSettingsStore.setState({
+      localCliObservationCache: hostCache("unsupported"),
+    });
+
+    render(
+      <TooltipProvider>
+        <ModelTab
+          formData={{
+            ...aiDefaults,
+            apiType: "openai-compatible",
+            apiBaseUrl: "https://ai-gateway.kilo.ai/api/v1",
+            authMode: "apiKey",
+          }}
+          setFormData={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+
+    await user.click(screen.getByTestId("kilo-oauth").querySelector("button") ?? screen.getByRole("button", { name: /Войти через Kilo/ }));
+
+    expect(screen.getByTestId("kilo-oauth")).toHaveTextContent("Автоматический вход доступен в настольной NOVA");
+    expect(screen.queryByRole("button", { name: /Войти через Kilo/ })).not.toBeInTheDocument();
+  });
+
   it("keeps Qwen model selection manual without probing an unsupported catalog", async () => {
     vi.useFakeTimers();
     const fetchMock = vi.fn();

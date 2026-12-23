@@ -274,7 +274,7 @@ export function ModelTab({
 
     setIsConnectingKilo(true);
     setKiloOAuthStatus(null);
-    const previousKiloSecret = await getKiloOAuthSecret().catch(() => null);
+    const previousKiloSecret = await getKiloOAuthSecret();
     const previousActiveKey = formData.apiKey;
     let activeSecretCleared = false;
     try {

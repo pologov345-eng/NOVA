@@ -305,7 +305,8 @@ export function SettingsDialog({
               <DiagnosticsTab
                 apiConfigured={formData.runtime === "localCli" || Boolean(
                   formData.apiBaseUrl && formData.model &&
-                  (formData.apiKey.trim() || isApiKeyOptional(formData.apiType, formData.apiBaseUrl))
+                  (formData.apiKey.trim() || isApiKeyOptional(formData.apiType, formData.apiBaseUrl) ||
+                    (formData.authMode === "kiloOAuth" && isNativeDesktopHost()))
                 )}
                 sessionStartedAt={sessionStartedAt ?? fallbackSessionStartedAt}
                 apiType={formData.apiType}
