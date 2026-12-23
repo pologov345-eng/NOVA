@@ -197,6 +197,54 @@ async function resolveConnectionCredentials(
   return { ...connection, apiKey };
 }
 
+function providerCatalogFailureKind(
+  error: unknown,
+): ProviderConnectionFailureKind | null {
+  const candidate =
+    error && typeof error === "object"
+      ? (error as { status?: unknown; statusCode?: unknown; message?: unknown })
+      : undefined;
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : typeof candidate?.message === "string"
+          ? candidate.message
+          : "";
+  const status =
+    typeof candidate?.statusCode === "number"
+      ? candidate.statusCode
+      : typeof candidate?.status === "number"
+        ? candidate.status
+        : Number(message.match(/\\bHTTP\\s+(\\d{3})\\b/i)?.[1]) || undefined;
+
+  if (
+    status === 401 ||
+    status === 403 ||
+    /unauthori[sz]ed|forbidden|invalid api key|authentication failed/i.test(message)
+  ) {
+    return "auth";
+  }
+  if (status === 429 || /rate.?limit|too many requests/i.test(message)) {
+    return "rate_limit";
+  }
+  if (
+    (status !== undefined && status >= 500) ||
+    /server error|temporarily unavailable/i.test(message)
+  ) {
+    return "server";
+  }
+  if (
+    status === 408 ||
+    error instanceof TypeError ||
+    /network|timeout|timed out|failed to fetch|ECONNRESET|ECONNREFUSED|ENOTFOUND|DNS/i.test(message)
+  ) {
+    return "network";
+  }
+  return null;
+}
+
 function connectionIdentityKey(connection: ApiProviderConnection): string {
   // A saved profile with another model at the same endpoint is a distinct
   // fallback choice, even though its model catalogue can share the same cache.
@@ -396,15 +444,23 @@ export async function selectProviderForTask(input: {
           catalogAvailable = models.length > 0;
         } catch (error) {
           if (signal?.aborted) throw error;
+          const failureKind = providerCatalogFailureKind(error);
+          if (failureKind) {
+            // Authentication, throttling and service failures are evidence that
+            // this connection is not a safe automatic destination right now.
+            // Suppress it before scoring so a saved fallback model cannot mask
+            // invalid credentials on the active provider.
+            recordProviderConnectionFailure(connection, failureKind, now);
+            return null;
+          }
           catalogRequestFailed = true;
         }
       }
 
-      // A saved profile with a rejected/unreachable catalogue is not trusted
-      // as an automatic destination. The active connection can still fall back
-      // to its explicitly configured model; providers without a catalogue
-      // protocol can also use their saved model as a deliberate fallback.
-      if (catalogRequestFailed && connection.source === "profile") return null;
+      // A saved profile with an unsupported/unreachable catalogue is not trusted
+      // as an automatic destination. The active connection may still use its
+      // explicitly configured model when the catalogue endpoint itself is
+      // unavailable (for example, an unsupported /models route).
 
       const recommended = catalogAvailable
         ? recommendModel(models, connection.apiType, task)

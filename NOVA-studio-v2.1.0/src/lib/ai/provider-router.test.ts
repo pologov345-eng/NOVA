@@ -242,6 +242,64 @@ describe("provider task router", () => {
     });
   });
 
+  it("skips an active provider with rejected credentials and uses a saved fallback", async () => {
+    const settings = createSettings({
+      apiProfiles: [
+        {
+          id: "saved-fallback",
+          name: "Saved fallback",
+          apiType: "openai-compatible",
+          apiBaseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+          apiKey: "saved-secret",
+          model: "gpt-4.1",
+        },
+      ],
+    });
+    const fetchModels = vi.fn(async () => {
+      throw new Error("HTTP 401");
+    });
+
+    const route = await selectProviderForTask({
+      settings,
+      prompt: "Объясни архитектуру проекта",
+      fetchModels,
+      now: () => 1_000,
+    });
+
+    expect(route).toMatchObject({
+      connection: { id: "saved-fallback" },
+      model: "gpt-4.1",
+      method: "fallback",
+    });
+    expect(fetchModels).toHaveBeenCalledOnce();
+
+    // The failed active connection is cooled down. A later selection uses
+    // the already-known fallback without probing the rejected credentials again.
+    const retryCatalog = vi.fn(async () => ["gpt-4.1"]);
+    const retryRoute = await selectProviderForTask({
+      settings,
+      prompt: "Объясни архитектуру проекта",
+      fetchModels: retryCatalog,
+      now: () => 1_001,
+    });
+    expect(retryRoute?.connection.id).toBe("saved-fallback");
+    expect(retryCatalog).not.toHaveBeenCalled();
+  });
+
+  it("does not use the active saved model after its catalogue rejects credentials", async () => {
+    await expect(selectProviderForTask({
+      settings: createSettings({ apiProfiles: [] }),
+      prompt: "Объясни архитектуру проекта",
+      fetchModels: vi.fn(async () => {
+        throw new Error("HTTP 401");
+      }),
+      now: () => 1_000,
+    })).rejects.toMatchObject({
+      statusCode: 503,
+      retryable: true,
+    });
+  });
+
   it("routes the next attempt to a healthy provider after a real provider failure", async () => {
     const settings = createSettings();
     const failingCatalogue = vi.fn(async (_apiType: ApiType, baseUrl: string) => {
