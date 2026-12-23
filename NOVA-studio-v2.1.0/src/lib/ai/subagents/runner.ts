@@ -6,7 +6,8 @@ import {
 import { CANCELLED_TOOL_OUTPUT_KIND } from "../run-guard";
 import { sanitizeToolExecutionOutputForHistory } from "../../utils/message-security";
 import type { ToolSet } from "ai";
-import { WebAppGenerator } from "../generator";
+import { isProviderRequestFailure, WebAppGenerator } from "../generator";
+import { classifyGenerationError } from "../generation-error";
 import type {
   DispatchSubagentResult,
   GeneratorEvents,
@@ -18,8 +19,16 @@ import type { LocalToolAnnotations } from "../../local-agent/types";
 import { BUILTIN_TOOLS, BUILTIN_WRITE_TOOL_NAMES } from "../tools-schema";
 import type { ApiType } from "../provider";
 import { useSubagentStore } from "../../../store/subagent";
-import { selectProviderForTask } from "../provider-router";
-import type { ProviderRouterSettings } from "../provider-router";
+import {
+  recordProviderConnectionFailure,
+  recordProviderConnectionSuccess,
+  selectProviderForTask,
+} from "../provider-router";
+import type {
+  ApiProviderConnection,
+  ProviderConnectionFailureKind,
+  ProviderRouterSettings,
+} from "../provider-router";
 import { filterToolSet } from "../../tools/tool-set-utils";
 import type { SkillActiveContext } from "../../skills/active-context";
 import { SUBAGENT_BUILTIN_TOOL_NAMES, getSubagentByName } from "./registry";
@@ -262,6 +271,7 @@ export async function runSubagent(
   );
   let apiConfig = resolveApiConfig(opts.parentApiConfig, def.modelOverride);
   let resolveApiKey = opts.resolveApiKey;
+  let selectedProviderConnection: ApiProviderConnection | undefined;
 
   // A role-pinned model override is deliberate and remains authoritative.
   // Otherwise route the child task independently using the same connected
@@ -275,6 +285,7 @@ export async function runSubagent(
       });
       opts.signal.throwIfAborted();
       if (route) {
+        selectedProviderConnection = route.connection;
         apiConfig = {
           apiType: route.connection.apiType,
           apiBaseUrl: route.connection.apiBaseUrl,
@@ -469,6 +480,10 @@ export async function runSubagent(
         ? `${checkedTask.task}\n\nYour exclusive writePaths: ${JSON.stringify(opts.writePaths)}`
         : checkedTask.task,
     );
+    if (selectedProviderConnection && !innerResult.aborted) {
+      // A completed child request also proves the selected connection is healthy.
+      recordProviderConnectionSuccess(selectedProviderConnection);
+    }
     flushPending();
     const receivedText = opts.signal.aborted
       ? (currentProgress()?.text ?? "")
@@ -551,6 +566,17 @@ export async function runSubagent(
   } catch (err) {
     const isAbort =
       (err as { name?: string })?.name === "AbortError" || opts.signal.aborted;
+    if (selectedProviderConnection && isProviderRequestFailure(err)) {
+      const failure = classifyGenerationError(err);
+      let failureKind: ProviderConnectionFailureKind | null = null;
+      if (failure.kind === "auth") failureKind = "auth";
+      else if (failure.kind === "network" || failure.status === 408) failureKind = "network";
+      else if (failure.status === 429) failureKind = "rate_limit";
+      else if ((failure.status ?? 0) >= 500) failureKind = "server";
+      if (failureKind) {
+        recordProviderConnectionFailure(selectedProviderConnection, failureKind);
+      }
+    }
     const status = isAbort ? "aborted" : "failed";
     const message =
       (err as { message?: string })?.message ?? "Unknown subagent error";

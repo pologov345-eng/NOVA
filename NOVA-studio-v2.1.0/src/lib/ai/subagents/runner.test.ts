@@ -5,9 +5,14 @@ import { runSubagent, type RunSubagentOpts } from "./runner";
 import * as registry from "./registry";
 import { useSubagentStore } from "../../../store/subagent";
 
-const { streamTextMock, selectProviderForTaskMock } = vi.hoisted(() => ({
+const {
+  streamTextMock,
+  selectProviderForTaskMock,
+  recordProviderConnectionSuccessMock,
+} = vi.hoisted(() => ({
   streamTextMock: vi.fn(),
   selectProviderForTaskMock: vi.fn(),
+  recordProviderConnectionSuccessMock: vi.fn(),
 }));
 
 vi.mock("ai", async (importOriginal) => {
@@ -17,7 +22,11 @@ vi.mock("ai", async (importOriginal) => {
 
 vi.mock("../provider-router", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../provider-router")>();
-  return { ...actual, selectProviderForTask: selectProviderForTaskMock };
+  return {
+    ...actual,
+    selectProviderForTask: selectProviderForTaskMock,
+    recordProviderConnectionSuccess: recordProviderConnectionSuccessMock,
+  };
 });
 
 function streamParts(parts: readonly unknown[]) {
@@ -54,10 +63,12 @@ beforeEach(() => {
   useSubagentStore.setState({ progress: {} });
   selectProviderForTaskMock.mockReset();
   selectProviderForTaskMock.mockResolvedValue(null);
+  recordProviderConnectionSuccessMock.mockReset();
 });
 afterEach(() => {
   streamTextMock.mockReset();
   selectProviderForTaskMock.mockReset();
+  recordProviderConnectionSuccessMock.mockReset();
   vi.restoreAllMocks();
 });
 
@@ -118,6 +129,9 @@ describe("subagent iteration policy", () => {
       apiKey: "qwen-profile-key",
       model: "qwen3-coder-480b",
     });
+    expect(recordProviderConnectionSuccessMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "qwen-profile", apiBaseUrl: "https://qwen.example.com/v1" }),
+    );
     expect(JSON.parse(run.text)).toMatchObject({
       ok: true,
       status: "done",
