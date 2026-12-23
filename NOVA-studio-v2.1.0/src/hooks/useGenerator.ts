@@ -70,7 +70,7 @@ import {
   fetchModelList,
   inferModelTaskFromPrompt,
   isApiKeyOptional,
-  recommendModel,
+  selectModelForTask,
   supportsModelCatalog,
 } from "../lib/ai/provider-config";
 import type { McpRuntimeBundle } from "../lib/mcp/runtime";
@@ -3935,10 +3935,10 @@ export function useGenerator({
         if (!isCurrentRun()) return;
         const currentAISettings = useSettingsStore.getState().ai;
         let cachedModels = useSettingsStore.getState().modelCache;
-        let modelForThisTask = currentAISettings.model;
         const useAutomaticModel =
           currentAISettings.runtime === "api" &&
           (currentAISettings.modelSelectionMode ?? "automatic") === "automatic";
+        let modelForThisTask = currentAISettings.model;
         let modelSelectionMethod: "automatic" | "fallback" | "manual" =
           useAutomaticModel ? "fallback" : "manual";
         const matchesCurrentProvider = (cache: typeof cachedModels) =>
@@ -3977,17 +3977,18 @@ export function useGenerator({
             // A provider catalogue outage must not block a request that has a saved model.
           }
         }
-        if (useAutomaticModel && matchesCurrentProvider(cachedModels) && cachedModels) {
-          const recommendedModel = recommendModel(
-            cachedModels.models,
-            currentAISettings.apiType,
-            inferModelTaskFromPrompt(content),
-          );
-          if (recommendedModel) {
-            modelForThisTask = recommendedModel;
-            modelSelectionMethod = "automatic";
-          }
-        }
+        const selection = selectModelForTask({
+          configuredModel: currentAISettings.model,
+          selectionMode: useAutomaticModel ? "automatic" : "manual",
+          models:
+            useAutomaticModel && matchesCurrentProvider(cachedModels) && cachedModels
+              ? cachedModels.models
+              : [],
+          apiType: currentAISettings.apiType,
+          task: inferModelTaskFromPrompt(content),
+        });
+        modelForThisTask = selection.model;
+        modelSelectionMethod = selection.method;
         if (currentAISettings.runtime === "api" && modelForThisTask) {
           const providerPreset = API_PROVIDER_PRESETS.find((preset) =>
             preset.apiType === currentAISettings.apiType &&

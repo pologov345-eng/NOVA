@@ -210,6 +210,25 @@ export function recommendModel(
   })[0] ?? null;
 }
 
+export type ModelSelectionMethod = "automatic" | "fallback" | "manual";
+
+export function selectModelForTask(input: {
+  configuredModel: string;
+  selectionMode: "automatic" | "manual";
+  models: readonly string[];
+  apiType: ApiType;
+  task: ModelTask;
+}): { model: string; method: ModelSelectionMethod } {
+  if (input.selectionMode === "manual") {
+    return { model: input.configuredModel, method: "manual" };
+  }
+
+  const recommendedModel = recommendModel(input.models, input.apiType, input.task);
+  return recommendedModel
+    ? { model: recommendedModel, method: "automatic" }
+    : { model: input.configuredModel, method: "fallback" };
+}
+
 export const MODEL_LIST_LIMITS = {
   timeoutMs: 10_000,
   maxResponseBytes: 2 * 1024 * 1024,
