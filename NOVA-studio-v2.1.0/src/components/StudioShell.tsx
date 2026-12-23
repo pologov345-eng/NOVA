@@ -475,9 +475,3 @@ export function StudioShell({
     </div>
   );
 }
-
-.nova-search-explainer { padding:13px 14px; border:1px solid #3b3b3b; border-radius:10px; background:#202020; }
-.nova-search-explainer h3 { margin:0 0 5px; color:#eee; font-size:12px; font-weight:600; }
-.nova-search-explainer p { margin:0; color:#aaa; font-size:11px; line-height:1.55; }
-.nova-provider-link { display:inline-flex; align-items:center; gap:4px; color:#ddd; font-size:11px; text-decoration:underline; text-decoration-color:#666; text-underline-offset:3px; }
-.nova-provider-link:hover { color:#fff; }

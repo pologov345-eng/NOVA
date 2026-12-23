@@ -3,7 +3,6 @@ import {
   Braces,
   ImageDown,
   ScanSearch,
-  Database,
   LockKeyhole,
   Shield,
   ShieldAlert,
