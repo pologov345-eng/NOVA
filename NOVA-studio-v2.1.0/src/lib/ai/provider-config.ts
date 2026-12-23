@@ -116,20 +116,21 @@ export function inferModelTaskFromPrompt(prompt: string): ModelTask {
   const text = prompt.trim().toLowerCase();
   if (!text) return "general";
 
-  const fastTask =
-    /(?:\btranslate\b|\btranslation\b|\bsummar(?:y|ize|ise)\b|\bshort(?:ly)?\b|\bquick(?:ly)?\b|\bone sentence\b|\bbriefly\b)/i.test(text) ||
-    /(?:переведи|перевод|кратко|коротко|в двух словах|одним предложением|сократи|резюмируй|сводка)/i.test(text);
-  if (fastTask) return "fast";
-
+  // Look for an actual edit/build request, not just a mention of code.
   const codingTask =
-    /(?:\bbuild\b|\bcreate\b|\bimplement\b|\bcode\b|\bwebsite\b|\bweb app\b|\bapplication\b|\bcomponent\b|\bfrontend\b|\brefactor\b|\bfix\b|\bdebug\b|\bcss\b|\bhtml\b|\breact\b|\btypescript\b|\bdesign system\b)/i.test(text) ||
-    /(?:создай|сделай|разработай|сверстай|реализуй|напиши код|код|сайт|приложени|компонент|интерфейс|верстк|исправь|добавь|перенеси|передвинь|изменить дизайн|дизайн-систем)/i.test(text);
+    /(?:\b(?:build|create|implement|write|rewrite|refactor|fix|debug|add|remove|move|edit|change|update|redesign|develop)\b.{0,80}\b(?:code|website|web app|application|component|interface|page|button|function|file|design|css|html|react|typescript|bug|error)\b|\bwrite code\b|\bcode up\b)/i.test(text) ||
+    /(?:создай|разработай|сверстай|реализуй|напиши|перепиши|переделай|исправь|добавь|удали|перенеси|передвинь|измени|обнови).{0,80}(?:код|сайт|приложени|компонент|интерфейс|страниц|кнопк|функци|файл|дизайн|верстк|ошибк|баг)/i.test(text);
   if (codingTask) return "coding";
 
   const reasoningTask =
     /(?:\banaly[sz]e\b|\breason\b|\bexplain\b|\bcompare\b|\bevaluate\b|\barchitecture\b|\btrade-?off\b|\bstrategy\b|\bresearch\b|\bplan\b)/i.test(text) ||
     /(?:проанализируй|объясни|почему|сравни|оцени|архитектур|компромисс|стратеги|исследуй|разбери|продумай|спланируй|аргументируй)/i.test(text);
   if (reasoningTask) return "reasoning";
+
+  const fastTask =
+    /(?:\btranslate\b|\btranslation\b|\bsummar(?:y|ize|ise)\b|\bshort(?:ly)?\b|\bquick(?:ly)?\b|\bone sentence\b|\bbriefly\b)/i.test(text) ||
+    /(?:переведи|перевод|кратко|коротко|в двух словах|одним предложением|сократи|резюмируй|сводка)/i.test(text);
+  if (fastTask) return "fast";
 
   return "general";
 }

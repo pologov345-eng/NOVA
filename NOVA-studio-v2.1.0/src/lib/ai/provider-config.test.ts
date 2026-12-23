@@ -140,7 +140,11 @@ describe("provider config helpers", () => {
 
   it.each([
     ["Сделай адаптивный сайт на React", "coding"],
+    ["Исправь баг в этом компоненте", "coding"],
     ["Проанализируй архитектуру и сравни компромиссы", "reasoning"],
+    ["Объясни этот код и оцени риски", "reasoning"],
+    ["Explain what this React component does", "reasoning"],
+    ["Translate this paragraph into English", "fast"],
     ["Переведи кратко на английский", "fast"],
     ["Расскажи о возможностях NOVA", "general"],
   ] as const)("classifies the user request %s as %s", (prompt, expected) => {
