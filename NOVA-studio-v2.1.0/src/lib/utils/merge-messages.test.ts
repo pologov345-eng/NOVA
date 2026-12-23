@@ -135,7 +135,7 @@ describe("mergeMessages", () => {
     }
   });
 
-  it("retains safe provider routing history on the originating user message", async () => {
+  it("aggregates provider route history across adjacent user records", async () => {
     const { mergeMessages } = await import("./merge-messages");
     const routeHistory = [
       {
@@ -165,9 +165,10 @@ describe("mergeMessages", () => {
     ];
     const merged = mergeMessages(
       [
+        { role: "user", content: "Build the app" },
         {
           role: "user",
-          content: "Build the app",
+          content: "Use the supplied references",
           metadata: { providerRouteHistory: routeHistory },
         },
         { role: "assistant", content: "Done." },
@@ -175,6 +176,8 @@ describe("mergeMessages", () => {
       en,
     );
 
+    expect(merged).toHaveLength(2);
+    expect(merged[0].blocks).toHaveLength(2);
     expect(merged[0].providerRouteHistory).toEqual(routeHistory);
     expect(merged[1].providerRouteHistory).toBeUndefined();
   });

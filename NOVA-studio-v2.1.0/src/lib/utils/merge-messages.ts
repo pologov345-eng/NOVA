@@ -273,6 +273,14 @@ export function mergeMessages(
         }
         j++;
       }
+      const providerRouteHistory = messages
+        .slice(i, j)
+        .flatMap((message) =>
+          message.role === "user"
+            ? (message.metadata?.providerRouteHistory ?? [])
+            : [],
+        )
+        .slice(-8);
       if (blocks.length > 0) {
         merged.push({
           role: "user",
@@ -280,8 +288,8 @@ export function mergeMessages(
           id: `user-${msg.id ?? i}`,
           origin,
           ...(instructionId ? { instructionId } : {}),
-          ...(msg.metadata?.providerRouteHistory?.length
-            ? { providerRouteHistory: msg.metadata.providerRouteHistory }
+          ...(providerRouteHistory.length > 0
+            ? { providerRouteHistory }
             : {}),
         });
       }
