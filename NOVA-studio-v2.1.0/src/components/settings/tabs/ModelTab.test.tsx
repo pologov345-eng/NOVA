@@ -270,7 +270,7 @@ describe("ModelTab local-agent capability", () => {
       screen.getByText("Другой API и расширенные настройки").closest("details"),
     ).not.toHaveAttribute("open");
     expect(screen.getByLabelText("Провайдер")).toBeVisible();
-    expect(screen.queryByLabelText("Адрес API")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("Адрес API")).not.toBeVisible();
   });
 
 
@@ -391,7 +391,7 @@ describe("ModelTab local-agent capability", () => {
       await vi.advanceTimersByTimeAsync(500);
     });
 
-    expect(screen.getByRole("status")).toHaveTextContent(
+    expect(screen.getByRole("alert")).toHaveTextContent(
       "The API key was rejected",
     );
   });
