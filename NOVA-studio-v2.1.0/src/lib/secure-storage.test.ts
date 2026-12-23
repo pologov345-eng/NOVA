@@ -4,12 +4,28 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { invoke } from "@tauri-apps/api/core";
 
 vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
-import { createApiSecretAwareStorage, useApiSecretStorageStatusStore } from "./secure-storage";
+import { createApiSecretAwareStorage, saveActiveApiSecret, useApiSecretStorageStatusStore } from "./secure-storage";
 
 const SETTINGS_KEY = "open-builder-settings";
 const SECRET_KEY = "nova-api-secrets-v1";
 
 describe("API secret-aware settings storage", () => {
+  it("writes the active browser API key and verifies it by reading it back", async () => {
+    const status = await saveActiveApiSecret("verified-browser-key");
+    const secrets = JSON.parse(localStorage.getItem(SECRET_KEY) ?? "{}");
+    expect(secrets["nova.api.active"]).toBe("verified-browser-key");
+    expect(status).toBe("browser");
+    expect(useApiSecretStorageStatusStore.getState().status).toBe("browser");
+  });
+
+  it("does not report success when browser storage cannot persist the API key", async () => {
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new Error("Storage quota exceeded");
+    });
+    await expect(saveActiveApiSecret("cannot-save")).rejects.toThrow();
+    setItem.mockRestore();
+  });
+
   beforeEach(() => {
     localStorage.clear();
     vi.mocked(invoke).mockReset();
