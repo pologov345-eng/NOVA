@@ -3574,26 +3574,7 @@ export function useGenerator({
         isCurrentGeneratorRun(conversation.id);
       let recoveryBackend: GenerationBackend | null = null;
       try {
-        const currentAISettings = useSettingsStore.getState().ai;
-        const cachedModels = useSettingsStore.getState().modelCache;
-        let modelForThisTask = currentAISettings.model;
-        const useAutomaticModel =
-          currentAISettings.runtime === "api" &&
-          (currentAISettings.modelSelectionMode ?? "automatic") === "automatic";
-        const providerCatalogMatches =
-          cachedModels?.apiType === currentAISettings.apiType &&
-          cachedModels.apiBaseUrl.replace(/\/+$/, "") ===
-            currentAISettings.apiBaseUrl.replace(/\/+$/, "") &&
-          cachedModels.apiKey === currentAISettings.apiKey;
-        if (useAutomaticModel && providerCatalogMatches && cachedModels) {
-          modelForThisTask =
-            recommendModel(
-              cachedModels.models,
-              currentAISettings.apiType,
-              inferModelTaskFromPrompt(content),
-            ) ?? currentAISettings.model;
-        }
-        const generator = await getGenerator(modelForThisTask);
+        const generator = await getGenerator();
         recoveryBackend = generator;
         if (!current()) return;
         if (!generator?.recover)
@@ -3935,7 +3916,26 @@ export function useGenerator({
           ? formatAgnesAttachmentManifest(resolvedAttachments)
           : "";
         if (!isCurrentRun()) return;
-        const generator = await getGenerator();
+        const currentAISettings = useSettingsStore.getState().ai;
+        const cachedModels = useSettingsStore.getState().modelCache;
+        let modelForThisTask = currentAISettings.model;
+        const useAutomaticModel =
+          currentAISettings.runtime === "api" &&
+          (currentAISettings.modelSelectionMode ?? "automatic") === "automatic";
+        const providerCatalogMatches =
+          cachedModels?.apiType === currentAISettings.apiType &&
+          cachedModels.apiBaseUrl.replace(/\/+$/, "") ===
+            currentAISettings.apiBaseUrl.replace(/\/+$/, "") &&
+          cachedModels.apiKey === currentAISettings.apiKey;
+        if (useAutomaticModel && providerCatalogMatches && cachedModels) {
+          modelForThisTask =
+            recommendModel(
+              cachedModels.models,
+              currentAISettings.apiType,
+              inferModelTaskFromPrompt(content),
+            ) ?? currentAISettings.model;
+        }
+        const generator = await getGenerator(modelForThisTask);
         if (!isCurrentRun()) return;
         if (generator) {
           if (preparedConversation) {
