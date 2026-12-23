@@ -143,8 +143,9 @@ const NON_CHAT_MODEL_RE = /(?:embed|embedding|rerank|moderation|whisper|transcri
 
 const LIGHTWEIGHT_MODEL_RE =
   /(?:^|[/._-])(?:flash|haiku|mini|nano|lite|small|turbo|instant|fast|\d{1,2}b)(?:$|[/._-])/i;
-const REASONING_MODEL_RE =
-  /(?:^|[/._-])(?:opus|o1|o3|o4|r1|qwq|reasoner|reasoning|thinking)(?:$|[/._-])|deepseek-r1|qwen-qwq/i;
+const REASONING_SPECIALIST_RE =
+  /(?:^|[/._-])(?:o1|o3|o4|r1|qwq|reasoner|reasoning|thinking)(?:$|[/._-])|deepseek-r1|qwen-qwq/i;
+const OPUS_MODEL_RE = /(?:^|[/._-])opus(?:$|[/._-])/i;
 const CODING_MODEL_RE =
   /(?:coder|codestral|devstral|codegemma|starcoder|codeqwen|code-?stral)/i;
 const FLAGSHIP_MODEL_RE =
@@ -154,7 +155,8 @@ function modelPreferenceScore(model: string, apiType: ApiType, task: ModelTask):
   const id = model.toLowerCase();
   if (NON_CHAT_MODEL_RE.test(id)) return -10_000;
 
-  const isReasoning = REASONING_MODEL_RE.test(id);
+  const isReasoningSpecialist = REASONING_SPECIALIST_RE.test(id);
+  const isReasoning = isReasoningSpecialist || OPUS_MODEL_RE.test(id);
   const isLightweight = LIGHTWEIGHT_MODEL_RE.test(id);
   const isCoding = CODING_MODEL_RE.test(id);
   const isFlagship = FLAGSHIP_MODEL_RE.test(id);
@@ -162,7 +164,11 @@ function modelPreferenceScore(model: string, apiType: ApiType, task: ModelTask):
 
   // Prefer capable general-purpose models, regardless of provider-specific ID prefixes.
   if (isFlagship) score += task === "fast" ? -18 : 38;
-  if (isReasoning) score += task === "reasoning" ? 68 : task === "fast" ? -24 : 16;
+  if (isReasoning) {
+    score += task === "reasoning"
+      ? isReasoningSpecialist ? 92 : 48
+      : task === "fast" ? -24 : 16;
+  }
   if (isLightweight) score += task === "fast" ? 58 : -16;
   if (isCoding) score += task === "coding" ? 62 : task === "general" ? 8 : -8;
 

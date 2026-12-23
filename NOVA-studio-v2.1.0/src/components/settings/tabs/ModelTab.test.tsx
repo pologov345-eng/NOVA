@@ -483,7 +483,7 @@ describe("ModelTab local-agent capability", () => {
       </TooltipProvider>,
     );
 
-    await user.click(screen.getByRole("button", { name: "Сохранить подключение" }));
+    await user.click(screen.getByRole("button", { name: "Сохранить ключ и подключение" }));
     expect(saveConnection).toHaveBeenCalledWith(draft);
     expect(screen.getByRole("status")).toHaveTextContent("Подключение сохранено");
   });
