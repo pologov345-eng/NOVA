@@ -698,7 +698,7 @@ export function ModelTab({
             <div className="nova-model-mode-heading">
               <div>
                 <Label>Выбор модели</Label>
-                <p className="nova-provider-hint">В автоматическом режиме NOVA выбирает подходящую модель из каталога этого провайдера.</p>
+                <p className="nova-provider-hint">В автоматическом режиме NOVA сравнивает модели всех подключённых и сохранённых профилей и выбирает одну под текущую задачу. Сам запрос отправляется только выбранному провайдеру.</p>
               </div>
               <CapsuleGroup
                 label="Режим выбора модели"
@@ -721,7 +721,7 @@ export function ModelTab({
                   <strong>{isLoading ? "Подбираю модель…" : formData.model || (selectedProvider?.defaultModel ?? "Ожидаю каталог провайдера")}</strong>
                   <small>
                     {isLoading ? "Получаю доступные модели" :
-                      formData.model ? "Модель подбирается под задачу из каталога провайдера" :
+                      formData.model ? "Модель подбирается под задачу среди подключённых провайдеров" :
                       !selectedProvider ? "Сначала выбери провайдера" :
                       !canFetchModelCatalog ? "У провайдера нет публичного каталога. Укажи модель вручную." :
                       "Модель появится автоматически после подключения"}

@@ -1,0 +1,259 @@
+import {
+  API_PROVIDER_PRESETS,
+  fetchModelList,
+  inferModelTaskFromPrompt,
+  isApiKeyOptional,
+  recommendModel,
+  scoreModelForTask,
+  supportsModelCatalog,
+} from "./provider-config";
+import type { ApiType, ModelTask } from "./provider-config";
+
+export interface ProviderRouterProfile {
+  id: string;
+  name: string;
+  apiType: ApiType;
+  apiBaseUrl: string;
+  model: string;
+  apiKey?: string;
+}
+
+export interface ProviderRouterSettings {
+  runtime: "api" | "localCli";
+  apiType: ApiType;
+  apiBaseUrl: string;
+  apiKey: string;
+  model: string;
+  modelSelectionMode?: "automatic" | "manual";
+  apiProfiles?: readonly ProviderRouterProfile[];
+}
+
+export interface ApiProviderConnection {
+  id: string;
+  name: string;
+  source: "active" | "profile";
+  apiType: ApiType;
+  apiBaseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
+export interface ProviderRouteSelection {
+  connection: ApiProviderConnection;
+  model: string;
+  method: "automatic" | "fallback" | "manual";
+  task: ModelTask;
+}
+
+type FetchModels = (
+  apiType: ApiType,
+  apiBaseUrl: string,
+  apiKey: string,
+  signal?: AbortSignal,
+) => Promise<string[]>;
+
+const MODEL_CATALOG_TTL_MS = 3 * 60 * 1000;
+const MAX_CACHED_CATALOGS = 64;
+const MAX_ROUTABLE_CONNECTIONS = 12;
+
+// The catalogue cache is memory-only. API secrets are part of the cache key,
+// but are never written to settings, localStorage, logs, or diagnostics.
+const modelCatalogCache = new Map<string, { models: string[]; expiresAt: number }>();
+
+function normalizedBaseUrl(value: string): string {
+  return value.trim().replace(/\/+$/, "").toLowerCase();
+}
+
+function connectionCacheKey(connection: ApiProviderConnection): string {
+  return [
+    connection.apiType,
+    normalizedBaseUrl(connection.apiBaseUrl),
+    connection.apiKey,
+  ].join("\u0000");
+}
+
+function isValidConnection(connection: ApiProviderConnection): boolean {
+  if (!connection.apiBaseUrl.trim()) return false;
+  try {
+    const url = new URL(connection.apiBaseUrl);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return false;
+  } catch {
+    return false;
+  }
+  return Boolean(
+    connection.apiKey.trim() ||
+      isApiKeyOptional(connection.apiType, connection.apiBaseUrl),
+  );
+}
+
+function providerLabel(apiType: ApiType, apiBaseUrl: string): string {
+  const normalized = normalizedBaseUrl(apiBaseUrl);
+  return (
+    API_PROVIDER_PRESETS.find(
+      (preset) =>
+        preset.apiType === apiType &&
+        normalizedBaseUrl(preset.baseUrl) === normalized,
+    )?.label ?? "Собственный API"
+  );
+}
+
+/** Returns the active connection plus distinct, authenticated saved profiles. */
+export function getRoutableProviderConnections(
+  settings: ProviderRouterSettings,
+): ApiProviderConnection[] {
+  if (settings.runtime !== "api") return [];
+
+  const active: ApiProviderConnection = {
+    id: "active",
+    name: providerLabel(settings.apiType, settings.apiBaseUrl),
+    source: "active",
+    apiType: settings.apiType,
+    apiBaseUrl: settings.apiBaseUrl,
+    apiKey: settings.apiKey,
+    model: settings.model,
+  };
+
+  const candidates: ApiProviderConnection[] = [
+    active,
+    ...(settings.apiProfiles ?? []).map((profile) => ({
+      id: profile.id,
+      name: profile.name.trim() || "Сохранённое подключение",
+      source: "profile" as const,
+      apiType: profile.apiType,
+      apiBaseUrl: profile.apiBaseUrl,
+      apiKey: profile.apiKey ?? "",
+      model: profile.model,
+    })),
+  ];
+
+  const seen = new Set<string>();
+  const result: ApiProviderConnection[] = [];
+  for (const candidate of candidates) {
+    if (!isValidConnection(candidate)) continue;
+    const key = connectionCacheKey(candidate);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(candidate);
+    if (result.length >= MAX_ROUTABLE_CONNECTIONS) break;
+  }
+  return result;
+}
+
+async function readModelCatalog(
+  connection: ApiProviderConnection,
+  fetchModels: FetchModels,
+  now: number,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  const key = connectionCacheKey(connection);
+  const cached = modelCatalogCache.get(key);
+  if (cached && cached.expiresAt > now) return cached.models;
+
+  const models = await fetchModels(
+    connection.apiType,
+    connection.apiBaseUrl,
+    connection.apiKey,
+    signal,
+  );
+  if (signal?.aborted) {
+    throw new DOMException("The operation was aborted.", "AbortError");
+  }
+
+  modelCatalogCache.set(key, {
+    models: [...models],
+    expiresAt: now + MODEL_CATALOG_TTL_MS,
+  });
+  while (modelCatalogCache.size > MAX_CACHED_CATALOGS) {
+    const oldestKey = modelCatalogCache.keys().next().value;
+    if (!oldestKey) break;
+    modelCatalogCache.delete(oldestKey);
+  }
+  return models;
+}
+
+/**
+ * Chooses one connected provider for one task. It only reads provider catalogues;
+ * the user's prompt is sent to the single selected connection by the generator.
+ */
+export async function selectProviderForTask(input: {
+  settings: ProviderRouterSettings;
+  prompt: string;
+  signal?: AbortSignal;
+  fetchModels?: FetchModels;
+  now?: () => number;
+}): Promise<ProviderRouteSelection | null> {
+  const { settings, prompt, signal } = input;
+  const task = inferModelTaskFromPrompt(prompt);
+  const connections = getRoutableProviderConnections(settings);
+  const active = connections.find((connection) => connection.source === "active");
+
+  if (settings.runtime !== "api") return null;
+  if ((settings.modelSelectionMode ?? "automatic") === "manual") {
+    return active?.model.trim()
+      ? { connection: active, model: active.model, method: "manual", task }
+      : null;
+  }
+
+  if (signal?.aborted) {
+    throw new DOMException("The operation was aborted.", "AbortError");
+  }
+
+  const fetchModels = input.fetchModels ?? fetchModelList;
+  const now = input.now?.() ?? Date.now();
+
+  const evaluated = await Promise.all(
+    connections.map(async (connection, index) => {
+      let models: string[] = [];
+      let catalogAvailable = false;
+
+      if (supportsModelCatalog(connection.apiType, connection.apiBaseUrl)) {
+        try {
+          models = await readModelCatalog(connection, fetchModels, now, signal);
+          catalogAvailable = models.length > 0;
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          // A catalogue outage on one provider must not block other providers.
+        }
+      }
+
+      const recommended = catalogAvailable
+        ? recommendModel(models, connection.apiType, task)
+        : null;
+      const model = recommended ?? connection.model.trim();
+      if (!model) return null;
+
+      const method = recommended ? "automatic" as const : "fallback" as const;
+      const score =
+        scoreModelForTask(model, connection.apiType, task) -
+        (method === "fallback" ? 8 : 0);
+
+      return { connection, model, method, score, index };
+    }),
+  );
+
+  const eligible = evaluated.filter(
+    (candidate): candidate is NonNullable<typeof candidate> => candidate !== null,
+  );
+  eligible.sort(
+    (a, b) =>
+      b.score - a.score ||
+      Number(b.connection.source === "active") -
+        Number(a.connection.source === "active") ||
+      a.index - b.index,
+  );
+
+  const best = eligible[0];
+  return best
+    ? {
+        connection: best.connection,
+        model: best.model,
+        method: best.method,
+        task,
+      }
+    : null;
+}
+
+/** Clears the in-memory catalogue cache (used by tests and explicit reset flows). */
+export function clearProviderModelCatalogCache(): void {
+  modelCatalogCache.clear();
+}

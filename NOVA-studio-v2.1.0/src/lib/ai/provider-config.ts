@@ -195,6 +195,15 @@ function modelPreferenceScore(model: string, apiType: ApiType, task: ModelTask):
   return score;
 }
 
+/** Exposes the same capability ranking to the cross-provider task router. */
+export function scoreModelForTask(
+  model: string,
+  apiType: ApiType,
+  task: ModelTask = "coding",
+): number {
+  return modelPreferenceScore(model, apiType, task);
+}
+
 /** Selects a chat model from the provider's real catalogue. */
 export function recommendModel(
   models: readonly string[],

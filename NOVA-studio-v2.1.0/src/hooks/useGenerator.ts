@@ -65,14 +65,9 @@ import {
   isGeneratorConstructionCurrent,
 } from "../lib/ai/run-guard";
 import { getT, getResolvedLocale } from "../i18n";
-import {
-  API_PROVIDER_PRESETS,
-  fetchModelList,
-  inferModelTaskFromPrompt,
-  isApiKeyOptional,
-  selectModelForTask,
-  supportsModelCatalog,
-} from "../lib/ai/provider-config";
+import { isApiKeyOptional } from "../lib/ai/provider-config";
+import { selectProviderForTask } from "../lib/ai/provider-router";
+import type { ApiProviderConnection } from "../lib/ai/provider-router";
 import type { McpRuntimeBundle } from "../lib/mcp/runtime";
 import type {
   ExecutionMode,
@@ -237,7 +232,10 @@ function buildGeneratorConfigSnapshot(
   };
 }
 
-function currentGeneratorConfigSnapshot(modelOverride?: string): GeneratorConfigSnapshot {
+function currentGeneratorConfigSnapshot(
+  modelOverride?: string,
+  providerOverride?: ApiProviderConnection,
+): GeneratorConfigSnapshot {
   const state = useSettingsStore.getState();
   const snapshot = buildGeneratorConfigSnapshot(
     state.ai,
@@ -246,7 +244,17 @@ function currentGeneratorConfigSnapshot(modelOverride?: string): GeneratorConfig
     state.system.developerSkillScriptsEnabled,
     state.system.permissionBrokerBypassEnabled,
   );
-  return modelOverride ? { ...snapshot, model: modelOverride } : snapshot;
+  return {
+    ...snapshot,
+    ...(providerOverride
+      ? {
+          apiType: providerOverride.apiType,
+          apiKey: providerOverride.apiKey,
+          apiBaseUrl: providerOverride.apiBaseUrl,
+        }
+      : {}),
+    model: modelOverride ?? snapshot.model,
+  };
 }
 
 function sameGeneratorConfig(
@@ -1667,21 +1675,24 @@ export function useGenerator({
     [flushOutputBuffers, isCurrentGeneratorRun],
   );
 
-  const getGenerator = useCallback(async (modelOverride?: string) => {
+  const getGenerator = useCallback(async (
+    modelOverride?: string,
+    providerOverride?: ApiProviderConnection,
+  ) => {
     const requestedRunEpoch = generationRunEpochRef.current;
     const isLocalRuntime = settings.runtime === "localCli";
     const localProvider = settings.localAgent.provider;
-    const currentApiType = settings.apiType;
-    const currentApiKey = settings.apiKey;
-    const currentApiBaseUrl = settings.apiBaseUrl;
+    const currentApiType = providerOverride?.apiType ?? settings.apiType;
+    const currentApiKey = providerOverride?.apiKey ?? settings.apiKey;
+    const currentApiBaseUrl = providerOverride?.apiBaseUrl ?? settings.apiBaseUrl;
     const currentModel = modelOverride ?? settings.model;
 
     if (
       !isLocalRuntime &&
-      (!settings.apiBaseUrl ||
+      (!currentApiBaseUrl ||
         !currentModel ||
-        (!settings.apiKey.trim() &&
-          !isApiKeyOptional(settings.apiType, settings.apiBaseUrl)))
+        (!currentApiKey.trim() &&
+          !isApiKeyOptional(currentApiType, currentApiBaseUrl)))
     )
       return null;
     if (isLocalRuntime) {
@@ -1735,6 +1746,9 @@ export function useGenerator({
         useSettingsStore.getState().system.developerSkillScriptsEnabled,
         useSettingsStore.getState().system.permissionBrokerBypassEnabled,
       ),
+      apiType: currentApiType,
+      apiKey: currentApiKey,
+      apiBaseUrl: currentApiBaseUrl,
       model: currentModel,
     };
 
@@ -2916,7 +2930,10 @@ export function useGenerator({
         generatorConversationId,
         useConversationStore.getState().activeId,
         runConversationIdRef.current,
-        sameGeneratorConfig(nextConfig, currentGeneratorConfigSnapshot(currentModel)),
+        sameGeneratorConfig(
+          nextConfig,
+          currentGeneratorConfigSnapshot(currentModel, providerOverride),
+        ),
       );
       if (
         !constructionIsCurrent ||
@@ -3934,68 +3951,24 @@ export function useGenerator({
           : "";
         if (!isCurrentRun()) return;
         const currentAISettings = useSettingsStore.getState().ai;
-        let cachedModels = useSettingsStore.getState().modelCache;
-        const useAutomaticModel =
-          currentAISettings.runtime === "api" &&
-          (currentAISettings.modelSelectionMode ?? "automatic") === "automatic";
-        let modelForThisTask = currentAISettings.model;
-        let modelSelectionMethod: "automatic" | "fallback" | "manual" =
-          useAutomaticModel ? "fallback" : "manual";
-        const matchesCurrentProvider = (cache: typeof cachedModels) =>
-          Boolean(
-            cache &&
-            cache.apiType === currentAISettings.apiType &&
-            cache.apiBaseUrl.replace(/\/+$/, "") ===
-              currentAISettings.apiBaseUrl.replace(/\/+$/, "") &&
-            cache.apiKey === currentAISettings.apiKey,
-          );
-        if (
-          useAutomaticModel &&
-          !matchesCurrentProvider(cachedModels) &&
-          currentAISettings.apiBaseUrl.trim() &&
-          (currentAISettings.apiKey.trim() ||
-            isApiKeyOptional(currentAISettings.apiType, currentAISettings.apiBaseUrl)) &&
-          supportsModelCatalog(currentAISettings.apiType, currentAISettings.apiBaseUrl)
-        ) {
-          try {
-            const models = await fetchModelList(
-              currentAISettings.apiType,
-              currentAISettings.apiBaseUrl,
-              currentAISettings.apiKey,
-            );
-            if (!isCurrentRun()) return;
-            if (models.length > 0) {
-              useSettingsStore.getState().setModelCache({
-                models,
-                apiType: currentAISettings.apiType,
-                apiBaseUrl: currentAISettings.apiBaseUrl,
-                apiKey: currentAISettings.apiKey,
-              });
-              cachedModels = useSettingsStore.getState().modelCache;
-            }
-          } catch {
-            // A provider catalogue outage must not block a request that has a saved model.
-          }
-        }
-        const selection = selectModelForTask({
-          configuredModel: currentAISettings.model,
-          selectionMode: useAutomaticModel ? "automatic" : "manual",
-          models:
-            useAutomaticModel && matchesCurrentProvider(cachedModels) && cachedModels
-              ? cachedModels.models
-              : [],
-          apiType: currentAISettings.apiType,
-          task: inferModelTaskFromPrompt(content),
-        });
-        modelForThisTask = selection.model;
-        modelSelectionMethod = selection.method;
+        const providerRoute =
+          currentAISettings.runtime === "api"
+            ? await selectProviderForTask({
+                settings: currentAISettings,
+                prompt: content,
+              })
+            : null;
+        if (!isCurrentRun()) return;
+
+        const modelForThisTask = providerRoute?.model ?? currentAISettings.model;
+        const modelSelectionMethod =
+          providerRoute?.method ??
+          ((currentAISettings.modelSelectionMode ?? "automatic") === "automatic"
+            ? "fallback"
+            : "manual");
         if (currentAISettings.runtime === "api" && modelForThisTask) {
-          const providerPreset = API_PROVIDER_PRESETS.find((preset) =>
-            preset.apiType === currentAISettings.apiType &&
-            preset.baseUrl.replace(/\/+$/, "") ===
-              currentAISettings.apiBaseUrl.replace(/\/+$/, ""),
-          );
-          const providerLabel = providerPreset?.label ?? "Собственный API";
+          const providerLabel =
+            providerRoute?.connection.name ?? "Текущее подключение";
           const methodLabel =
             modelSelectionMethod === "automatic"
               ? "автовыбор NOVA"
@@ -4006,7 +3979,10 @@ export function useGenerator({
             `${providerLabel} · ${modelForThisTask} · ${methodLabel}`,
           );
         }
-        const generator = await getGenerator(modelForThisTask);
+        const generator = await getGenerator(
+          modelForThisTask,
+          providerRoute?.connection,
+        );
         if (!isCurrentRun()) return;
         if (generator) {
           if (preparedConversation) {

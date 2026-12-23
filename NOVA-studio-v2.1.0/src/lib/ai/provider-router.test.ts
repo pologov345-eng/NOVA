@@ -1,0 +1,153 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  clearProviderModelCatalogCache,
+  getRoutableProviderConnections,
+  selectProviderForTask,
+} from "./provider-router";
+import type { ProviderRouterSettings } from "./provider-router";
+import type { ApiType } from "./provider-config";
+
+function createSettings(
+  overrides: Partial<ProviderRouterSettings> = {},
+): ProviderRouterSettings {
+  return {
+    runtime: "api",
+    apiType: "openai",
+    apiBaseUrl: "https://api.openai.com",
+    apiKey: "active-secret",
+    model: "gpt-4.1",
+    modelSelectionMode: "automatic",
+    apiProfiles: [
+      {
+        id: "qwen-profile",
+        name: "Qwen Cloud",
+        apiType: "openai-compatible",
+        apiBaseUrl: "https://qwen.example.com/v1",
+        apiKey: "qwen-secret",
+        model: "qwen-plus",
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe("provider task router", () => {
+  beforeEach(() => {
+    clearProviderModelCatalogCache();
+  });
+
+  it("chooses a stronger coding model from another saved provider", async () => {
+    const fetchModels = vi.fn(async (_apiType: ApiType, baseUrl: string) =>
+      baseUrl.includes("openai")
+        ? ["gpt-4.1", "gpt-4.1-mini"]
+        : ["qwen3-coder-480b", "qwen3-embedding"],
+    );
+
+    const route = await selectProviderForTask({
+      settings: createSettings(),
+      prompt: "Сделай код компонента React",
+      fetchModels,
+    });
+
+    expect(route).toMatchObject({
+      connection: { id: "qwen-profile", name: "Qwen Cloud" },
+      model: "qwen3-coder-480b",
+      method: "automatic",
+      task: "coding",
+    });
+    expect(fetchModels).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the active provider in manual mode", async () => {
+    const fetchModels = vi.fn(async () => ["qwen3-coder-480b"]);
+    const route = await selectProviderForTask({
+      settings: createSettings({ modelSelectionMode: "manual" }),
+      prompt: "Сделай код компонента React",
+      fetchModels,
+    });
+
+    expect(route).toMatchObject({
+      connection: { id: "active", apiType: "openai" },
+      model: "gpt-4.1",
+      method: "manual",
+    });
+    expect(fetchModels).not.toHaveBeenCalled();
+  });
+
+  it("ignores remote connections without credentials", async () => {
+    const settings = createSettings({
+      apiKey: "",
+      apiProfiles: [
+        {
+          id: "empty-profile",
+          name: "Без ключа",
+          apiType: "openai-compatible",
+          apiBaseUrl: "https://api.example.com/v1",
+          apiKey: "",
+          model: "model-a",
+        },
+      ],
+    });
+
+    expect(getRoutableProviderConnections(settings)).toEqual([]);
+    await expect(selectProviderForTask({
+      settings,
+      prompt: "Привет",
+      fetchModels: vi.fn(),
+    })).resolves.toBeNull();
+  });
+
+  it("falls back to the saved model when the catalogue is unavailable", async () => {
+    const route = await selectProviderForTask({
+      settings: createSettings({ apiProfiles: [] }),
+      prompt: "Объясни архитектуру",
+      fetchModels: vi.fn(async () => {
+        throw new Error("provider unavailable");
+      }),
+    });
+
+    expect(route).toMatchObject({
+      connection: { id: "active" },
+      model: "gpt-4.1",
+      method: "fallback",
+      task: "reasoning",
+    });
+  });
+
+  it("deduplicates the active connection and its saved copy", () => {
+    const settings = createSettings({
+      apiProfiles: [
+        {
+          id: "same-openai",
+          name: "OpenAI copy",
+          apiType: "openai",
+          apiBaseUrl: "https://api.openai.com/",
+          apiKey: "active-secret",
+          model: "gpt-4.1",
+        },
+      ],
+    });
+
+    expect(getRoutableProviderConnections(settings)).toHaveLength(1);
+  });
+
+  it("reuses recently fetched catalogues without persisting credentials", async () => {
+    const fetchModels = vi.fn(async () => ["gpt-4.1"]);
+    const settings = createSettings({ apiProfiles: [] });
+
+    await selectProviderForTask({
+      settings,
+      prompt: "Расскажи о NOVA",
+      fetchModels,
+      now: () => 10_000,
+    });
+    await selectProviderForTask({
+      settings,
+      prompt: "Объясни проект",
+      fetchModels,
+      now: () => 11_000,
+    });
+
+    expect(fetchModels).toHaveBeenCalledTimes(1);
+  });
+});
