@@ -25,7 +25,7 @@ function messageText(message: Message): string {
 
 function safeProjectPath(value: string): string | null {
   const normalized = value.replace(/\\/g, "/");
-  if (!normalized || normalized.startsWith("/") || /^[a-z]:/i.test(normalized) || /[\\u0000-\\u001f]/.test(normalized)) return null;
+  if (!normalized || normalized.startsWith("/") || /^[a-z]:/i.test(normalized) || /[\u0000-\u001f]/.test(normalized)) return null;
   const segments = normalized.split("/");
   if (segments.some((segment) => !segment || segment === "." || segment === "..")) return null;
   return segments.join("/");
@@ -59,11 +59,15 @@ export function buildProjectWorkContext(
       return `${message.role === "user" ? "Пользователь" : "NOVA"}: ${text}`;
     })
     .filter(Boolean);
-  const filePaths = Object.keys(conversation.files)
-    .map((path) => path.replace(/^\/+/, ""))
-    .filter(Boolean)
+  const allFilePaths = Object.keys(conversation.files)
+    .map(safeProjectPath)
+    .filter((path): path is string => path !== null);
+  const filePaths = [...new Set(allFilePaths)]
     .sort((a, b) => a.localeCompare(b))
     .slice(0, 80);
+  const normalizedActiveFile = conversation.activeFile
+    ? safeProjectPath(conversation.activeFile)
+    : null;
 
   return {
     title: safeText(conversation.title || "Новый проект", 160) || "Новый проект",
@@ -75,7 +79,7 @@ export function buildProjectWorkContext(
     messageCount: messages.length,
     fileCount: Object.keys(conversation.files).length,
     template: safeText(conversation.template || "не указан", 80),
-    activeFile: activeFile && filePaths.includes(activeFile) ? activeFile : null,
+    activeFile: normalizedActiveFile && filePaths.includes(normalizedActiveFile) ? normalizedActiveFile : null,
     projectInitialized: conversation.isProjectInitialized,
   };
 }
@@ -97,6 +101,7 @@ export function formatProjectWorkContext(context: ProjectWorkContext): string {
     context.filePaths.length
       ? `ФАЙЛЫ ПРОЕКТА (только имена, без содержимого):\n${context.filePaths.join("\n")}`
       : "ФАЙЛЫ ПРОЕКТА: пока нет",
+    "ПРАВИЛА ПЕРЕДАЧИ: список выше содержит только имена файлов, а не их содержимое. Изучай файлы непосредственно в рабочей области перед изменениями. Работай только в пределах этого проекта. Проверяй результат тестами или сборкой и не объявляй задачу завершённой без фактической проверки.",
   ];
   return sections.filter(Boolean).join("\n\n");
 }

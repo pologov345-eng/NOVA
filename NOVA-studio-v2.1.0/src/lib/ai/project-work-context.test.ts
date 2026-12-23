@@ -38,6 +38,9 @@ describe("project work context handoff", () => {
     expect(formatted).toContain("ШАБЛОН ПРОЕКТА: vite-react-ts");
     expect(formatted).toContain("АКТИВНЫЙ ФАЙЛ: не выбран");
     expect(formatted).toContain("не объявляй задачу завершённой без фактической проверки");
+    expect(formatted).toContain("ШАБЛОН ПРОЕКТА: vite-react-ts");
+    expect(formatted).toContain("АКТИВНЫЙ ФАЙЛ: не выбран");
+    expect(formatted).toContain("не объявляй задачу завершённой без фактической проверки");
   });
 
   it("uses the most recent user message and bounds recent history", () => {
@@ -50,6 +53,22 @@ describe("project work context handoff", () => {
     }));
     expect(context.latestRequest).toBe("Новый запрос");
     expect(context.recentMessages).toHaveLength(3);
+  });
+
+  it("rejects absolute and traversal paths from the handoff", () => {
+    const context = buildProjectWorkContext(conversation({
+      files: {
+        "../outside.txt": "outside",
+        "/absolute.txt": "absolute",
+        "C:\\private.txt": "drive",
+        "src/App.tsx": "safe",
+      },
+      activeFile: "../outside.txt",
+    }));
+    expect(context.filePaths).toEqual(["src/App.tsx"]);
+    expect(context.activeFile).toBeNull();
+    expect(formatProjectWorkContext(context)).not.toContain("outside.txt");
+    expect(formatProjectWorkContext(context)).not.toContain("absolute.txt");
   });
 
   it("rejects absolute and traversal paths from the handoff", () => {
