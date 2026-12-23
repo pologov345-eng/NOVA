@@ -158,9 +158,12 @@ describe("provider config helpers", () => {
     expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "lm-studio")).toMatchObject({
       label: "LM Studio", category: "local",
       setupUrl: "https://lmstudio.ai/download",
+      modelLibraryUrl: "https://lmstudio.ai/models",
     });
-    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "ollama")?.setupUrl)
-      .toBe("https://ollama.com/download");
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "ollama")).toMatchObject({
+      setupUrl: "https://ollama.com/download",
+      modelLibraryUrl: "https://ollama.com/library",
+    });
   });
 
   it.each([

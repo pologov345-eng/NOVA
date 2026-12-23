@@ -8,7 +8,10 @@ import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
+  SelectSeparator,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
@@ -39,6 +42,15 @@ const API_ENDPOINTS: Record<ApiType, string> = {
   anthropic: "/messages",
   google: "/models",
 };
+
+const PRIMARY_PROVIDER_IDS = new Set([
+  "openai",
+  "anthropic",
+  "google",
+  "openrouter",
+  "deepseek",
+  "groq",
+]);
 
 type ModelFetchErrorMessages = {
   unauthorized: string;
@@ -492,12 +504,31 @@ export function ModelTab({
                 <SelectValue placeholder="Выбери провайдера" />
               </SelectTrigger>
               <SelectContent>
-                {API_PROVIDER_PRESETS.filter((preset) => preset.category === "cloud").map((preset) => (
-                  <SelectItem key={preset.id} value={preset.id}>{preset.label}</SelectItem>
-                ))}
-                <SelectItem value="ollama">Ollama</SelectItem>
-                <SelectItem value="lm-studio">LM Studio</SelectItem>
-                <SelectItem value="custom">Другой API</SelectItem>
+                <SelectGroup>
+                  <SelectLabel>Популярные</SelectLabel>
+                  {API_PROVIDER_PRESETS.filter((preset) => PRIMARY_PROVIDER_IDS.has(preset.id)).map((preset) => (
+                    <SelectItem key={preset.id} value={preset.id}>{preset.label}</SelectItem>
+                  ))}
+                </SelectGroup>
+                <SelectSeparator />
+                <SelectGroup>
+                  <SelectLabel>Другие провайдеры</SelectLabel>
+                  {API_PROVIDER_PRESETS.filter((preset) => preset.category === "cloud" && !PRIMARY_PROVIDER_IDS.has(preset.id)).map((preset) => (
+                    <SelectItem key={preset.id} value={preset.id}>{preset.label}</SelectItem>
+                  ))}
+                </SelectGroup>
+                <SelectSeparator />
+                <SelectGroup>
+                  <SelectLabel>Локальные модели · без API-ключа</SelectLabel>
+                  {API_PROVIDER_PRESETS.filter((preset) => preset.category === "local").map((preset) => (
+                    <SelectItem key={preset.id} value={preset.id}>{preset.label}</SelectItem>
+                  ))}
+                </SelectGroup>
+                <SelectSeparator />
+                <SelectGroup>
+                  <SelectLabel>Своё подключение</SelectLabel>
+                  <SelectItem value="custom">Другой API</SelectItem>
+                </SelectGroup>
               </SelectContent>
             </Select>
             {selectedProvider?.category === "local" ? (
@@ -525,6 +556,16 @@ export function ModelTab({
                 rel="noopener noreferrer"
               >
                 Скачать {selectedProvider.label} ↗
+              </a>
+            ) : null}
+            {selectedProvider?.modelLibraryUrl && isLocalProvider ? (
+              <a
+                className="nova-provider-link"
+                href={selectedProvider.modelLibraryUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Каталог моделей {selectedProvider.label} ↗
               </a>
             ) : null}
           </div>

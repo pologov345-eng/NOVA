@@ -19,6 +19,8 @@ export interface ApiProviderPreset {
   apiKeyUrl?: string;
   /** Official download/setup page for local provider applications. */
   setupUrl?: string;
+  /** Official catalogue where local models can be discovered. */
+  modelLibraryUrl?: string;
 }
 
 /** Provider catalogue shown to people; endpoint details stay in advanced settings. */
@@ -47,8 +49,8 @@ export const API_PROVIDER_PRESETS: readonly ApiProviderPreset[] = [
   { id: "together", label: "Together AI", baseUrl: "https://api.together.ai/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://api.together.ai/settings/projects/~current/api-keys" },
   { id: "fireworks", label: "Fireworks AI", baseUrl: "https://api.fireworks.ai/inference/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://app.fireworks.ai/api-keys" },
   { id: "nvidia-nim", label: "NVIDIA NIM", baseUrl: "https://integrate.api.nvidia.com/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://build.nvidia.com/explore/discover?api-key=true" },
-  { id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434", apiType: "openai-compatible", category: "local", setupUrl: "https://ollama.com/download" },
-  { id: "lm-studio", label: "LM Studio", baseUrl: "http://localhost:1234/v1", apiType: "openai-compatible", category: "local", setupUrl: "https://lmstudio.ai/download" },
+  { id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434", apiType: "openai-compatible", category: "local", setupUrl: "https://ollama.com/download", modelLibraryUrl: "https://ollama.com/library" },
+  { id: "lm-studio", label: "LM Studio", baseUrl: "http://localhost:1234/v1", apiType: "openai-compatible", category: "local", setupUrl: "https://lmstudio.ai/download", modelLibraryUrl: "https://lmstudio.ai/models" },
 ];
 
 /**

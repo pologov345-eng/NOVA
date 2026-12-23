@@ -106,6 +106,25 @@ describe("ModelTab local-agent capability", () => {
     );
   });
 
+  it("groups provider choices into popular, additional, local, and custom sections", async () => {
+    const user = userEvent.setup();
+    useSettingsStore.setState({
+      localCliObservationCache: hostCache("unsupported"),
+    });
+
+    render(
+      <TooltipProvider>
+        <ModelTab formData={aiDefaults} setFormData={vi.fn()} />
+      </TooltipProvider>,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "Провайдер" }));
+    expect(screen.getByText("Популярные")).toBeVisible();
+    expect(screen.getByText("Другие провайдеры")).toBeVisible();
+    expect(screen.getByText("Локальные модели · без API-ключа")).toBeVisible();
+    expect(screen.getByText("Своё подключение")).toBeVisible();
+  });
+
   it("hides provider URL details and links to the official API key page", async () => {
     const user = userEvent.setup();
     useSettingsStore.setState({
@@ -125,7 +144,7 @@ describe("ModelTab local-agent capability", () => {
 
     await user.click(screen.getByRole("combobox", { name: "Провайдер" }));
     await user.click(screen.getByRole("option", { name: "Claude" }));
-    expect(screen.getByRole("link", { name: "Открыть страницу API-ключей Claude ↗" }))
+    expect(screen.getByRole("link", { name: "Получить API-ключ Claude ↗" }))
       .toHaveAttribute("href", "https://platform.claude.com/settings/keys");
 
     await user.click(screen.getByText("Другой API и расширенные настройки"));
@@ -325,6 +344,8 @@ describe("ModelTab local-agent capability", () => {
     await user.click(screen.getByRole("option", { name: "Ollama" }));
     expect(screen.getByRole("link", { name: "Скачать Ollama ↗" }))
       .toHaveAttribute("href", "https://ollama.com/download");
+    expect(screen.getByRole("link", { name: "Каталог моделей Ollama ↗" }))
+      .toHaveAttribute("href", "https://ollama.com/library");
     expect(screen.queryByLabelText("Ключ API")).not.toBeInTheDocument();
   });
 
