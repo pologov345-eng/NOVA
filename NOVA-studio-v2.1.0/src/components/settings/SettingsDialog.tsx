@@ -77,7 +77,8 @@ function areAISettingsEqual(left: AISettings, right: AISettings): boolean {
   if (
     left.runtime !== right.runtime || left.apiType !== right.apiType ||
     left.apiKey !== right.apiKey || left.apiBaseUrl !== right.apiBaseUrl ||
-    left.model !== right.model || left.localAgent.provider !== right.localAgent.provider
+    left.model !== right.model || left.modelSelectionMode !== right.modelSelectionMode ||
+    left.localAgent.provider !== right.localAgent.provider
   ) return false;
   type Provider = keyof AISettings["localAgent"]["preferences"];
   const providers = new Set<Provider>([
@@ -207,6 +208,20 @@ export function SettingsDialog({
     return () => window.clearTimeout(timer);
   }, [activeTab, modelErrorsForSave, showValidation]);
 
+  const handleSaveConnection = (draft: AISettings): boolean => {
+    const connectionDraft = { ...draft, model: draft.model.trim() || "__automatic_model_pending__" };
+    const validation = validateAISettingsDraft(connectionDraft, t.settings.validation);
+    const { model: _modelError, ...connectionErrors } = validation;
+    if (Object.keys(connectionErrors).length > 0) {
+      setShowValidation(true);
+      focusModelFieldRef.current = (["apiKey", "apiBaseUrl"] as const)
+        .find((field) => connectionErrors[field]) ?? null;
+      return false;
+    }
+    onSave(draft);
+    return true;
+  };
+
   const handleSave = () => {
     setShowValidation(true);
     const modelErrorKeys = Object.keys(modelErrorsForSave) as Array<keyof ModelFieldErrors>;
@@ -259,7 +274,13 @@ export function SettingsDialog({
           <div className="nova-settings-panel">
             <SettingsTabContent value="model">
               <div className="nova-settings-section-intro"><span>01 / ПОДКЛЮЧЕНИЯ</span><h2>Модели</h2><p>Управляй AI-провайдерами и инструментами поиска. Секреты остаются в защищённом хранилище, когда оно доступно.</p></div>
-              <ModelTab formData={formData} setFormData={setFormData} errors={showValidation ? modelErrorsForSave : {}} runtimeChangeLocked={runtimeChangeLocked} />
+              <ModelTab
+                formData={formData}
+                setFormData={setFormData}
+                errors={showValidation ? modelErrorsForSave : {}}
+                runtimeChangeLocked={runtimeChangeLocked}
+                onSaveConnection={handleSaveConnection}
+              />
             </SettingsTabContent>
             <SettingsTabContent value="search">
               <div className="nova-settings-section-intro"><span>02 / ПОДКЛЮЧЕНИЯ</span><h2>Поиск</h2><p>Источники поиска в интернете и каталоги ресурсов.</p></div>

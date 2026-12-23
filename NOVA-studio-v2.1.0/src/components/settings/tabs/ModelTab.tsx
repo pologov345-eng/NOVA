@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { CheckCircle2, Key, Globe, Cpu, RefreshCw, FlaskConical } from "lucide-react";
+import { CheckCircle2, Key, Cpu, RefreshCw, FlaskConical, Server, Sparkles } from "lucide-react";
 import { useSettingsStore } from "../../../store/settings";
 import type { AISettings } from "../../../store/settings";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,7 @@ import {
   supportsModelCatalog,
   detectApiTypeForBaseUrl,
   testModelConnection,
+  recommendModel,
 } from "@/lib/ai/provider-config";
 import type { ApiType } from "@/lib/ai/provider-config";
 import { useT } from "../../../i18n";
@@ -97,6 +98,7 @@ interface ModelTabProps {
   setFormData: (v: AISettings) => void;
   errors?: ModelFieldErrors;
   runtimeChangeLocked?: boolean;
+  onSaveConnection?: (settings: AISettings) => boolean;
 }
 
 export function ModelTab({
@@ -104,6 +106,7 @@ export function ModelTab({
   setFormData,
   errors = {},
   runtimeChangeLocked = false,
+  onSaveConnection,
 }: ModelTabProps) {
   const t = useT();
   const secretStorageStatus = useApiSecretStorageStatusStore((state) => state.status);
@@ -146,6 +149,8 @@ export function ModelTab({
   const [isTestingModel, setIsTestingModel] = useState(false);
   const [modelTestResult, setModelTestResult] = useState<string | null>(null);
   const [modelTestError, setModelTestError] = useState<string | null>(null);
+  const [connectionSaveStatus, setConnectionSaveStatus] = useState<string | null>(null);
+
   const [isCheckingLocalCliHost, setIsCheckingLocalCliHost] = useState(
     !localCliHostObservation,
   );
@@ -216,7 +221,14 @@ export function ModelTab({
       setModels(ids);
       setFetchFailed(false);
       setFetchError(null);
-      if (!formData.model.trim() && ids[0]) setFormData({ ...formData, model: ids[0] });
+      if ((formData.modelSelectionMode ?? "automatic") === "automatic") {
+        const recommended = recommendModel(ids, formData.apiType, "coding");
+        if (recommended && recommended !== formData.model) {
+          setFormData({ ...formData, model: recommended });
+        }
+      } else if (!formData.model.trim() && ids[0]) {
+        setFormData({ ...formData, model: ids[0] });
+      }
       setModelCache({
         models: ids,
         apiType: formData.apiType,
@@ -247,6 +259,7 @@ export function ModelTab({
     clearModelCache,
     canFetchModelCatalog,
     formData.model,
+    formData.modelSelectionMode,
     setFormData,
   ]);
 
@@ -288,6 +301,12 @@ export function ModelTab({
       setModels(cached.models);
       setFetchFailed(false);
       setFetchError(null);
+      if ((formData.modelSelectionMode ?? "automatic") === "automatic") {
+        const recommended = recommendModel(cached.models, formData.apiType, "coding");
+        if (recommended && recommended !== formData.model) {
+          setFormData({ ...formData, model: recommended });
+        }
+      }
       setIsLoading(false);
       setIsRefreshing(false);
       return;
@@ -305,6 +324,9 @@ export function ModelTab({
     formData.apiType,
     formData.apiBaseUrl,
     formData.apiKey,
+    formData.model,
+    formData.modelSelectionMode,
+    setFormData,
     fetchModels,
     canFetchModelCatalog,
   ]);
@@ -343,6 +365,45 @@ export function ModelTab({
     }
   };
 
+  const selectedProvider = API_PROVIDER_PRESETS.find(
+    (preset) =>
+      preset.apiType === formData.apiType &&
+      preset.baseUrl.replace(/\/+$/, "") === formData.apiBaseUrl.replace(/\/+$/, ""),
+  );
+  const selectedProviderId = selectedProvider?.id ?? (formData.apiBaseUrl.trim() ? "custom" : "");
+  const isLocalProvider = selectedProvider?.category === "local";
+  const modelSelectionMode = formData.modelSelectionMode ?? "automatic";
+
+  const handleProviderChange = (id: string) => {
+    clearModelTestRecord();
+    setConnectionSaveStatus(null);
+    setModelTestResult(null);
+    setModelTestError(null);
+    if (id === "custom") {
+      setFormData({
+        ...formData,
+        runtime: "api",
+        modelSelectionMode: "automatic",
+      });
+      return;
+    }
+    const preset = API_PROVIDER_PRESETS.find((item) => item.id === id);
+    if (!preset) return;
+    setFormData({
+      ...formData,
+      runtime: "api",
+      apiType: preset.apiType,
+      apiBaseUrl: preset.baseUrl,
+      apiKey: preset.category === "local" ? "" : formData.apiKey,
+      model: preset.defaultModel ?? "",
+      modelSelectionMode: "automatic",
+    });
+    setModels([]);
+    setFetchFailed(true);
+    setFetchError(null);
+    clearModelCache();
+  };
+
   const handleApiTypeChange = (v: string) => {
     clearModelTestRecord();
     const apiType = v as ApiType;
@@ -379,58 +440,32 @@ export function ModelTab({
   return (
     <>
       {showRuntimeSettings ? (
-        <div className="space-y-2">
+        <div className="nova-runtime-choice">
           <Label>{t.settings.runtime.label}</Label>
           <CapsuleGroup
             label={t.settings.runtime.label}
             value={formData.runtime}
-            onChange={(value) =>
-              setFormData({
-                ...formData,
-                runtime: value as AISettings["runtime"],
-              })
-            }
+            onChange={(value) => setFormData({ ...formData, runtime: value as AISettings["runtime"] })}
             disabled={runtimeChangeLocked}
             options={[
               { value: "api", label: t.settings.runtime.api },
               ...(localAgentsSupported || formData.runtime === "localCli"
-                ? [
-                    {
-                      value: "localCli",
-                      label: t.settings.runtime.localCli,
-                    },
-                  ]
+                ? [{ value: "localCli", label: t.settings.runtime.localCli }]
                 : []),
             ]}
           />
           <p className="text-xs text-muted-foreground">
-            {runtimeChangeLocked
-              ? t.settings.runtime.stopFirst
-              : t.settings.runtime.hint}
+            {runtimeChangeLocked ? t.settings.runtime.stopFirst : t.settings.runtime.hint}
           </p>
           {showCapabilityNotice ? (
-            <div
-              className="flex items-center justify-between gap-2 rounded-md border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground"
-              role={localAgentCapability === "error" ? "alert" : "status"}
-              aria-live="polite"
-            >
+            <div className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-xs text-muted-foreground" role={localAgentCapability === "error" ? "alert" : "status"}>
               <span>
-                {localAgentCapability === "loading"
-                  ? t.settings.localCli.scanning
-                  : localAgentCapability === "unsupported"
-                    ? t.settings.localCli.desktopOnly
-                    : t.settings.localCli.unavailable}
+                {localAgentCapability === "loading" ? t.settings.localCli.scanning :
+                  localAgentCapability === "unsupported" ? t.settings.localCli.desktopOnly : t.settings.localCli.unavailable}
               </span>
               {localAgentCapability !== "loading" ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="h-7 shrink-0 px-2 text-xs"
-                  onClick={() => void inspectLocalCliHost(true)}
-                >
-                  <RefreshCw size={13} aria-hidden="true" />
-                  {t.settings.localCli.rescan}
+                <Button type="button" size="sm" variant="ghost" className="h-7 shrink-0 px-2 text-xs" onClick={() => void inspectLocalCliHost(true)}>
+                  <RefreshCw size={13} aria-hidden="true" /> {t.settings.localCli.rescan}
                 </Button>
               ) : null}
             </div>
@@ -440,434 +475,266 @@ export function ModelTab({
 
       {formData.runtime === "localCli" ? (
         localAgentsSupported ? (
-          <LocalAgentSettings
-            value={formData.localAgent}
-            onChange={(localAgent) => setFormData({ ...formData, localAgent })}
-            supported
-            runtimeChangeLocked={runtimeChangeLocked}
-          />
+          <LocalAgentSettings value={formData.localAgent} onChange={(localAgent) => setFormData({ ...formData, localAgent })} supported runtimeChangeLocked={runtimeChangeLocked} />
         ) : null
       ) : (
-        <>
-          <details className="nova-advanced-api-settings">
-            <summary>Расширенные настройки</summary>
-            <div className="nova-advanced-api-settings-content">
+        <div className="nova-provider-setup">
           <div className="space-y-2">
-            <Label htmlFor="apiType">
-              <Cpu size={16} className="inline mr-1" />
-              {t.settings.apiType?.label ?? "Тип API"}
-            </Label>
-            <Select
-              value={formData.apiType}
-              onValueChange={handleApiTypeChange}
-            >
-              <SelectTrigger id="apiType" className="w-full">
-                <SelectValue />
+            <Label htmlFor="apiProvider">Провайдер</Label>
+            <Select value={selectedProviderId} onValueChange={handleProviderChange}>
+              <SelectTrigger id="apiProvider" className="w-full">
+                <SelectValue placeholder="Выбери провайдера" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="openai-compatible">
-                  {t.settings.apiType.openaiCompatible}{" "}
-                  <span className="text-blue-500">/v1/chat/completions</span>
-                </SelectItem>
-                <SelectItem value="openai">
-                  {t.settings.apiType.openai} <span className="text-indigo-500">/v1/responses</span>
-                </SelectItem>
-                <SelectItem value="anthropic">
-                  {t.settings.apiType.anthropic} <span className="text-amber-500">/v1/messages</span>
-                </SelectItem>
-                <SelectItem value="google">
-                  {t.settings.apiType.google} <span className="text-rose-500">/v1beta/models</span>
-                </SelectItem>
+                {API_PROVIDER_PRESETS.filter((preset) => preset.category === "cloud").map((preset) => (
+                  <SelectItem key={preset.id} value={preset.id}>{preset.label}</SelectItem>
+                ))}
+                <SelectItem value="ollama">Ollama</SelectItem>
+                <SelectItem value="lm-studio">LM Studio</SelectItem>
+                <SelectItem value="custom">Другой API</SelectItem>
               </SelectContent>
             </Select>
-            <p className="text-xs text-muted-foreground">
-              {t.settings.apiType?.hint ?? "Выберите формат API вашего провайдера."}
-            </p>
+            {selectedProvider?.category === "local" ? (
+              <p className="nova-provider-hint">Локальная модель остаётся на этом компьютере. Ключ не нужен. NOVA проверит Ollama или LM Studio и загрузит их список моделей.</p>
+            ) : selectedProvider ? (
+              <p className="nova-provider-hint">NOVA подключится к выбранному провайдеру и получит список доступных именно ему моделей.</p>
+            ) : (
+              <p className="nova-provider-hint">Выбери облачного провайдера или локальный сервер. NOVA сама настроит формат подключения.</p>
+            )}
           </div>
 
-          {formData.apiType === "openai-compatible" ? (
+          {!isLocalProvider ? (
             <div className="space-y-2">
-              <Label htmlFor="apiProviderPreset">{t.settings.apiProfiles.presetLabel}</Label>
-              <Select
-                value={
-                  API_PROVIDER_PRESETS.find(
-                    (preset) => preset.baseUrl && preset.baseUrl === formData.apiBaseUrl,
-                  )?.id ?? "custom"
-                }
-                onValueChange={(id) => {
-                  const preset = API_PROVIDER_PRESETS.find((item) => item.id === id);
-                  if (preset) {
-                    setFormData({ ...formData, apiBaseUrl: preset.baseUrl });
-                  }
+              <Label htmlFor="apiKey"><Key size={16} className="inline mr-1" />Ключ API</Label>
+              <Input
+                id="apiKey"
+                type="password"
+                value={formData.apiKey}
+                aria-invalid={Boolean(errors.apiKey)}
+                aria-describedby={errors.apiKey ? "apiKey-error" : "apiKey-hint"}
+                onChange={(event) => {
+                  clearModelTestRecord();
+                  setConnectionSaveStatus(null);
+                  setModelTestResult(null);
+                  setModelTestError(null);
+                  setFormData({ ...formData, apiKey: event.target.value });
                 }}
-              >
-                <SelectTrigger id="apiProviderPreset" className="w-full">
-                  <SelectValue placeholder={t.settings.apiProfiles.selectProvider} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="custom">{t.settings.apiProfiles.customProvider}</SelectItem>
-                  {API_PROVIDER_PRESETS.map((preset) => (
-                    <SelectItem key={preset.id} value={preset.id}>
-                      {preset.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-xs text-muted-foreground">
-                {t.settings.apiProfiles.presetHint}
-              </p>
+                placeholder={selectedProvider?.id === "anthropic" ? "sk-ant-…" : selectedProvider?.id === "google" ? "AIza…" : "Вставь API-ключ"}
+              />
+              <p id="apiKey-hint" className="nova-provider-hint">Ключ сохраняется в хранилище NOVA. Не отправляй его в чат.</p>
+              {errors.apiKey && <p id="apiKey-error" role="alert" className="text-xs text-destructive">{errors.apiKey}</p>}
             </div>
           ) : null}
+
+          <div className="nova-model-mode-section">
+            <div className="nova-model-mode-heading">
+              <div>
+                <Label>Выбор модели</Label>
+                <p className="nova-provider-hint">В автоматическом режиме NOVA выбирает подходящую модель из каталога этого провайдера.</p>
+              </div>
+              <CapsuleGroup
+                label="Режим выбора модели"
+                value={modelSelectionMode}
+                onChange={(value) => {
+                  setConnectionSaveStatus(null);
+                  setFormData({ ...formData, modelSelectionMode: value as AISettings["modelSelectionMode"] });
+                }}
+                options={[
+                  { value: "automatic", label: "Автоматически" },
+                  { value: "manual", label: "Вручную" },
+                ]}
+              />
+            </div>
+
+            {modelSelectionMode === "automatic" ? (
+              <div className="nova-auto-model-card">
+                <div>
+                  <span className="nova-auto-model-caption">ВЫБРАНО NOVA</span>
+                  <strong>{isLoading ? "Подбираю модель…" : formData.model || (selectedProvider?.defaultModel ?? "Ожидаю каталог провайдера")}</strong>
+                  <small>
+                    {isLoading ? "Получаю доступные модели" :
+                      formData.model ? "Рекомендация для разработки и проектирования" :
+                      !selectedProvider ? "Сначала выбери провайдера" :
+                      !canFetchModelCatalog ? "У провайдера нет публичного каталога. Укажи модель вручную." :
+                      "Модель появится автоматически после подключения"}
+                  </small>
+                </div>
+                {isLoading ? <RefreshCw className="animate-spin" size={16} /> : <Sparkles size={17} />}
+              </div>
+            ) : (
+              <div className="space-y-2">
+                <Label htmlFor="model">Модель</Label>
+                {showDropdown ? (
+                  <Select
+                    value={formData.model}
+                    onValueChange={(value) => {
+                      clearModelTestRecord();
+                      setConnectionSaveStatus(null);
+                      setModelTestResult(null);
+                      setModelTestError(null);
+                      setFormData({ ...formData, model: value, modelSelectionMode: "manual" });
+                    }}
+                  >
+                    <SelectTrigger id="model" className="w-full"><SelectValue placeholder="Выбери модель из списка" /></SelectTrigger>
+                    <SelectContent>
+                      {displayModels.map((model) => <SelectItem key={model} value={model}>{model}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                ) : (
+                  <Input
+                    id="model"
+                    value={formData.model}
+                    onChange={(event) => {
+                      clearModelTestRecord();
+                      setConnectionSaveStatus(null);
+                      setModelTestResult(null);
+                      setModelTestError(null);
+                      setFormData({ ...formData, model: event.target.value, modelSelectionMode: "manual" });
+                    }}
+                    placeholder="Идентификатор модели"
+                  />
+                )}
+              </div>
+            )}
+
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" size="sm" onClick={() => void fetchModels()} disabled={isLoading || !canFetchModelCatalog || !formData.apiBaseUrl.trim() || (!formData.apiKey.trim() && !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))}>
+                <RefreshCw size={14} className={cn("mr-2", isRefreshing && "animate-spin")} />
+                {isLoading ? "Обновляю список…" : "Обновить модели"}
+              </Button>
+              <Button type="button" variant="outline" size="sm" onClick={() => void runModelTest()} disabled={isTestingModel || !formData.apiBaseUrl.trim() || !formData.model.trim() || (!formData.apiKey.trim() && !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))}>
+                <FlaskConical size={14} className={cn("mr-2", isTestingModel && "animate-pulse")} />
+                {isTestingModel ? "Проверяю…" : "Проверить модель"}
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                onClick={() => {
+                  const saved = onSaveConnection?.(formData) ?? false;
+                  setConnectionSaveStatus(saved ? "Подключение сохранено" : "Не удалось сохранить. Проверь ключ и адрес провайдера.");
+                }}
+                disabled={!onSaveConnection || !formData.apiBaseUrl.trim() || (!formData.apiKey.trim() && !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))}
+              >
+                <Key size={14} className="mr-2" /> Сохранить подключение
+              </Button>
+            </div>
+
+            {connectionSaveStatus && <p role="status" className="nova-provider-feedback">{connectionSaveStatus}</p>}
+            {fetchError && (
+              <p role="alert" className="text-xs text-destructive break-words">
+                {isLocalProvider ? "Локальный сервер не отвечает. Запусти Ollama или LM Studio и повтори подключение." : `${t.settings.connectionFailed}: ${fetchError}`}
+              </p>
+            )}
+            {!fetchFailed && models.length > 0 && (
+              <p role="status" className="nova-provider-feedback">Найдено моделей: {models.length}. {modelSelectionMode === "automatic" ? "NOVA выбрала наиболее подходящую." : "Можно выбрать вручную."}</p>
+            )}
+            {modelTestResult && <p role="status" className="nova-model-test-result"><CheckCircle2 size={14} /> Модель ответила: «{modelTestResult}»</p>}
+            {modelTestError && <p role="alert" className="nova-model-test-error">{modelTestError}</p>}
+          </div>
+
+          <details className="nova-advanced-api-settings">
+            <summary>Другой API и расширенные настройки</summary>
+            <div className="nova-advanced-api-settings-content">
+              <div className="space-y-2">
+                <Label htmlFor="apiType">Формат API</Label>
+                <Select value={formData.apiType} onValueChange={handleApiTypeChange}>
+                  <SelectTrigger id="apiType" className="w-full"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="openai-compatible">OpenAI Compatible</SelectItem>
+                    <SelectItem value="openai">OpenAI Responses</SelectItem>
+                    <SelectItem value="anthropic">Anthropic Messages</SelectItem>
+                    <SelectItem value="google">Google Gemini</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="apiBaseUrl">Адрес API</Label>
+                <Input
+                  id="apiBaseUrl"
+                  value={formData.apiBaseUrl}
+                  aria-invalid={Boolean(errors.apiBaseUrl)}
+                  onChange={(event) => {
+                    clearModelTestRecord();
+                    const apiBaseUrl = event.target.value;
+                    const detectedApiType = detectApiTypeForBaseUrl(apiBaseUrl);
+                    setFormData({
+                      ...formData,
+                      apiBaseUrl,
+                      ...(detectedApiType ? { apiType: detectedApiType } : {}),
+                    });
+                    setModelTestResult(null);
+                    setModelTestError(null);
+                  }}
+                  placeholder={DEFAULT_BASE_URLS[formData.apiType]}
+                />
+                {errors.apiBaseUrl && <p role="alert" className="text-xs text-destructive">{errors.apiBaseUrl}</p>}
+                <p className="text-xs text-muted-foreground break-all">{resolveBaseURL(formData.apiBaseUrl || DEFAULT_BASE_URLS[formData.apiType], formData.apiType) + API_ENDPOINTS[formData.apiType]}</p>
+              </div>
             </div>
           </details>
 
           <details className="nova-saved-connections">
             <summary>Сохранённые подключения</summary>
             <div className="nova-saved-connections-content">
-          <div className="space-y-2 rounded-md border border-border p-3">
-            <Label htmlFor="apiProfile">{t.settings.apiProfiles.savedConnections}</Label>
-            <div className="flex gap-2">
-              <Select
-                value={selectedProfileId}
-                onValueChange={(id) => {
-                  clearModelTestRecord();
-                  const profile = apiProfiles.find((item) => item.id === id);
-                  if (!profile) return;
-                  setSelectedProfileId(id);
-                  setProfileName(profile.name);
-                  setFormData({
-                    ...formData,
-                    runtime: "api",
-                    apiType: profile.apiType,
-                    apiBaseUrl: profile.apiBaseUrl,
-                    model: profile.model,
-                    apiKey: profile.apiKey ?? "",
-                  });
-                  setModels([]);
-                  setFetchFailed(true);
-                  clearModelCache();
-                }}
-              >
-                <SelectTrigger id="apiProfile" className="w-full">
-                  <SelectValue placeholder={t.settings.apiProfiles.selectSaved} />
-                </SelectTrigger>
-                <SelectContent>
-                  {apiProfiles.map((profile) => (
-                    <SelectItem key={profile.id} value={profile.id}>
-                      {profile.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!selectedProfileId}
-                onClick={() => {
-                  setFormData({
-                    ...formData,
-                    apiProfiles: apiProfiles.filter((item) => item.id !== selectedProfileId),
-                  });
-                  setSelectedProfileId("");
-                  setProfileName("");
-                }}
-              >
-                {t.settings.apiProfiles.removeProfile}
-              </Button>
-            </div>
-            <div className="flex gap-2">
-              <Input
-                value={profileName}
-                onChange={(event) => setProfileName(event.target.value)}
-                placeholder={t.settings.apiProfiles.profileNamePlaceholder}
-                aria-label={t.settings.apiProfiles.profileNameLabel}
-              />
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={!profileName.trim() || !formData.apiBaseUrl.trim()}
-                onClick={() => {
-                  const profile = {
-                    id:
-                      selectedProfileId ||
-                      (typeof crypto !== "undefined" && "randomUUID" in crypto
-                        ? crypto.randomUUID()
-                        : `${Date.now()}-${Math.random().toString(36).slice(2)}`),
-                    name: profileName.trim(),
-                    apiType: formData.apiType,
-                    apiBaseUrl: formData.apiBaseUrl,
-                    model: formData.model,
-                    apiKey: formData.apiKey,
-                  };
-                  setFormData({
-                    ...formData,
-                    apiProfiles: selectedProfileId
-                      ? apiProfiles.map((item) =>
-                          item.id === selectedProfileId ? profile : item,
-                        )
-                      : [...apiProfiles, profile],
-                  });
-                  setSelectedProfileId(profile.id);
-                  setProfileName("");
-                }}
-              >
-                {t.settings.apiProfiles.saveProfile}
-              </Button>
-            </div>
-            <p className="text-xs text-muted-foreground">
-              {secretStorageHint}
-            </p>
-          </div>
+              <div className="space-y-2">
+                <Label htmlFor="apiProfile">{t.settings.apiProfiles.savedConnections}</Label>
+                <div className="flex gap-2">
+                  <Select value={selectedProfileId} onValueChange={(id) => {
+                    clearModelTestRecord();
+                    const profile = apiProfiles.find((item) => item.id === id);
+                    if (!profile) return;
+                    setSelectedProfileId(id);
+                    setProfileName(profile.name);
+                    setFormData({
+                      ...formData,
+                      runtime: "api",
+                      apiType: profile.apiType,
+                      apiBaseUrl: profile.apiBaseUrl,
+                      model: profile.model,
+                      apiKey: profile.apiKey ?? "",
+                      modelSelectionMode: "manual",
+                    });
+                    setModels([]);
+                    setFetchFailed(true);
+                    clearModelCache();
+                  }}>
+                    <SelectTrigger id="apiProfile" className="w-full"><SelectValue placeholder="Выбери сохранённое подключение" /></SelectTrigger>
+                    <SelectContent>
+                      {apiProfiles.map((profile) => <SelectItem key={profile.id} value={profile.id}>{profile.name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <Button type="button" variant="outline" disabled={!selectedProfileId} onClick={() => {
+                    setFormData({ ...formData, apiProfiles: apiProfiles.filter((item) => item.id !== selectedProfileId) });
+                    setSelectedProfileId("");
+                    setProfileName("");
+                  }}>Удалить</Button>
+                </div>
+                <div className="flex gap-2">
+                  <Input value={profileName} onChange={(event) => setProfileName(event.target.value)} placeholder="Название подключения" aria-label="Название подключения" />
+                  <Button type="button" variant="secondary" disabled={!profileName.trim() || !formData.apiBaseUrl.trim()} onClick={() => {
+                    const profile = {
+                      id: selectedProfileId || (typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`),
+                      name: profileName.trim(),
+                      apiType: formData.apiType,
+                      apiBaseUrl: formData.apiBaseUrl,
+                      model: formData.model,
+                      apiKey: formData.apiKey,
+                    };
+                    setFormData({
+                      ...formData,
+                      apiProfiles: selectedProfileId
+                        ? apiProfiles.map((item) => item.id === selectedProfileId ? profile : item)
+                        : [...apiProfiles, profile],
+                    });
+                    setSelectedProfileId(profile.id);
+                    setProfileName("");
+                  }}>Сохранить профиль</Button>
+                </div>
+                <p className="text-xs text-muted-foreground">{secretStorageHint}</p>
+              </div>
             </div>
           </details>
-
-          <div className="space-y-2">
-            <Label htmlFor="apiKey">
-              <Key size={16} className="inline mr-1" />
-              {t.settings.apiKey.label} {isApiKeyOptional(formData.apiType, formData.apiBaseUrl) ? t.settings.apiKey.localOptionalSuffix : ""}
-            </Label>
-            <Input
-              id="apiKey"
-              type="password"
-              value={formData.apiKey}
-              aria-invalid={Boolean(errors.apiKey)}
-              aria-describedby={errors.apiKey ? "apiKey-error" : "apiKey-hint"}
-              onChange={(e) => {
-                clearModelTestRecord();
-                setModelTestResult(null);
-                setModelTestError(null);
-                setFormData({ ...formData, apiKey: e.target.value });
-              }}
-              placeholder="sk-..."
-            />
-            <p id="apiKey-hint" className="text-xs text-muted-foreground">
-              {isApiKeyOptional(formData.apiType, formData.apiBaseUrl) ? t.settings.apiKey.localHint : t.settings.apiKey.hint}
-            </p>
-            {errors.apiKey && (
-              <p
-                id="apiKey-error"
-                role="alert"
-                className="text-xs text-destructive"
-              >
-                {errors.apiKey}
-              </p>
-            )}
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="apiBaseUrl">
-              <Globe size={16} className="inline mr-1" />
-              {t.settings.apiBaseUrl.label}
-            </Label>
-            <Input
-              id="apiBaseUrl"
-              type="text"
-              value={formData.apiBaseUrl}
-              aria-invalid={Boolean(errors.apiBaseUrl)}
-              aria-describedby={
-                errors.apiBaseUrl ? "apiBaseUrl-error" : "apiBaseUrl-preview"
-              }
-              onChange={(e) => {
-                clearModelTestRecord();
-                const apiBaseUrl = e.target.value;
-                const detectedApiType = detectApiTypeForBaseUrl(apiBaseUrl);
-                setFormData({
-                  ...formData,
-                  apiBaseUrl,
-                  ...(detectedApiType && detectedApiType !== formData.apiType
-                    ? { apiType: detectedApiType, model: "" }
-                    : {}),
-                });
-                setModelTestResult(null);
-                setModelTestError(null);
-              }}
-              placeholder={DEFAULT_BASE_URLS[formData.apiType]}
-            />
-            <p
-              id="apiBaseUrl-preview"
-              className="text-xs text-muted-foreground break-all"
-            >
-              {t.settings.apiBaseUrl.preview}:{" "}
-              {resolveBaseURL(
-                formData.apiBaseUrl || DEFAULT_BASE_URLS[formData.apiType],
-                formData.apiType,
-              ) + API_ENDPOINTS[formData.apiType]}
-            </p>
-            {errors.apiBaseUrl && (
-              <p
-                id="apiBaseUrl-error"
-                role="alert"
-                className="text-xs text-destructive"
-              >
-                {errors.apiBaseUrl}
-              </p>
-            )}
-          </div>
-
-          <div className="space-y-2">
-            <Label htmlFor="model">
-              <Cpu size={16} className="inline mr-1" />
-              {t.settings.model.label}
-            </Label>
-            {showDropdown ? (
-              <div className="flex gap-2">
-                <Select
-                  value={formData.model}
-                  onValueChange={(v) => {
-                    clearModelTestRecord();
-                    setModelTestResult(null);
-                    setModelTestError(null);
-                    setFormData({ ...formData, model: v });
-                  }}
-                >
-                  <SelectTrigger
-                    id="model"
-                    className="w-full"
-                    aria-invalid={Boolean(errors.model)}
-                    aria-describedby={
-                      errors.model ? "model-error" : "model-hint"
-                    }
-                  >
-                    <SelectValue
-                      placeholder={t.settings.model.selectPlaceholder}
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {displayModels.map((m) => (
-                      <SelectItem key={m} value={m}>
-                        {m}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="shrink-0 size-9"
-                      aria-label={t.settings.refreshModels}
-                      onClick={(e) => {
-                        e.preventDefault();
-                        fetchModels();
-                      }}
-                      disabled={isLoading}
-                    >
-                      <RefreshCw
-                        size={14}
-                        className={cn(isRefreshing && "animate-spin")}
-                      />
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>{t.settings.refreshModels}</TooltipContent>
-                </Tooltip>
-              </div>
-            ) : (
-              <div className="flex gap-2">
-                <Input
-                  id="model"
-                  type="text"
-                  value={formData.model}
-                  aria-invalid={Boolean(errors.model)}
-                  aria-describedby={errors.model ? "model-error" : "model-hint"}
-                  onChange={(e) => {
-                    clearModelTestRecord();
-                    setModelTestResult(null);
-                    setModelTestError(null);
-                    setFormData({ ...formData, model: e.target.value });
-                  }}
-                  placeholder={t.settings.model.hint}
-                  className="flex-1"
-                />
-                {canFetchModelCatalog && formData.apiBaseUrl && (formData.apiKey.trim() || isApiKeyOptional(formData.apiType, formData.apiBaseUrl)) && (
-                  <Tooltip>
-                    <TooltipTrigger asChild>
-                      <Button
-                        variant="outline"
-                        size="icon"
-                        className="shrink-0 size-9"
-                        aria-label={t.settings.refreshModels}
-                        onClick={(e) => {
-                          e.preventDefault();
-                          fetchModels();
-                        }}
-                        disabled={isLoading}
-                      >
-                        <RefreshCw
-                          size={14}
-                          className={cn(isRefreshing && "animate-spin")}
-                        />
-                      </Button>
-                    </TooltipTrigger>
-                    <TooltipContent>{t.settings.refreshModels}</TooltipContent>
-                  </Tooltip>
-                )}
-              </div>
-            )}
-            <p id="model-hint" className="text-xs text-muted-foreground">
-              {t.settings.model.hint}
-            </p>
-            {errors.model && (
-              <p
-                id="model-error"
-                role="alert"
-                className="text-xs text-destructive"
-              >
-                {errors.model}
-              </p>
-            )}
-            {!fetchFailed && models.length > 0 && (
-              <p role="status" className="flex items-center gap-1.5 text-xs text-emerald-600">
-                <CheckCircle2 size={14} />
-                API отвечает: получен список из {models.length} моделей.
-              </p>
-            )}
-            {fetchError && (
-              <p role="status" className="text-xs text-destructive break-words">
-                {t.settings.connectionFailed}: {fetchError}
-              </p>
-            )}
-            <div className="nova-model-test-row">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                className="w-full"
-                onClick={() => void runModelTest()}
-                disabled={isTestingModel || !formData.apiBaseUrl.trim() || !formData.model.trim() ||
-                  (!formData.apiKey.trim() && !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))}
-              >
-                <FlaskConical size={14} className={cn("mr-2", isTestingModel && "animate-pulse")} />
-                {isTestingModel ? "Отправляю тестовый запрос…" : "Проверить ответ модели"}
-              </Button>
-            </div>
-            {modelTestResult && (
-              <p role="status" className="nova-model-test-result">
-                <CheckCircle2 size={14} /> Модель ответила: «{modelTestResult}»
-              </p>
-            )}
-            {modelTestError && <p role="alert" className="nova-model-test-error">{modelTestError}</p>}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="w-full"
-              onClick={() => void fetchModels()}
-              disabled={
-                isLoading ||
-                !formData.apiBaseUrl.trim() ||
-                (!formData.apiKey.trim() &&
-                  !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))
-              }
-            >
-              <RefreshCw size={14} className={cn("mr-2", isLoading && "animate-spin")} />
-              {isLoading ? "Загружаю список…" : "Обновить список моделей"}
-            </Button>
-            <p className="text-xs text-muted-foreground">
-              Загружается каталог моделей провайдера. Проверка генерации запускается отдельной кнопкой и отправляет короткий запрос.
-            </p>
-          </div>
-        </>
+        </div>
       )}
     </>
   );
