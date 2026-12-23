@@ -281,9 +281,11 @@ export function ModelTab({
     let previousKiloSecret: string | null = null;
     const previousActiveKey = formData.apiKey;
     let activeSecretCleared = false;
+    let newKiloOAuthCreated = false;
     try {
       previousKiloSecret = await getKiloOAuthSecret();
       await connectKiloOAuth();
+      newKiloOAuthCreated = true;
       // Force one fresh Keychain read and refresh if needed before accepting
       // the connection as saved in settings.
       const accessToken = await getKiloOAuthAccessToken();
@@ -323,6 +325,11 @@ export function ModelTab({
       setKiloOAuthStatus("Вход выполнен. NOVA получает временные токены автоматически и обновляет их во время длинных задач.");
       clearModelCache();
     } catch (error) {
+      // Revoke only the grant created by this attempt. Never revoke the previous
+      // account's token while rolling back a failed login.
+      if (newKiloOAuthCreated) {
+        await disconnectKiloOAuth().catch(() => undefined);
+      }
       // Restore both credentials if Settings rejected the new connection.
       try {
         if (previousKiloSecret) {

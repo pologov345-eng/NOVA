@@ -28,6 +28,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
   disconnectKiloOAuthMock.mockReset();
+  Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
 });
 
 function hostCache(status: "supported" | "unsupported" | "error" | null) {

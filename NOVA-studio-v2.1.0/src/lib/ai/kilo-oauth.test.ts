@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   connectKiloOAuth,
   createKiloOAuthTokenManager,
+  disconnectKiloOAuth,
   type KiloOAuthCredentials,
   type KiloOAuthDependencies,
 } from "./kilo-oauth";
