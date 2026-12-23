@@ -314,12 +314,14 @@ export async function saveActiveApiSecret(secret: string): Promise<SecretStorage
   const normalized = secret.trim();
   if (normalized) {
     await setApiSecret(ACTIVE_API_SECRET_ACCOUNT, normalized);
-    const stored = await getApiSecret(ACTIVE_API_SECRET_ACCOUNT);
-    if (stored !== normalized) throw new Error("API key verification failed after saving.");
   } else {
     await deleteApiSecret(ACTIVE_API_SECRET_ACCOUNT);
-    const stored = await getApiSecret(ACTIVE_API_SECRET_ACCOUNT);
-    if (stored !== null) throw new Error("API key could not be cleared.");
+  }
+  // Bypass the in-memory cache so native verification reads the OS key store.
+  nativeSecretCache.delete(ACTIVE_API_SECRET_ACCOUNT);
+  const stored = await getApiSecret(ACTIVE_API_SECRET_ACCOUNT);
+  if (stored !== (normalized || null)) {
+    throw new Error(normalized ? "API key verification failed after saving." : "API key could not be cleared.");
   }
   const status: SecretStorageStatus = isNativeDesktopHost() ? "secure" : "browser";
   setStorageStatus(status);
