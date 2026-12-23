@@ -393,3 +393,18 @@
 .nova-search-explainer p { margin:0; color:#aaa; font-size:11px; line-height:1.55; }
 .nova-provider-link { display:inline-flex; align-items:center; gap:4px; color:#ddd; font-size:11px; text-decoration:underline; text-decoration-color:#666; text-underline-offset:3px; }
 .nova-provider-link:hover { color:#fff; }
+
+
+/* Monochrome status accents: remove saturated status colors from the workspace UI while preserving their labels and icons. */
+.nova-shell-v2 :is([class*="text-emerald-"],[class*="text-green-"],[class*="text-lime-"],[class*="text-amber-"],[class*="text-yellow-"],[class*="text-red-"],[class*="text-rose-"],[class*="text-orange-"],[class*="text-destructive"]),
+.nova-settings-dialog :is([class*="text-emerald-"],[class*="text-green-"],[class*="text-lime-"],[class*="text-amber-"],[class*="text-yellow-"],[class*="text-red-"],[class*="text-rose-"],[class*="text-orange-"],[class*="text-destructive"]) {
+  color: #d0d0d0 !important;
+}
+.nova-shell-v2 :is([class*="bg-emerald-"],[class*="bg-green-"],[class*="bg-lime-"],[class*="bg-amber-"],[class*="bg-yellow-"],[class*="bg-red-"],[class*="bg-rose-"],[class*="bg-orange-"],[class*="bg-destructive"]),
+.nova-settings-dialog :is([class*="bg-emerald-"],[class*="bg-green-"],[class*="bg-lime-"],[class*="bg-amber-"],[class*="bg-yellow-"],[class*="bg-red-"],[class*="bg-rose-"],[class*="bg-orange-"],[class*="bg-destructive"]) {
+  background-color: rgba(255,255,255,.07) !important;
+}
+.nova-shell-v2 :is([class*="border-emerald-"],[class*="border-green-"],[class*="border-lime-"],[class*="border-amber-"],[class*="border-yellow-"],[class*="border-red-"],[class*="border-rose-"],[class*="border-orange-"],[class*="border-destructive"]),
+.nova-settings-dialog :is([class*="border-emerald-"],[class*="border-green-"],[class*="border-lime-"],[class*="border-amber-"],[class*="border-yellow-"],[class*="border-red-"],[class*="border-rose-"],[class*="border-orange-"],[class*="border-destructive"]) {
+  border-color: #484848 !important;
+}

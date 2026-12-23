@@ -1,3 +1,5 @@
+import { en } from "./en";
+
 export const zh = {
   app: {
     loading: "加载中...",
