@@ -194,7 +194,8 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
   // ── config (read-only) ──
   private readonly apiType: ApiType;
   private readonly apiBaseUrl: string;
-  private readonly apiKey: string;
+  private apiKey: string;
+  private readonly resolveApiKey?: GeneratorOptions["resolveApiKey"];
   private readonly model: string;
   private readonly systemPrompt: string;
   private readonly maxIterations: number;
@@ -251,6 +252,7 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
     this.apiType = options.apiType ?? "openai-compatible";
     this.apiBaseUrl = options.apiBaseUrl;
     this.apiKey = options.apiKey;
+    this.resolveApiKey = options.resolveApiKey;
     this.model = options.model;
     this.systemPrompt = options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
     this.maxIterations = resolveGenerationIterationLimit(options.maxIterations);
@@ -1114,6 +1116,15 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
   ): Promise<Message> {
     for (let attempt = 0; ; attempt++) {
       try {
+        if (this.resolveApiKey) {
+          const freshApiKey = await this.resolveApiKey();
+          if (!freshApiKey.trim()) {
+            throw new Error("The OAuth provider did not return an access token.");
+          }
+          // Resolve the credential before every provider iteration so rotating
+          // OAuth tokens remain valid through long multi-step work sessions.
+          this.apiKey = freshApiKey;
+        }
         return await this.requestAI(messages, instructions);
       } catch (err: any) {
         if (!this.isRetryableError(err) || attempt >= this.maxRetries)

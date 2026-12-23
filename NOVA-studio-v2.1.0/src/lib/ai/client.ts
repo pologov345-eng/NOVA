@@ -42,6 +42,7 @@ export function createOpenAIGenerator(
     | "initialSkillContext"
     | "prepareInitializedProject"
     | "projectPermissionSession"
+    | "resolveApiKey"
     | "onProjectPermissionAuthorityChange"
     | "onProjectPermissionRequestFinished"
   >,

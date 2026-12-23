@@ -346,6 +346,8 @@ export interface GeneratorOptions {
   apiBaseUrl: string;
   apiKey: string;
   model: string;
+  /** Optional per-request credential resolver for rotating OAuth access tokens. */
+  resolveApiKey?: () => Promise<string>;
   systemPrompt?: string;
   initialFiles?: ProjectFiles;
   /** Caller-selected tool/model iteration budget; defaults to 64 and is capped at 128. */

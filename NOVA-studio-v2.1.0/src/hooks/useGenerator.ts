@@ -2539,6 +2539,11 @@ export function useGenerator({
         bypassEnabled: permissionBrokerBypassEnabled,
       });
       const generatorExtras = {
+        resolveApiKey:
+          providerOverride?.authMode === "kiloOAuth"
+            ? async () =>
+                (await import("../lib/ai/kilo-oauth")).getKiloOAuthAccessToken()
+            : undefined,
         getCurrentProjectFiles: () => {
           flushPendingSandpackFileChanges(generatorConversationId);
           return (
