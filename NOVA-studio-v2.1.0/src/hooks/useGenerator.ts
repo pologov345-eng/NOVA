@@ -66,9 +66,11 @@ import {
 } from "../lib/ai/run-guard";
 import { getT, getResolvedLocale } from "../i18n";
 import {
+  fetchModelList,
   inferModelTaskFromPrompt,
   isApiKeyOptional,
   recommendModel,
+  supportsModelCatalog,
 } from "../lib/ai/provider-config";
 import type { McpRuntimeBundle } from "../lib/mcp/runtime";
 import type {
@@ -3917,17 +3919,48 @@ export function useGenerator({
           : "";
         if (!isCurrentRun()) return;
         const currentAISettings = useSettingsStore.getState().ai;
-        const cachedModels = useSettingsStore.getState().modelCache;
+        let cachedModels = useSettingsStore.getState().modelCache;
         let modelForThisTask = currentAISettings.model;
         const useAutomaticModel =
           currentAISettings.runtime === "api" &&
           (currentAISettings.modelSelectionMode ?? "automatic") === "automatic";
-        const providerCatalogMatches =
-          cachedModels?.apiType === currentAISettings.apiType &&
-          cachedModels.apiBaseUrl.replace(/\/+$/, "") ===
-            currentAISettings.apiBaseUrl.replace(/\/+$/, "") &&
-          cachedModels.apiKey === currentAISettings.apiKey;
-        if (useAutomaticModel && providerCatalogMatches && cachedModels) {
+        const matchesCurrentProvider = (cache: typeof cachedModels) =>
+          Boolean(
+            cache &&
+            cache.apiType === currentAISettings.apiType &&
+            cache.apiBaseUrl.replace(/\/+$/, "") ===
+              currentAISettings.apiBaseUrl.replace(/\/+$/, "") &&
+            cache.apiKey === currentAISettings.apiKey,
+          );
+        if (
+          useAutomaticModel &&
+          !matchesCurrentProvider(cachedModels) &&
+          currentAISettings.apiBaseUrl.trim() &&
+          (currentAISettings.apiKey.trim() ||
+            isApiKeyOptional(currentAISettings.apiType, currentAISettings.apiBaseUrl)) &&
+          supportsModelCatalog(currentAISettings.apiType, currentAISettings.apiBaseUrl)
+        ) {
+          try {
+            const models = await fetchModelList(
+              currentAISettings.apiType,
+              currentAISettings.apiBaseUrl,
+              currentAISettings.apiKey,
+            );
+            if (!isCurrentRun()) return;
+            if (models.length > 0) {
+              useSettingsStore.getState().setModelCache({
+                models,
+                apiType: currentAISettings.apiType,
+                apiBaseUrl: currentAISettings.apiBaseUrl,
+                apiKey: currentAISettings.apiKey,
+              });
+              cachedModels = useSettingsStore.getState().modelCache;
+            }
+          } catch {
+            // A provider catalogue outage must not block a request that has a saved model.
+          }
+        }
+        if (useAutomaticModel && matchesCurrentProvider(cachedModels) && cachedModels) {
           modelForThisTask =
             recommendModel(
               cachedModels.models,
