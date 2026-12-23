@@ -131,9 +131,14 @@ describe("ModelTab local-agent capability", () => {
       localCliObservationCache: hostCache("unsupported"),
     });
 
+    function StatefulModelTab() {
+      const [formData, updateFormData] = useState<AISettings>(aiDefaults);
+      return <ModelTab formData={formData} setFormData={updateFormData} />;
+    }
+
     render(
       <TooltipProvider>
-        <ModelTab formData={aiDefaults} setFormData={vi.fn()} />
+        <StatefulModelTab />
       </TooltipProvider>,
     );
 
