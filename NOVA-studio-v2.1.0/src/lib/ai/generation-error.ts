@@ -32,7 +32,8 @@ const KIND_PATTERNS: Array<{
   {
     kind: "network",
     retryable: true,
-    pattern: /network|fetch|timeout|timed out|failed to fetch/i,
+    pattern:
+      /network|fetch|timeout|timed out|failed to fetch|ECONNRESET|ECONNREFUSED|ENOTFOUND|socket hang up|connection reset|connection refused|DNS/i,
   },
   {
     kind: "tool",

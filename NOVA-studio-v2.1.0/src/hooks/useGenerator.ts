@@ -5014,8 +5014,35 @@ export function useGenerator({
     setLastError(null);
     setIsThinkingStreaming(false);
     setIsGenerating(true);
+    let continueProviderRoute: ProviderRouteSelection | null = null;
     try {
-      const generator = await getGenerator();
+      const continueAISettings = useSettingsStore.getState().ai;
+      const lastUserRequest = [...(runConversation?.messages ?? [])]
+        .reverse()
+        .find((message) => message.role === "user" && !message.metadata?.origin);
+      continueProviderRoute =
+        continueAISettings.runtime === "api"
+          ? await selectProviderForTask({
+              settings: continueAISettings,
+              prompt: lastUserRequest ? userMessageTextForDraft(lastUserRequest) : "",
+            })
+          : null;
+      if (!isCurrentRun()) return;
+      if (continueProviderRoute) {
+        const methodLabel =
+          continueProviderRoute.method === "automatic"
+            ? "автовыбор NOVA"
+            : continueProviderRoute.method === "fallback"
+              ? "модель из настроек"
+              : "ручной режим";
+        setSelectedModelSummary(
+          `${continueProviderRoute.connection.name} · ${continueProviderRoute.model} · ${methodLabel}`,
+        );
+      }
+      const generator = await getGenerator(
+        continueProviderRoute?.model,
+        continueProviderRoute?.connection,
+      );
       if (!isCurrentRun()) return;
       if (generator) {
         const storeState = useConversationStore.getState();
@@ -5054,6 +5081,9 @@ export function useGenerator({
           true,
         );
         if (!isCurrentRun()) return;
+        if (continueProviderRoute) {
+          recordProviderConnectionSuccess(continueProviderRoute.connection);
+        }
         scheduleAutomaticDesignReview(
           result,
           runConversationId,
@@ -5063,6 +5093,10 @@ export function useGenerator({
       }
     } catch (err: any) {
       if (!isCurrentRun()) return;
+      const failureKind = providerFailureKind(err);
+      if (continueProviderRoute && failureKind) {
+        recordProviderConnectionFailure(continueProviderRoute.connection, failureKind);
+      }
       console.error("Error continuing:", err);
       if (err?.name !== "AbortError") {
         appendGenerationError(err);
