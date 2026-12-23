@@ -35,6 +35,10 @@ vi.mock("../lib/skills/tool-handler", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/skills/tool-handler")>();
   return {
     ...actual,
+    // useGenerator builds tool handlers during setup even when the lifecycle
+    // tests only exercise optimistic message preparation. Provide the required
+    // factory explicitly so the mock keeps the same module contract.
+    createSkillToolHandler: vi.fn(() => async () => ""),
     buildSkillsPromptSection: () => "",
     buildForcedSkillsPromptSection: () => "",
   };
