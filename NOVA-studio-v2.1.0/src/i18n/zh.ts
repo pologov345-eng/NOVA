@@ -188,7 +188,6 @@ export const zh = {
         "使用模型服务商内置的搜索工具，无需额外配置 API 密钥。API 模式的网页读取使用 Jina Reader；兼容的本地 CLI 使用自身原生搜索。Pi 没有原生联网搜索，启动 Pi turn 前必须改选 Tavily、Firecrawl、Exa 或停用。",
     },
     webSearchGuide: {
-      ...en.settings.webSearchGuide,
       introTitle: "网页搜索",
       intro: "查找最新信息、文档、价格和来源页面。这是独立的搜索服务，不是 AI 模型提供商。",
       options: { disabled: "停用", builtin: "模型内置", tavily: "Tavily — AI 搜索", firecrawl: "Firecrawl — 搜索与网页读取", exa: "Exa — 语义搜索" },
@@ -203,7 +202,6 @@ export const zh = {
       links: { tavily: "Tavily 控制台和 API 密钥", firecrawl: "Firecrawl 控制台和 API 密钥", exa: "Exa 控制台和 API 密钥" },
     },
     assetSearchGuide: {
-      ...en.settings.assetSearchGuide,
       introTitle: "图片搜索",
       intro: "为网站查找照片和视觉素材。这与网页研究分开，是可选功能。",
       keyLabels: { pixabay: "Pixabay API 密钥", unsplash: "Unsplash API 密钥" },
