@@ -289,9 +289,19 @@ export async function selectProviderForTask(input: {
 
   if (settings.runtime !== "api") return null;
   if ((settings.modelSelectionMode ?? "automatic") === "manual") {
-    return active?.model.trim()
-      ? { connection: active, model: active.model, method: "manual", task }
-      : null;
+    if (!active?.model.trim()) {
+      throw Object.assign(
+        new Error("В ручном режиме укажи активного провайдера и конкретную модель в настройках NOVA."),
+        { statusCode: 400, retryable: false },
+      );
+    }
+    return { connection: active, model: active.model, method: "manual", task };
+  }
+  if (connections.length === 0) {
+    throw Object.assign(
+      new Error("Нет подключённого API-провайдера. Открой настройки модели и подключи облачный сервис или локальную модель."),
+      { statusCode: 400, retryable: false },
+    );
   }
 
   if (signal?.aborted) {

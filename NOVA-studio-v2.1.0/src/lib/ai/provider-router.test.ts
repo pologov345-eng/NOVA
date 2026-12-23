@@ -78,6 +78,21 @@ describe("provider task router", () => {
     expect(fetchModels).not.toHaveBeenCalled();
   });
 
+  it("explains when there is no configured provider connection", async () => {
+    const settings = createSettings({
+      apiKey: "",
+      apiBaseUrl: "",
+      model: "",
+      apiProfiles: [],
+    });
+
+    await expect(selectProviderForTask({
+      settings,
+      prompt: "Привет",
+      fetchModels: vi.fn(),
+    })).rejects.toMatchObject({ statusCode: 400, retryable: false });
+  });
+
   it("ignores remote connections without credentials", async () => {
     const settings = createSettings({
       apiKey: "",

@@ -1150,6 +1150,8 @@ export function useGenerator({
         .cancelUserInstructions(runConversationIdRef.current);
     runAttachmentsRef.current?.clear();
     runAttachmentsRef.current = null;
+    providerSelectionAbortRef.current?.abort();
+    providerSelectionAbortRef.current = null;
     generationRunEpochRef.current += 1;
     generatorConstructionEpochRef.current += 1;
     generatorRef.current?.abort();
