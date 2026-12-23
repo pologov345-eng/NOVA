@@ -8,10 +8,12 @@ import { useSubagentStore } from "../../../store/subagent";
 const {
   streamTextMock,
   selectProviderForTaskMock,
+  recordProviderConnectionFailureMock,
   recordProviderConnectionSuccessMock,
 } = vi.hoisted(() => ({
   streamTextMock: vi.fn(),
   selectProviderForTaskMock: vi.fn(),
+  recordProviderConnectionFailureMock: vi.fn(),
   recordProviderConnectionSuccessMock: vi.fn(),
 }));
 
@@ -25,6 +27,7 @@ vi.mock("../provider-router", async (importOriginal) => {
   return {
     ...actual,
     selectProviderForTask: selectProviderForTaskMock,
+    recordProviderConnectionFailure: recordProviderConnectionFailureMock,
     recordProviderConnectionSuccess: recordProviderConnectionSuccessMock,
   };
 });
@@ -63,11 +66,13 @@ beforeEach(() => {
   useSubagentStore.setState({ progress: {} });
   selectProviderForTaskMock.mockReset();
   selectProviderForTaskMock.mockResolvedValue(null);
+  recordProviderConnectionFailureMock.mockReset();
   recordProviderConnectionSuccessMock.mockReset();
 });
 afterEach(() => {
   streamTextMock.mockReset();
   selectProviderForTaskMock.mockReset();
+  recordProviderConnectionFailureMock.mockReset();
   recordProviderConnectionSuccessMock.mockReset();
   vi.restoreAllMocks();
 });
@@ -136,6 +141,58 @@ describe("subagent iteration policy", () => {
       ok: true,
       status: "done",
       text: "Implemented with the routed model.",
+    });
+  });
+
+  it("records an API authentication failure for a routed child provider", async () => {
+    const settings = {
+      runtime: "api" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://parent.example.com/v1",
+      apiKey: "parent-key",
+      model: "parent-model",
+      modelSelectionMode: "automatic" as const,
+    };
+    const connection = {
+      id: "qwen-profile",
+      name: "Qwen Cloud",
+      source: "profile" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://qwen.example.com/v1",
+      apiKey: "qwen-profile-key",
+      model: "qwen3-coder-480b",
+      authMode: "apiKey" as const,
+    };
+    selectProviderForTaskMock.mockResolvedValue({
+      connection,
+      model: connection.model,
+      method: "automatic",
+      task: "coding",
+    });
+    const providerError = Object.assign(new Error("Invalid API key"), {
+      statusCode: 401,
+    });
+    streamTextMock.mockReturnValue(
+      streamParts([{ type: "error", error: providerError }]),
+    );
+
+    const run = await runSubagent({
+      ...options(),
+      providerRouterSettings: settings,
+      createGenerator: (config, events) =>
+        new WebAppGenerator({ ...config, maxRetries: 0 }, events),
+    });
+
+    expect(recordProviderConnectionFailureMock).toHaveBeenCalledWith(
+      connection,
+      "auth",
+    );
+    expect(recordProviderConnectionSuccessMock).not.toHaveBeenCalled();
+    expect(JSON.parse(run.text)).toMatchObject({
+      ok: false,
+      subagent: "code-explorer",
+      status: "failed",
+      error: "Invalid API key",
     });
   });
 
