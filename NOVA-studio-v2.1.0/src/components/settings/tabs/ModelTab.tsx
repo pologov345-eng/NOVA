@@ -378,6 +378,7 @@ export function ModelTab({
       setFormData({
         ...formData,
         runtime: "api",
+        apiKey: "",
         modelSelectionMode: "automatic",
       });
       return;
@@ -389,7 +390,8 @@ export function ModelTab({
       runtime: "api",
       apiType: preset.apiType,
       apiBaseUrl: preset.baseUrl,
-      apiKey: preset.category === "local" ? "" : formData.apiKey,
+      // Never send one provider's secret to a different provider.
+      apiKey: "",
       model: preset.defaultModel ?? "",
       modelSelectionMode: "automatic",
     });

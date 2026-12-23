@@ -150,7 +150,10 @@ describe("ModelTab local-agent capability", () => {
 
     render(
       <TooltipProvider>
-        <ModelTab formData={aiDefaults} setFormData={setFormData} />
+        <ModelTab
+          formData={{ ...aiDefaults, apiKey: "previous-provider-secret" }}
+          setFormData={setFormData}
+        />
       </TooltipProvider>,
     );
 
@@ -161,6 +164,7 @@ describe("ModelTab local-agent capability", () => {
         apiType: "anthropic",
         apiBaseUrl: "https://api.anthropic.com",
         modelSelectionMode: "automatic",
+        apiKey: "",
       }),
     );
   });
