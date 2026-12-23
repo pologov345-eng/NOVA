@@ -110,7 +110,10 @@ describe("provider config helpers", () => {
     });
     expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "google")).toMatchObject({
       label: "Gemini", apiType: "google", category: "cloud",
+      apiKeyUrl: "https://aistudio.google.com/apikey",
     });
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "anthropic")?.apiKeyUrl)
+      .toBe("https://platform.claude.com/settings/keys");
     expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "ollama")).toMatchObject({
       label: "Ollama", category: "local",
     });

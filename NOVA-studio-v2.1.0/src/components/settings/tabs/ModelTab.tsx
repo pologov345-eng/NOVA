@@ -366,8 +366,9 @@ export function ModelTab({
       preset.apiType === formData.apiType &&
       preset.baseUrl.replace(/\/+$/, "") === formData.apiBaseUrl.replace(/\/+$/, ""),
   );
-  const selectedProviderId = selectedProvider?.id ?? (formData.apiBaseUrl.trim() ? "custom" : "");
+  const selectedProviderId = selectedProvider?.id ?? "custom";
   const isLocalProvider = selectedProvider?.category === "local";
+  const showCustomApiDetails = !selectedProvider;
   const modelSelectionMode = formData.modelSelectionMode ?? "automatic";
 
   const handleProviderChange = (id: string) => {
@@ -379,9 +380,16 @@ export function ModelTab({
       setFormData({
         ...formData,
         runtime: "api",
+        apiType: "openai-compatible",
+        apiBaseUrl: "",
         apiKey: "",
+        model: "",
         modelSelectionMode: "automatic",
       });
+      setModels([]);
+      setFetchFailed(true);
+      setFetchError(null);
+      clearModelCache();
       return;
     }
     const preset = API_PROVIDER_PRESETS.find((item) => item.id === id);
@@ -499,6 +507,16 @@ export function ModelTab({
             ) : (
               <p className="nova-provider-hint">Выбери облачного провайдера или локальный сервер. NOVA сама настроит формат подключения.</p>
             )}
+            {selectedProvider?.apiKeyUrl && !isLocalProvider ? (
+              <a
+                className="nova-provider-link"
+                href={selectedProvider.apiKeyUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Открыть страницу API-ключей {selectedProvider.label} ↗
+              </a>
+            ) : null}
           </div>
 
           {!isLocalProvider ? (
@@ -662,41 +680,49 @@ export function ModelTab({
           <details className="nova-advanced-api-settings">
             <summary>Другой API и расширенные настройки</summary>
             <div className="nova-advanced-api-settings-content">
-              <div className="space-y-2">
-                <Label htmlFor="apiType">Формат API</Label>
-                <Select value={formData.apiType} onValueChange={handleApiTypeChange}>
-                  <SelectTrigger id="apiType" className="w-full"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="openai-compatible">OpenAI Compatible</SelectItem>
-                    <SelectItem value="openai">OpenAI Responses</SelectItem>
-                    <SelectItem value="anthropic">Anthropic Messages</SelectItem>
-                    <SelectItem value="google">Google Gemini</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="apiBaseUrl">Адрес API</Label>
-                <Input
-                  id="apiBaseUrl"
-                  value={formData.apiBaseUrl}
-                  aria-invalid={Boolean(errors.apiBaseUrl)}
-                  onChange={(event) => {
-                    clearModelTestRecord();
-                    const apiBaseUrl = event.target.value;
-                    const detectedApiType = detectApiTypeForBaseUrl(apiBaseUrl);
-                    setFormData({
-                      ...formData,
-                      apiBaseUrl,
-                      ...(detectedApiType ? { apiType: detectedApiType } : {}),
-                    });
-                    setModelTestResult(null);
-                    setModelTestError(null);
-                  }}
-                  placeholder={DEFAULT_BASE_URLS[formData.apiType]}
-                />
-                {errors.apiBaseUrl && <p role="alert" className="text-xs text-destructive">{errors.apiBaseUrl}</p>}
-                <p className="text-xs text-muted-foreground break-all">{resolveBaseURL(formData.apiBaseUrl || DEFAULT_BASE_URLS[formData.apiType], formData.apiType) + API_ENDPOINTS[formData.apiType]}</p>
-              </div>
+              {showCustomApiDetails ? (
+                <>
+                  <div className="space-y-2">
+                    <Label htmlFor="apiType">Формат API</Label>
+                    <Select value={formData.apiType} onValueChange={handleApiTypeChange}>
+                      <SelectTrigger id="apiType" className="w-full"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="openai-compatible">OpenAI Compatible</SelectItem>
+                        <SelectItem value="openai">OpenAI Responses</SelectItem>
+                        <SelectItem value="anthropic">Anthropic Messages</SelectItem>
+                        <SelectItem value="google">Google Gemini</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="apiBaseUrl">Адрес API</Label>
+                    <Input
+                      id="apiBaseUrl"
+                      value={formData.apiBaseUrl}
+                      aria-invalid={Boolean(errors.apiBaseUrl)}
+                      onChange={(event) => {
+                        clearModelTestRecord();
+                        const apiBaseUrl = event.target.value;
+                        const detectedApiType = detectApiTypeForBaseUrl(apiBaseUrl);
+                        setFormData({
+                          ...formData,
+                          apiBaseUrl,
+                          ...(detectedApiType ? { apiType: detectedApiType } : {}),
+                        });
+                        setModelTestResult(null);
+                        setModelTestError(null);
+                      }}
+                      placeholder={DEFAULT_BASE_URLS[formData.apiType]}
+                    />
+                    {errors.apiBaseUrl && <p role="alert" className="text-xs text-destructive">{errors.apiBaseUrl}</p>}
+                    <p className="text-xs text-muted-foreground break-all">{resolveBaseURL(formData.apiBaseUrl || DEFAULT_BASE_URLS[formData.apiType], formData.apiType) + API_ENDPOINTS[formData.apiType]}</p>
+                  </div>
+                </>
+              ) : (
+                <p className="nova-provider-hint">
+                  Адрес и формат для {selectedProvider?.label} уже настроены NOVA автоматически. Здесь ничего вводить не нужно. Чтобы указать собственный адрес, выбери «Другой API».
+                </p>
+              )}
             </div>
           </details>
 

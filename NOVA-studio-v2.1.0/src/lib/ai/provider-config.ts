@@ -15,18 +15,20 @@ export interface ApiProviderPreset {
   apiType: ApiType;
   category: "cloud" | "local";
   defaultModel?: string;
+  /** Official provider page where the user can create an API key. */
+  apiKeyUrl?: string;
 }
 
 /** Provider catalogue shown to people; endpoint details stay in advanced settings. */
 export const API_PROVIDER_PRESETS: readonly ApiProviderPreset[] = [
-  { id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com", apiType: "openai", category: "cloud" },
-  { id: "anthropic", label: "Claude", baseUrl: "https://api.anthropic.com", apiType: "anthropic", category: "cloud" },
-  { id: "google", label: "Gemini", baseUrl: "https://generativelanguage.googleapis.com", apiType: "google", category: "cloud" },
-  { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com", apiType: "openai-compatible", category: "cloud" },
-  { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api", apiType: "openai-compatible", category: "cloud" },
-  { id: "groq", label: "Groq", baseUrl: "https://api.groq.com/openai/v1", apiType: "openai-compatible", category: "cloud" },
-  { id: "mistral", label: "Mistral", baseUrl: "https://api.mistral.ai/v1", apiType: "openai-compatible", category: "cloud" },
-  { id: "xai", label: "xAI", baseUrl: "https://api.x.ai/v1", apiType: "openai-compatible", category: "cloud" },
+  { id: "openai", label: "OpenAI", baseUrl: "https://api.openai.com", apiType: "openai", category: "cloud", apiKeyUrl: "https://platform.openai.com/api-keys" },
+  { id: "anthropic", label: "Claude", baseUrl: "https://api.anthropic.com", apiType: "anthropic", category: "cloud", apiKeyUrl: "https://platform.claude.com/settings/keys" },
+  { id: "google", label: "Gemini", baseUrl: "https://generativelanguage.googleapis.com", apiType: "google", category: "cloud", apiKeyUrl: "https://aistudio.google.com/apikey" },
+  { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://platform.deepseek.com/api_keys" },
+  { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://openrouter.ai/settings/keys" },
+  { id: "groq", label: "Groq", baseUrl: "https://api.groq.com/openai/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://console.groq.com/keys" },
+  { id: "mistral", label: "Mistral", baseUrl: "https://api.mistral.ai/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://console.mistral.ai/api-keys" },
+  { id: "xai", label: "xAI", baseUrl: "https://api.x.ai/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://console.x.ai" },
   {
     id: "qwen-model-studio",
     label: "Qwen",

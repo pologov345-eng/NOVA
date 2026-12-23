@@ -106,6 +106,58 @@ describe("ModelTab local-agent capability", () => {
     );
   });
 
+  it("hides provider URL details and links to the official API key page", async () => {
+    const user = userEvent.setup();
+    useSettingsStore.setState({
+      localCliObservationCache: hostCache("unsupported"),
+    });
+
+    function StatefulModelTab() {
+      const [formData, updateFormData] = useState<AISettings>(aiDefaults);
+      return <ModelTab formData={formData} setFormData={updateFormData} />;
+    }
+
+    render(
+      <TooltipProvider>
+        <StatefulModelTab />
+      </TooltipProvider>,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "Провайдер" }));
+    await user.click(screen.getByRole("option", { name: "Claude" }));
+    expect(screen.getByRole("link", { name: "Открыть страницу API-ключей Claude ↗" }))
+      .toHaveAttribute("href", "https://platform.claude.com/settings/keys");
+
+    await user.click(screen.getByText("Другой API и расширенные настройки"));
+    expect(screen.queryByLabelText("Адрес API")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Формат API")).not.toBeInTheDocument();
+    expect(screen.getByText(/уже настроены NOVA автоматически/i)).toBeVisible();
+  });
+
+  it("shows endpoint fields only for a custom API provider", async () => {
+    const user = userEvent.setup();
+    useSettingsStore.setState({
+      localCliObservationCache: hostCache("unsupported"),
+    });
+
+    function StatefulModelTab() {
+      const [formData, updateFormData] = useState<AISettings>(aiDefaults);
+      return <ModelTab formData={formData} setFormData={updateFormData} />;
+    }
+
+    render(
+      <TooltipProvider>
+        <StatefulModelTab />
+      </TooltipProvider>,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "Провайдер" }));
+    await user.click(screen.getByRole("option", { name: "Другой API" }));
+    await user.click(screen.getByText("Другой API и расширенные настройки"));
+    expect(screen.getByLabelText("Адрес API")).toBeVisible();
+    expect(screen.getByLabelText("Формат API")).toBeVisible();
+  });
+
   it("sets the OpenAI-family default when the API type changes", async () => {
     const user = userEvent.setup();
     const setFormData = vi.fn();
@@ -118,7 +170,7 @@ describe("ModelTab local-agent capability", () => {
           formData={{
             ...aiDefaults,
             apiType: "anthropic",
-            apiBaseUrl: "https://api.anthropic.com",
+            apiBaseUrl: "",
             model: "claude-custom",
           }}
           setFormData={setFormData}
