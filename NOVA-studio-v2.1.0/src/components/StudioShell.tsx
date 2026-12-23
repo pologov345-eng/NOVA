@@ -332,6 +332,7 @@ export function StudioShell({
                 style={{ display: workspaceView === "work" ? "block" : "none" }}
                 aria-hidden={workspaceView !== "work"}
               >
+                {workContext && <WorkContextHandoff context={workContext} />}
                 {work}
               </div>
             )}
