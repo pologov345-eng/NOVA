@@ -121,6 +121,34 @@ type FetchModels = (
 const MODEL_CATALOG_TTL_MS = 3 * 60 * 1000;
 const MAX_CACHED_CATALOGS = 64;
 const MAX_ROUTABLE_CONNECTIONS = 12;
+const PROVIDER_CATALOG_CONCURRENCY = 4;
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  signal: AbortSignal | undefined,
+  worker: (item: T, index: number) => Promise<R>,
+): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let cursor = 0;
+  const runWorker = async () => {
+    while (true) {
+      if (signal?.aborted) {
+        throw new DOMException("The operation was aborted.", "AbortError");
+      }
+      const index = cursor++;
+      if (index >= items.length) return;
+      results[index] = await worker(items[index], index);
+    }
+  };
+  await Promise.all(
+    Array.from(
+      { length: Math.min(Math.max(1, concurrency), items.length) },
+      () => runWorker(),
+    ),
+  );
+  return results;
+}
 
 // The catalogue cache is memory-only. API secrets are part of the cache key,
 // but are never written to settings, localStorage, logs, or diagnostics.
@@ -286,8 +314,11 @@ export async function selectProviderForTask(input: {
         )
         .slice(0, 1);
 
-  const evaluated = await Promise.all(
-    connectionsToEvaluate.map(async (connection, index) => {
+  const evaluated = await mapWithConcurrency(
+    connectionsToEvaluate,
+    PROVIDER_CATALOG_CONCURRENCY,
+    signal,
+    async (connection, index) => {
       let models: string[] = [];
       let catalogAvailable = false;
       let catalogRequestFailed = false;
@@ -320,7 +351,7 @@ export async function selectProviderForTask(input: {
         (method === "fallback" ? 8 : 0);
 
       return { connection, model, method, score, index };
-    }),
+    },
   );
 
   const eligible = evaluated.filter(

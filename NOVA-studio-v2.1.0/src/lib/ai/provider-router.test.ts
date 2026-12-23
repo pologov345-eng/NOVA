@@ -313,6 +313,38 @@ describe("provider task router", () => {
     });
   });
 
+  it("limits simultaneous provider catalogue requests", async () => {
+    const settings = createSettings({
+      apiProfiles: Array.from({ length: 8 }, (_, index) => ({
+        id: `provider-${index}`,
+        name: `Provider ${index}`,
+        apiType: "openai-compatible" as const,
+        apiBaseUrl: `https://provider-${index}.example.com/v1`,
+        apiKey: `secret-${index}`,
+        model: `model-${index}`,
+      })),
+    });
+    let active = 0;
+    let peak = 0;
+    const fetchModels = vi.fn(async () => {
+      active += 1;
+      peak = Math.max(peak, active);
+      await Promise.resolve();
+      active -= 1;
+      return ["gpt-4.1"];
+    });
+
+    await selectProviderForTask({
+      settings,
+      prompt: "Сделай код компонента",
+      fetchModels,
+    });
+
+    expect(fetchModels).toHaveBeenCalledTimes(9);
+    expect(peak).toBeGreaterThan(1);
+    expect(peak).toBeLessThanOrEqual(4);
+  });
+
   it("reuses recently fetched catalogues without persisting credentials", async () => {
     const fetchModels = vi.fn(async () => ["gpt-4.1"]);
     const settings = createSettings({ apiProfiles: [] });

@@ -892,6 +892,7 @@ export function useGenerator({
   const prevActiveIdRef = useRef(activeCheckoutKey);
   const outputSchedulerRef = useRef<AdaptiveOutputScheduler | null>(null);
   const runConversationIdRef = useRef<string | null>(null);
+  const providerSelectionAbortRef = useRef<AbortController | null>(null);
   const runIdentityRef = useRef<ConversationIdentity | null>(null);
   const generationRunEpochRef = useRef(0);
   const forcedSkillsPromptRef = useRef("");
@@ -1113,6 +1114,8 @@ export function useGenerator({
         .cancelUserInstructions(runConversationIdRef.current);
     runAttachmentsRef.current?.clear();
     runAttachmentsRef.current = null;
+    providerSelectionAbortRef.current?.abort();
+    providerSelectionAbortRef.current = null;
     generationRunEpochRef.current += 1;
     generatorConstructionEpochRef.current += 1;
     generatorRef.current?.abort();
@@ -3830,6 +3833,9 @@ export function useGenerator({
         }
         reviewStore.reset();
       }
+      providerSelectionAbortRef.current?.abort();
+      const providerSelectionController = new AbortController();
+      providerSelectionAbortRef.current = providerSelectionController;
       const runEpoch = ++generationRunEpochRef.current;
       const customSystemPromptSnapshot =
         useSettingsStore.getState().system.customSystemPrompt;
@@ -3978,6 +3984,7 @@ export function useGenerator({
             ? await selectProviderForTask({
                 settings: currentAISettings,
                 prompt: content,
+                signal: providerSelectionController.signal,
               })
             : null;
         selectedProviderRoute = providerRoute;
@@ -4075,6 +4082,9 @@ export function useGenerator({
         }
       } finally {
         clearAgnesAttachments();
+        if (providerSelectionAbortRef.current === providerSelectionController) {
+          providerSelectionAbortRef.current = null;
+        }
         if (isCurrentRun()) {
           setMessages((prev) => filterMemoryMessages(prev));
           setIsGenerating(false);
@@ -4112,6 +4122,8 @@ export function useGenerator({
   );
 
   const stop = useCallback(() => {
+    providerSelectionAbortRef.current?.abort();
+    providerSelectionAbortRef.current = null;
     recoveryStopEpochRef.current += 1;
     const discovered = recoveringRunRef.current;
     if (discovered)
@@ -4295,6 +4307,9 @@ export function useGenerator({
     }
     runIdentityRef.current = captureConversationIdentity(runConversation);
     recoveryCheckedRef.current = checkoutKey(runConversation);
+    providerSelectionAbortRef.current?.abort();
+    const retryProviderSelectionController = new AbortController();
+    providerSelectionAbortRef.current = retryProviderSelectionController;
     const runEpoch = ++generationRunEpochRef.current;
     const isCurrentRun = () =>
       generationRunEpochRef.current === runEpoch &&
@@ -4314,6 +4329,7 @@ export function useGenerator({
           ? await selectProviderForTask({
               settings: retryAISettings,
               prompt: lastRunRequest ? userMessageTextForDraft(lastRunRequest) : "",
+              signal: retryProviderSelectionController.signal,
             })
           : null;
       if (!isCurrentRun()) return;
@@ -4404,6 +4420,9 @@ export function useGenerator({
       }
     } finally {
       clearAgnesAttachments();
+      if (providerSelectionAbortRef.current === retryProviderSelectionController) {
+        providerSelectionAbortRef.current = null;
+      }
       if (isCurrentRun()) {
         setMessages((prev) => filterMemoryMessages(prev));
         setIsGenerating(false);
@@ -4991,6 +5010,9 @@ export function useGenerator({
     if (!runConversationId) return;
     const continueWorkspace =
       getConversationWorkspaceContext(runConversationId);
+    providerSelectionAbortRef.current?.abort();
+    const continueProviderSelectionController = new AbortController();
+    providerSelectionAbortRef.current = continueProviderSelectionController;
     const runEpoch = ++generationRunEpochRef.current;
     const isCurrentRun = () =>
       generationRunEpochRef.current === runEpoch &&
@@ -5027,6 +5049,7 @@ export function useGenerator({
           ? await selectProviderForTask({
               settings: continueAISettings,
               prompt: lastUserRequest ? userMessageTextForDraft(lastUserRequest) : "",
+              signal: continueProviderSelectionController.signal,
             })
           : null;
       if (!isCurrentRun()) return;
@@ -5104,6 +5127,9 @@ export function useGenerator({
         appendGenerationError(err);
       }
     } finally {
+      if (providerSelectionAbortRef.current === continueProviderSelectionController) {
+        providerSelectionAbortRef.current = null;
+      }
       if (isCurrentRun()) {
         setMessages((prev) => filterMemoryMessages(prev));
         setIsGenerating(false);
