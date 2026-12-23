@@ -276,7 +276,7 @@ describe("PermissionActivityDialog", () => {
 
     expect(rotateHostAuthority).toHaveBeenCalledOnce();
     expect(
-      await screen.findByText("There are no active session grants."),
+      await screen.findByText("There are no active project grants."),
     ).toBeInTheDocument();
     authority = { ...authority, closed: true };
     publishProjectPermissionAuthority("conversation-a", session);

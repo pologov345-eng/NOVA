@@ -152,7 +152,7 @@ describe("SettingsDialog", () => {
     );
 
     await user.click(screen.getByRole("tab", { name: "Advanced" }));
-    expect(screen.queryByText("Permission activity")).not.toBeInTheDocument();
+    expect(screen.getByText("Permission activity")).toBeInTheDocument();
     const customPrompt = screen.getByLabelText("Custom instructions");
     await user.type(customPrompt, "Keep changes concise.");
     expect(customPrompt).toHaveAttribute("rows", "3");

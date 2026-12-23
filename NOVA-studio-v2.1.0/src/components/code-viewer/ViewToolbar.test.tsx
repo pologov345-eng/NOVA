@@ -64,7 +64,7 @@ describe("ViewToolbar preview availability", () => {
     const camera = screen.getByRole("button", { name: "Export screenshot" });
     expect(camera.querySelector("svg")).toHaveClass("lucide-camera");
     for (const [label, mode] of [
-      ["Current screen", "viewport"],
+      ["Current viewport", "viewport"],
       ["Entire page", "full-page"],
       ["Selected area", "region"],
     ]) {

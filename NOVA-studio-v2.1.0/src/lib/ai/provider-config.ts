@@ -123,7 +123,7 @@ export function inferModelTaskFromPrompt(prompt: string): ModelTask {
   // Look for an actual edit/build request, not just a mention of code.
   const codingTask =
     /(?:\b(?:build|create|implement|write|rewrite|refactor|fix|debug|add|remove|move|edit|change|update|redesign|develop)\b.{0,80}\b(?:code|website|web app|application|component|interface|page|button|function|file|design|css|html|react|typescript|bug|error)\b|\bwrite code\b|\bcode up\b)/i.test(text) ||
-    /(?:создай|разработай|сверстай|реализуй|напиши|перепиши|переделай|исправь|добавь|удали|перенеси|передвинь|измени|обнови).{0,80}(?:код|сайт|приложени|компонент|интерфейс|страниц|кнопк|функци|файл|дизайн|верстк|ошибк|баг)/i.test(text);
+    /(?:создай|сделай|разработай|сверстай|реализуй|напиши|перепиши|переделай|исправь|добавь|удали|перенеси|передвинь|измени|обнови).{0,80}(?:код|сайт|приложени|компонент|интерфейс|страниц|кнопк|функци|файл|дизайн|верстк|ошибк|баг)/i.test(text);
   if (codingTask) return "coding";
 
   const reasoningTask =
