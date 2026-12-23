@@ -198,6 +198,66 @@ export const en: typeof zh = {
       builtinDesc:
         "Uses the model provider's built-in search tool. No extra API key is needed. API mode uses Jina Reader; compatible local CLIs use their native search. Pi has no native web search, so choose Tavily, Firecrawl, Exa, or Disabled before starting a Pi turn.",
     },
+    webSearchGuide: {
+      introTitle: "Web search",
+      intro: "Find current information, documentation, prices and source pages. This is separate from the AI model provider.",
+      options: {
+        disabled: "Disabled",
+        builtin: "Model Built-in",
+        tavily: "Tavily — AI Search",
+        firecrawl: "Firecrawl — Search and read websites",
+        exa: "Exa — Semantic Search",
+      },
+      guides: {
+        disabled: {
+          title: "Search is off",
+          detail: "NOVA uses the connected model and project files. It does not look up fresh web pages.",
+          key: "No search key is needed.",
+        },
+        builtin: {
+          title: "Built-in model search",
+          detail: "Search is performed by your connected AI provider. Useful for current events and general reference questions.",
+          key: "Usually no separate search key is required. Availability depends on the provider and model.",
+        },
+        tavily: {
+          title: "Tavily — search for AI agents",
+          detail: "Useful for research: returns relevant web pages and short extracts that NOVA can analyze.",
+          key: "Requires a separate Tavily API key.",
+        },
+        firecrawl: {
+          title: "Firecrawl — search and read websites",
+          detail: "Finds a page and extracts its content for further analysis.",
+          key: "A separate key is optional for the limited free allowance; paid usage may consume service credits.",
+        },
+        exa: {
+          title: "Exa — semantic search",
+          detail: "Finds research, articles and technical material by meaning, even when exact wording is unknown.",
+          key: "Requires a separate Exa API key.",
+        },
+      },
+      keyLabels: {
+        tavily: "Tavily API Key",
+        firecrawl: "Firecrawl API Key",
+        exa: "Exa API Key",
+      },
+      links: {
+        tavily: "Tavily dashboard and API keys",
+        firecrawl: "Firecrawl dashboard and API keys",
+        exa: "Exa dashboard and API keys",
+      },
+    },
+    assetSearchGuide: {
+      introTitle: "Image search",
+      intro: "Find photos and visual assets for websites. This is separate from web research and is optional.",
+      keyLabels: {
+        pixabay: "Pixabay API Key",
+        unsplash: "Unsplash API Key",
+      },
+      links: {
+        pixabay: "Pixabay API documentation",
+        unsplash: "Unsplash developer dashboard",
+      },
+    },
     tavilyKey: {
       hint: "Optional. Enables web search and web reading after configuration",
     },

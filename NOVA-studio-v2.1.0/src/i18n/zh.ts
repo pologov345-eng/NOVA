@@ -185,6 +185,28 @@ export const zh = {
       builtinDesc:
         "使用模型服务商内置的搜索工具，无需额外配置 API 密钥。API 模式的网页读取使用 Jina Reader；兼容的本地 CLI 使用自身原生搜索。Pi 没有原生联网搜索，启动 Pi turn 前必须改选 Tavily、Firecrawl、Exa 或停用。",
     },
+    webSearchGuide: {
+      ...en.settings.webSearchGuide,
+      introTitle: "网页搜索",
+      intro: "查找最新信息、文档、价格和来源页面。这是独立的搜索服务，不是 AI 模型提供商。",
+      options: { disabled: "停用", builtin: "模型内置", tavily: "Tavily — AI 搜索", firecrawl: "Firecrawl — 搜索与网页读取", exa: "Exa — 语义搜索" },
+      guides: {
+        disabled: { title: "搜索已关闭", detail: "NOVA 将使用已连接模型和项目文件，不会查找最新网页。", key: "无需搜索密钥。" },
+        builtin: { title: "模型内置搜索", detail: "由已连接的 AI 服务商执行搜索，适用于时事和参考资料查询。", key: "通常无需单独的搜索密钥，具体取决于服务商和模型。" },
+        tavily: { title: "Tavily — AI 代理搜索", detail: "适合研究任务：返回相关网页和摘要，供 NOVA 分析。", key: "需要单独的 Tavily API 密钥。" },
+        firecrawl: { title: "Firecrawl — 搜索与网页读取", detail: "查找页面并提取内容以供后续分析。", key: "有限免费额度可不填密钥；付费使用可能消耗服务额度。" },
+        exa: { title: "Exa — 语义搜索", detail: "按含义查找研究、文章和技术资料，无需完全匹配关键词。", key: "需要单独的 Exa API 密钥。" },
+      },
+      keyLabels: { tavily: "Tavily API 密钥", firecrawl: "Firecrawl API 密钥", exa: "Exa API 密钥" },
+      links: { tavily: "Tavily 控制台和 API 密钥", firecrawl: "Firecrawl 控制台和 API 密钥", exa: "Exa 控制台和 API 密钥" },
+    },
+    assetSearchGuide: {
+      ...en.settings.assetSearchGuide,
+      introTitle: "图片搜索",
+      intro: "为网站查找照片和视觉素材。这与网页研究分开，是可选功能。",
+      keyLabels: { pixabay: "Pixabay API 密钥", unsplash: "Unsplash API 密钥" },
+      links: { pixabay: "Pixabay API 文档", unsplash: "Unsplash 开发者控制台" },
+    },
     tavilyKey: { hint: "可选。配置后启用联网搜索和网页读取功能" },
     firecrawlKey: {
       hint: "可选。不填写时使用按 IP 限速的免费额度；填写后可获得更高额度。",

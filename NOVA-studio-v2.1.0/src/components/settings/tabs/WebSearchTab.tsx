@@ -19,34 +19,6 @@ interface WebSearchTabProps {
   localNativeSearchAvailable?: boolean;
 }
 
-const SEARCH_GUIDES = {
-  disabled: {
-    title: "Поиск выключен",
-    detail: "NOVA отвечает на основе знаний выбранной модели и файлов проекта. Свежие страницы из интернета не ищутся.",
-    key: "Ключ не нужен.",
-  },
-  builtin: {
-    title: "Встроенный поиск модели",
-    detail: "Поиск выполняет сам подключённый AI-провайдер. Удобно для обычных вопросов об актуальных событиях и справочной информации.",
-    key: "Отдельный поисковый ключ обычно не требуется. Доступность зависит от выбранного провайдера и модели.",
-  },
-  tavily: {
-    title: "Tavily — поиск для AI-агентов",
-    detail: "Хорош для исследовательских запросов: возвращает релевантные страницы и краткие выдержки, которые NOVA может анализировать.",
-    key: "Нужен отдельный API-ключ Tavily. Создать его можно в кабинете Tavily.",
-  },
-  firecrawl: {
-    title: "Firecrawl — поиск и чтение сайтов",
-    detail: "Подходит, когда важно не только найти страницу, но и извлечь её содержимое для дальнейшего анализа.",
-    key: "Нужен отдельный API-ключ Firecrawl. Подключение может расходовать кредиты сервиса.",
-  },
-  exa: {
-    title: "Exa — семантический поиск",
-    detail: "Полезен для поиска по смыслу: исследования, статьи, технические материалы и похожие документы, даже если точные слова неизвестны.",
-    key: "Нужен отдельный API-ключ Exa.",
-  },
-} as const;
-
 export function WebSearchTab({
   form,
   setForm,
@@ -59,12 +31,12 @@ export function WebSearchTab({
     runtime === "localCli"
       ? localNativeSearchAvailable
       : apiType !== "openai-compatible";
-  const guide = SEARCH_GUIDES[form.engine] ?? SEARCH_GUIDES.disabled;
+  const guide = t.settings.webSearchGuide.guides[form.engine];
   return (
     <>
       <div className="nova-search-explainer">
-        <h3>Поиск в интернете</h3>
-        <p>Это отдельный источник информации, не сама AI-модель. NOVA обращается к нему, когда нужны свежие данные, сайты, документация или внешние источники. Если отключить поиск, чат и работа с файлами продолжат работать.</p>
+        <h3>{t.settings.webSearchGuide.introTitle}</h3>
+        <p>{t.settings.webSearchGuide.intro}</p>
       </div>
       <div className="space-y-2">
         <Label htmlFor="searchEngine">
@@ -79,11 +51,11 @@ export function WebSearchTab({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="disabled">Выключен</SelectItem>
-            {showBuiltinSearch && <SelectItem value="builtin">Встроенный поиск AI-провайдера</SelectItem>}
-            <SelectItem value="tavily">Tavily — поиск для AI</SelectItem>
-            <SelectItem value="firecrawl">Firecrawl — поиск и чтение сайтов</SelectItem>
-            <SelectItem value="exa">Exa — семантический поиск</SelectItem>
+            <SelectItem value="disabled">{t.settings.webSearchGuide.options.disabled}</SelectItem>
+            {showBuiltinSearch && <SelectItem value="builtin">{t.settings.webSearchGuide.options.builtin}</SelectItem>}
+            <SelectItem value="tavily">{t.settings.webSearchGuide.options.tavily}</SelectItem>
+            <SelectItem value="firecrawl">{t.settings.webSearchGuide.options.firecrawl}</SelectItem>
+            <SelectItem value="exa">{t.settings.webSearchGuide.options.exa}</SelectItem>
           </SelectContent>
         </Select>
       </div>
@@ -96,25 +68,25 @@ export function WebSearchTab({
 
       {form.engine === "tavily" && (
         <div className="space-y-2">
-          <Label htmlFor="tavilyApiKey"><Key size={16} className="inline mr-1" />Ключ Tavily</Label>
+          <Label htmlFor="tavilyApiKey"><Key size={16} className="inline mr-1" />{t.settings.webSearchGuide.keyLabels.tavily}</Label>
           <Input id="tavilyApiKey" type="password" value={form.tavilyApiKey} onChange={(e) => setForm({ ...form, tavilyApiKey: e.target.value })} placeholder="tvly-..." autoComplete="off" />
-          <a className="nova-provider-link" href="https://app.tavily.com/" target="_blank" rel="noreferrer">Кабинет Tavily и API-ключи ↗</a>
+          <a className="nova-provider-link" href="https://app.tavily.com/" target="_blank" rel="noreferrer">{t.settings.webSearchGuide.links.tavily} ↗</a>
         </div>
       )}
 
       {form.engine === "firecrawl" && (
         <div className="space-y-2">
-          <Label htmlFor="firecrawlApiKey"><Key size={16} className="inline mr-1" />Ключ Firecrawl</Label>
+          <Label htmlFor="firecrawlApiKey"><Key size={16} className="inline mr-1" />{t.settings.webSearchGuide.keyLabels.firecrawl}</Label>
           <Input id="firecrawlApiKey" type="password" value={form.firecrawlApiKey} onChange={(e) => setForm({ ...form, firecrawlApiKey: e.target.value })} placeholder="fc-..." autoComplete="off" />
-          <a className="nova-provider-link" href="https://www.firecrawl.dev/app" target="_blank" rel="noreferrer">Кабинет Firecrawl и API-ключи ↗</a>
+          <a className="nova-provider-link" href="https://www.firecrawl.dev/app" target="_blank" rel="noreferrer">{t.settings.webSearchGuide.links.firecrawl} ↗</a>
         </div>
       )}
 
       {form.engine === "exa" && (
         <div className="space-y-2">
-          <Label htmlFor="exaApiKey"><Key size={16} className="inline mr-1" />Ключ Exa</Label>
+          <Label htmlFor="exaApiKey"><Key size={16} className="inline mr-1" />{t.settings.webSearchGuide.keyLabels.exa}</Label>
           <Input id="exaApiKey" type="password" value={form.exaApiKey} onChange={(e) => setForm({ ...form, exaApiKey: e.target.value })} placeholder="Exa API Key" autoComplete="off" />
-          <a className="nova-provider-link" href="https://dashboard.exa.ai/api-keys" target="_blank" rel="noreferrer">Кабинет Exa и API-ключи ↗</a>
+          <a className="nova-provider-link" href="https://dashboard.exa.ai/api-keys" target="_blank" rel="noreferrer">{t.settings.webSearchGuide.links.exa} ↗</a>
         </div>
       )}
     </>
