@@ -51,7 +51,7 @@ describe("MessageBubble provider route history", () => {
     render(<MessageBubble message={message} />);
 
     expect(
-      screen.getByText(/Model used: Retry: Qwen · qwen3-coder-480b/),
+      screen.getByText(/Selected model: Retry: Qwen · qwen3-coder-480b/),
     ).toBeInTheDocument();
     expect(screen.getByText(/switched after: OpenAI: server failure/))
       .toBeInTheDocument();

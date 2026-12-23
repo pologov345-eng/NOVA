@@ -467,7 +467,7 @@ export const zh = {
     autoQaActivity: "自动 QA 活动",
     autoDesignFixActivity: "自动设计修复",
     providerRoute: {
-      latest: "本次使用的模型",
+      latest: "已选择的模型",
       history: "此前的模型选择（{count}）",
       switchedAfter: "切换原因",
       operations: {

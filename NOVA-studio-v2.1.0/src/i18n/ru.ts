@@ -280,7 +280,7 @@ export const ru = {
     autoQaActivity: "Автоматическая проверка качества",
     autoDesignFixActivity: "Автоматическое исправление дизайна",
     providerRoute: {
-      latest: "Модель для этого запроса",
+      latest: "Выбранная модель",
       history: "Предыдущие попытки ({count})",
       switchedAfter: "переключение после сбоя",
       operations: {
