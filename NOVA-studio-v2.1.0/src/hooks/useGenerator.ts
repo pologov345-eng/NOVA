@@ -2214,6 +2214,15 @@ export function useGenerator({
           ),
       });
       const generatorEvents = {
+        onModelResolved: (modelId) => {
+          if (!isCurrentCandidate() || !modelId.trim()) return;
+          setSelectedModelSummary((current) => {
+            if (!current) return current;
+            const parts = current.split(" · ");
+            if (parts.length < 3) return current;
+            return [parts[0], modelId.trim(), ...parts.slice(2)].join(" · ");
+          });
+        },
         onText: (delta) => {
           if (!isCurrentCandidate()) return;
           setRuntimeWaitMessage(null);

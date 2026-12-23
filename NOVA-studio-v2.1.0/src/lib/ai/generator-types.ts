@@ -438,6 +438,7 @@ export interface DispatchSubagentResult {
 /** Event callbacks */
 export interface GeneratorEvents {
   onText?: (delta: string) => void;
+  onModelResolved?: (modelId: string) => void;
   onThinking?: (delta: string) => void;
   onToolCall?: (name: string, toolCallId: string) => void;
   onToolResult?: (

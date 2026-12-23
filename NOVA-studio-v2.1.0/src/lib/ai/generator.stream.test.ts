@@ -46,6 +46,29 @@ afterEach(() => {
 });
 
 describe("WebAppGenerator unlimited runs", () => {
+  it("reports the model ID returned by the provider for a streamed step", async () => {
+    const onModelResolved = vi.fn();
+    streamTextMock.mockReturnValueOnce(
+      streamParts([
+        { type: "text-delta", text: "Routed response." },
+        {
+          type: "finish-step",
+          finishReason: "stop",
+          response: { modelId: "anthropic/claude-sonnet-4.5" },
+        },
+      ]),
+    );
+
+    const result = await createGenerator(
+      {},
+      { onModelResolved },
+    ).generate("Write a response");
+
+    expect(result.text).toBe("Routed response.");
+    expect(onModelResolved).toHaveBeenCalledWith(
+      "anthropic/claude-sonnet-4.5",
+    );
+  });
   it("continues beyond 30 model iterations without a final-iteration instruction", async () => {
     let requests = 0;
     streamTextMock.mockImplementation(() => {

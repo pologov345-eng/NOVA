@@ -1277,6 +1277,20 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
           throw new DOMException(part.reason ?? "Aborted", "AbortError");
 
         case "finish-step":
+          if (
+            typeof part.response.modelId === "string" &&
+            part.response.modelId.trim()
+          ) {
+            this.events.onModelResolved?.(part.response.modelId);
+          }
+          if (part.finishReason === "error") {
+            throw Object.assign(
+              new Error("The model stream ended with an error."),
+              { isRetryable: true },
+            );
+          }
+          break;
+
         case "finish":
           if (part.finishReason === "error") {
             throw Object.assign(
@@ -1314,6 +1328,13 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
 
     if (result.text) {
       this.events.onText?.(result.text);
+    }
+
+    if (
+      typeof result.response?.modelId === "string" &&
+      result.response.modelId.trim()
+    ) {
+      this.events.onModelResolved?.(result.response.modelId);
     }
 
     const reasoning = (result as any).reasoning;
