@@ -2,12 +2,16 @@ name: NOVA native checks
 
 on:
   pull_request:
-    branches: [nova/russian-browser-api]
+    # PR #2 targets main; keep the legacy integration branch as well.
+    branches:
+      - main
+      - nova/russian-browser-api
     paths:
       - "NOVA-studio-v2.1.0/**"
       - ".github/workflows/nova-native-checks.yml"
   push:
     branches:
+      - nova/personal-ai-studio-phase-1
       - nova/russian-browser-api
     paths:
       - "NOVA-studio-v2.1.0/**"
