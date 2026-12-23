@@ -432,3 +432,69 @@
   .nova-security-facts-grid { grid-template-columns:1fr; }
   .nova-security-journal { align-items:flex-start; flex-direction:column; }
 }
+
+/* Final monochrome pass for all NOVA workspace surfaces, including nested tools. */
+.nova-shell-v2 [class*="text-green-"],
+.nova-shell-v2 [class*="text-emerald-"],
+.nova-shell-v2 [class*="text-lime-"],
+.nova-shell-v2 [class*="text-teal-"],
+.nova-shell-v2 [class*="text-cyan-"],
+.nova-shell-v2 [class*="text-sky-"],
+.nova-shell-v2 [class*="text-blue-"],
+.nova-shell-v2 [class*="text-indigo-"],
+.nova-shell-v2 [class*="text-violet-"],
+.nova-shell-v2 [class*="text-purple-"],
+.nova-shell-v2 [class*="text-fuchsia-"],
+.nova-shell-v2 [class*="text-pink-"],
+.nova-shell-v2 [class*="text-rose-"],
+.nova-shell-v2 [class*="text-amber-"],
+.nova-shell-v2 [class*="text-yellow-"],
+.nova-shell-v2 [class*="text-orange-"] {
+  color: #c9c9c9 !important;
+}
+.nova-shell-v2 [class*="bg-green-"],
+.nova-shell-v2 [class*="bg-emerald-"],
+.nova-shell-v2 [class*="bg-lime-"],
+.nova-shell-v2 [class*="bg-teal-"],
+.nova-shell-v2 [class*="bg-cyan-"],
+.nova-shell-v2 [class*="bg-sky-"],
+.nova-shell-v2 [class*="bg-blue-"],
+.nova-shell-v2 [class*="bg-indigo-"],
+.nova-shell-v2 [class*="bg-violet-"],
+.nova-shell-v2 [class*="bg-purple-"],
+.nova-shell-v2 [class*="bg-fuchsia-"],
+.nova-shell-v2 [class*="bg-pink-"],
+.nova-shell-v2 [class*="bg-rose-"],
+.nova-shell-v2 [class*="bg-amber-"],
+.nova-shell-v2 [class*="bg-yellow-"],
+.nova-shell-v2 [class*="bg-orange-"] {
+  background-color: #292929 !important;
+}
+.nova-shell-v2 [class*="border-green-"],
+.nova-shell-v2 [class*="border-emerald-"],
+.nova-shell-v2 [class*="border-lime-"],
+.nova-shell-v2 [class*="border-teal-"],
+.nova-shell-v2 [class*="border-cyan-"],
+.nova-shell-v2 [class*="border-sky-"],
+.nova-shell-v2 [class*="border-blue-"],
+.nova-shell-v2 [class*="border-indigo-"],
+.nova-shell-v2 [class*="border-violet-"],
+.nova-shell-v2 [class*="border-purple-"],
+.nova-shell-v2 [class*="border-fuchsia-"],
+.nova-shell-v2 [class*="border-pink-"],
+.nova-shell-v2 [class*="border-rose-"],
+.nova-shell-v2 [class*="border-amber-"],
+.nova-shell-v2 [class*="border-yellow-"],
+.nova-shell-v2 [class*="border-orange-"] {
+  border-color: #505050 !important;
+}
+.nova-shell-v2 :focus-visible {
+  outline-color: #cfcfcf !important;
+  --ring: #bdbdbd !important;
+}
+.nova-shell-v2 [data-state="checked"],
+.nova-shell-v2 [data-state="active"],
+.nova-shell-v2 [aria-pressed="true"] {
+  --primary: #ededed;
+  --primary-foreground: #111;
+}
