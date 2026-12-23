@@ -176,7 +176,11 @@ export function AdvancedTab({
           <article className="nova-security-status">
             <div className="nova-security-status-title"><LockKeyhole size={14} /> Текущие разрешения</div>
             <strong>{profileSummary}</strong>
-            <p>{permissionProfileHint}</p>
+            <p>{form.permissionProfile === "read_only"
+              ? "NOVA может просматривать проект, но не должна менять его файлы."
+              : form.permissionProfile === "trusted_work"
+                ? "NOVA может редактировать файлы проекта в рамках задачи."
+                : "NOVA запрашивает разрешение на чувствительные действия."}</p>
           </article>
         </div>
       </section>

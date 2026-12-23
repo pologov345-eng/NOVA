@@ -28,16 +28,16 @@ describe("ViewToolbar preview availability", () => {
         />
       </TooltipProvider>,
     );
-    const camera = screen.getByRole("button", { name: "Annotate preview" });
+    const camera = screen.getByRole("button", { name: "Mark what to change" });
     expect(camera.querySelector("svg")).toHaveClass("lucide-scan-eye");
     await userEvent.click(camera);
     expect(onAnnotate).not.toHaveBeenCalled();
     await userEvent.click(
-      screen.getByRole("menuitem", { name: "Current viewport" }),
+      screen.getByRole("menuitem", { name: "Current screen" }),
     );
     expect(onAnnotate).toHaveBeenLastCalledWith("viewport");
     await userEvent.click(camera);
-    await userEvent.click(screen.getByRole("menuitem", { name: "Full page" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Entire page" }));
     expect(onAnnotate).toHaveBeenLastCalledWith("full-page");
   });
 
@@ -58,13 +58,13 @@ describe("ViewToolbar preview availability", () => {
       </TooltipProvider>,
     );
     expect(
-      screen.getByRole("button", { name: "Annotate preview" }),
+      screen.getByRole("button", { name: "Mark what to change" }),
     ).toBeDisabled();
     const camera = screen.getByRole("button", { name: "Export screenshot" });
     expect(camera.querySelector("svg")).toHaveClass("lucide-camera");
     for (const [label, mode] of [
-      ["Current viewport", "viewport"],
-      ["Full page", "full-page"],
+      ["Current screen", "viewport"],
+      ["Entire page", "full-page"],
       ["Selected area", "region"],
     ]) {
       await userEvent.click(camera);

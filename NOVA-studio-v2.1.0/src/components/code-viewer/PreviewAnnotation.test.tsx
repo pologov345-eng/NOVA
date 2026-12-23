@@ -148,7 +148,7 @@ describe("preview annotation", () => {
     });
     await user.click(color);
     await user.click(screen.getByRole("button", { name: "Gray" }));
-    expect(screen.getByRole("button", { name: "Blue" })).toHaveAttribute(
+    expect(screen.getByRole("button", { name: "Gray" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
