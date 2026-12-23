@@ -31,7 +31,7 @@ import type { ModelFieldErrors } from "../SettingsDialog";
 import { CapsuleGroup } from "@/components/ui/capsule-group";
 import { LocalAgentSettings } from "./LocalAgentSettings";
 import { isLocalAgentHost } from "../../../lib/local-agent/tauri";
-import { useApiSecretStorageStatusStore } from "../../../lib/secure-storage";
+import { saveActiveApiSecret, useApiSecretStorageStatusStore } from "../../../lib/secure-storage";
 
 const API_ENDPOINTS: Record<ApiType, string> = {
   "openai-compatible": "/chat/completions",
@@ -145,6 +145,7 @@ export function ModelTab({
   const [modelTestResult, setModelTestResult] = useState<string | null>(null);
   const [modelTestError, setModelTestError] = useState<string | null>(null);
   const [connectionSaveStatus, setConnectionSaveStatus] = useState<string | null>(null);
+  const [isSavingConnection, setIsSavingConnection] = useState(false);
 
   const [isCheckingLocalCliHost, setIsCheckingLocalCliHost] = useState(
     !localCliHostObservation,
@@ -518,7 +519,15 @@ export function ModelTab({
                 }}
                 placeholder={selectedProvider?.id === "anthropic" ? "sk-ant-…" : selectedProvider?.id === "google" ? "AIza…" : "Вставь API-ключ"}
               />
-              <p id="apiKey-hint" className="nova-provider-hint">Ключ сохраняется в хранилище NOVA. Не отправляй его в чат.</p>
+              <p id="apiKey-hint" className="nova-provider-hint">
+                {secretStorageStatus === "secure"
+                  ? "Ключ сохранён и проверен в защищённом хранилище настольной NOVA."
+                  : secretStorageStatus === "browser"
+                    ? "Ключ хранится в локальном профиле этого браузера. Не используй общий компьютер или публичный профиль."
+                    : secretStorageStatus === "unavailable"
+                      ? "Хранилище сообщило об ошибке. Нажми «Сохранить подключение», чтобы повторить запись и проверить ключ."
+                      : "NOVA проверяет хранилище. После сохранения ключ будет прочитан обратно для проверки."}
+                {" "}Не отправляй ключ в чат.</p>
               {errors.apiKey && <p id="apiKey-error" role="alert" className="text-xs text-destructive">{errors.apiKey}</p>}
             </div>
           ) : null}
@@ -606,13 +615,28 @@ export function ModelTab({
               <Button
                 type="button"
                 size="sm"
-                onClick={() => {
-                  const saved = onSaveConnection?.(formData) ?? false;
-                  setConnectionSaveStatus(saved ? "Подключение сохранено" : "Не удалось сохранить. Проверь ключ и адрес провайдера.");
+                onClick={async () => {
+                  setIsSavingConnection(true);
+                  setConnectionSaveStatus(null);
+                  try {
+                    const storage = await saveActiveApiSecret(formData.apiKey);
+                    const saved = onSaveConnection?.(formData) ?? false;
+                    setConnectionSaveStatus(
+                      saved
+                        ? storage === "secure"
+                          ? "Подключение сохранено. Ключ записан и проверен в системном хранилище."
+                          : "Подключение сохранено. Ключ записан и проверен в профиле этого браузера."
+                        : "Ключ записан, но настройки подключения не приняты. Проверь адрес и параметры."
+                    );
+                  } catch {
+                    setConnectionSaveStatus("Не удалось подтвердить сохранение ключа. Проверь хранилище и повтори попытку.");
+                  } finally {
+                    setIsSavingConnection(false);
+                  }
                 }}
-                disabled={!onSaveConnection || !formData.apiBaseUrl.trim() || (!formData.apiKey.trim() && !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))}
+                disabled={isSavingConnection || !onSaveConnection || !formData.apiBaseUrl.trim() || (!formData.apiKey.trim() && !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))}
               >
-                <Key size={14} className="mr-2" /> Сохранить подключение
+                <Key size={14} className="mr-2" /> {isSavingConnection ? "Сохраняю и проверяю…" : "Сохранить подключение"}
               </Button>
             </div>
 
