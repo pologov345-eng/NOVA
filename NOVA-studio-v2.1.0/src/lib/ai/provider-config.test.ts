@@ -4,6 +4,7 @@ import {
   defaultModelForApiType,
   inferModelTaskFromPrompt,
   recommendModel,
+  selectModelForTask,
   detectApiTypeForBaseUrl,
   testModelConnection,
   DEFAULT_OPENAI_MODEL,
@@ -438,4 +439,40 @@ describe("provider config helpers", () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 401 })));
     await expect(fetchModelList("openai", "https://api.example.com", "key")).rejects.toThrow("HTTP 401");
   });
+
+  it("reports whether the task model came from automatic routing or saved settings", () => {
+    const catalogue = ["claude-haiku", "claude-sonnet-4-5"];
+    expect(selectModelForTask({
+      configuredModel: "saved-model",
+      selectionMode: "automatic",
+      models: catalogue,
+      apiType: "openai-compatible",
+      task: "general",
+    })).toEqual({ model: "claude-sonnet-4-5", method: "automatic" });
+
+    expect(selectModelForTask({
+      configuredModel: "saved-model",
+      selectionMode: "automatic",
+      models: [],
+      apiType: "openai-compatible",
+      task: "general",
+    })).toEqual({ model: "saved-model", method: "fallback" });
+
+    expect(selectModelForTask({
+      configuredModel: "saved-model",
+      selectionMode: "manual",
+      models: catalogue,
+      apiType: "openai-compatible",
+      task: "coding",
+    })).toEqual({ model: "saved-model", method: "manual" });
+
+    expect(selectModelForTask({
+      configuredModel: "",
+      selectionMode: "automatic",
+      models: ["text-embedding-3-large"],
+      apiType: "openai-compatible",
+      task: "general",
+    })).toEqual({ model: "", method: "fallback" });
+  });
+
 });
