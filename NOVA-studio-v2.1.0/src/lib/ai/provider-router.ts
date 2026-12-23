@@ -211,6 +211,7 @@ export async function selectProviderForTask(input: {
     connections.map(async (connection, index) => {
       let models: string[] = [];
       let catalogAvailable = false;
+      let catalogRequestFailed = false;
 
       if (supportsModelCatalog(connection.apiType, connection.apiBaseUrl)) {
         try {
@@ -218,9 +219,15 @@ export async function selectProviderForTask(input: {
           catalogAvailable = models.length > 0;
         } catch (error) {
           if (signal?.aborted) throw error;
-          // A catalogue outage on one provider must not block other providers.
+          catalogRequestFailed = true;
         }
       }
+
+      // A saved profile with a rejected/unreachable catalogue is not trusted
+      // as an automatic destination. The active connection can still fall back
+      // to its explicitly configured model; providers without a catalogue
+      // protocol can also use their saved model as a deliberate fallback.
+      if (catalogRequestFailed && connection.source === "profile") return null;
 
       const recommended = catalogAvailable
         ? recommendModel(models, connection.apiType, task)

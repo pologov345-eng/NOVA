@@ -97,6 +97,32 @@ describe("provider task router", () => {
     })).resolves.toBeNull();
   });
 
+  it("does not route to a saved profile whose catalogue request fails", async () => {
+    const settings = createSettings({
+      model: "",
+      apiProfiles: [
+        {
+          id: "unauthorized-profile",
+          name: "Unavailable profile",
+          apiType: "openai-compatible",
+          apiBaseUrl: "https://profile.example.com/v1",
+          apiKey: "invalid-secret",
+          model: "qwen3-coder-480b",
+        },
+      ],
+    });
+
+    const route = await selectProviderForTask({
+      settings,
+      prompt: "Сделай код компонента",
+      fetchModels: vi.fn(async () => {
+        throw new Error("unauthorized");
+      }),
+    });
+
+    expect(route).toBeNull();
+  });
+
   it("falls back to the saved model when the catalogue is unavailable", async () => {
     const route = await selectProviderForTask({
       settings: createSettings({ apiProfiles: [] }),
