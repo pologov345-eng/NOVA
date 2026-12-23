@@ -1,9 +1,10 @@
 import type { StateCreator } from "zustand";
 import {
   DEFAULT_OPENAI_MODEL,
-  isApiKeyOptional,
+  supportsModelCatalog,
   type ApiType,
 } from "../../lib/ai/provider-config";
+import { getRoutableProviderConnections } from "../../lib/ai/provider-router";
 import {
   queryLocalAgentSupport,
   resetLocalAgentSupportCache,
@@ -225,18 +226,32 @@ export const createAISlice: StateCreator<AISlice, [], [], AISlice> = (
       if (ai.runtime === "localCli") {
         return isLocalAgentProvider(ai.localAgent.provider);
       }
-      const isKiloOAuthConfigured =
-        ai.authMode === "kiloOAuth" &&
-        ai.apiType === "openai-compatible" &&
-        ai.apiBaseUrl.replace(/\/+$/, "") ===
-          "https://ai-gateway.kilo.ai/api/v1" &&
-        isNativeDesktopHost();
-      return !!(
-        ai.apiBaseUrl &&
-        ai.model &&
-        (ai.apiKey.trim() ||
-          isApiKeyOptional(ai.apiType, ai.apiBaseUrl) ||
-          isKiloOAuthConfigured)
+      const nativeHost = isNativeDesktopHost();
+      const routableSettings: AISettings = {
+        ...ai,
+        // Kilo OAuth credentials live only in the macOS Keychain. A browser
+        // session must not mistake a desktop-only profile for a usable route.
+        ...(ai.authMode === "kiloOAuth" && !nativeHost
+          ? { authMode: "apiKey" as const }
+          : {}),
+        apiProfiles: (ai.apiProfiles ?? []).filter(
+          (profile) => profile.authMode !== "kiloOAuth" || nativeHost,
+        ),
+      };
+      const connections = getRoutableProviderConnections(routableSettings);
+      if ((ai.modelSelectionMode ?? "automatic") === "manual") {
+        return Boolean(
+          connections.find((connection) => connection.source === "active")
+            ?.model.trim(),
+        );
+      }
+      // In automatic mode an authenticated provider with a model catalogue is
+      // ready even before a default model has been chosen. Saved profiles are
+      // routable too, so they count as configuration when the active slot is empty.
+      return connections.some(
+        (connection) =>
+          Boolean(connection.model.trim()) ||
+          supportsModelCatalog(connection.apiType, connection.apiBaseUrl),
       );
     },
   };

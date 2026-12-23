@@ -30,6 +30,9 @@ describe("settings persistence", () => {
   afterEach(() => {
     vi.clearAllMocks();
     vi.unstubAllGlobals();
+    if (typeof window !== "undefined") {
+      Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+    }
     vi.resetModules();
   });
 
@@ -186,8 +189,10 @@ describe("settings persistence", () => {
       apiBaseUrl: "https://ai-gateway.kilo.ai/api/v1",
       apiKey: "",
       authMode: "kiloOAuth",
-      model: "qwen3-coder-480b",
+      model: "",
+      modelSelectionMode: "automatic",
     });
+    // The automatic model catalogue is enough to make this a usable route.
     expect(useSettingsStore.getState().isAIConfigured()).toBe(true);
 
     useSettingsStore.getState().setAI({
@@ -200,6 +205,39 @@ describe("settings persistence", () => {
     useSettingsStore.getState().setAI({
       ...useSettingsStore.getState().ai,
       apiBaseUrl: "https://ai-gateway.kilo.ai/api/v1",
+    });
+    expect(useSettingsStore.getState().isAIConfigured()).toBe(false);
+  });
+
+  it("recognizes saved provider profiles as routes in automatic mode only", async () => {
+    const { storage } = createMemoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    const { useSettingsStore } = await import("./index");
+
+    useSettingsStore.getState().setAI({
+      ...useSettingsStore.getState().ai,
+      runtime: "api",
+      apiType: "openai-compatible",
+      apiBaseUrl: "",
+      apiKey: "",
+      model: "",
+      modelSelectionMode: "automatic",
+      apiProfiles: [
+        {
+          id: "saved-cloud",
+          name: "Saved cloud",
+          apiType: "openai-compatible",
+          apiBaseUrl: "https://api.example.com/v1",
+          apiKey: "profile-key",
+          model: "",
+        },
+      ],
+    });
+    expect(useSettingsStore.getState().isAIConfigured()).toBe(true);
+
+    useSettingsStore.getState().setAI({
+      ...useSettingsStore.getState().ai,
+      modelSelectionMode: "manual",
     });
     expect(useSettingsStore.getState().isAIConfigured()).toBe(false);
   });
