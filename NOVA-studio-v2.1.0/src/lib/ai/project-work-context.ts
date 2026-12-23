@@ -8,6 +8,9 @@ export interface ProjectWorkContext {
   filePaths: string[];
   messageCount: number;
   fileCount: number;
+  template: string;
+  activeFile: string | null;
+  projectInitialized: boolean;
 }
 
 function messageText(message: Message): string {
@@ -18,6 +21,14 @@ function messageText(message: Message): string {
     .map((part) => part.text)
     .join("\n")
     .trim();
+}
+
+function safeProjectPath(value: string): string | null {
+  const normalized = value.replace(/\\/g, "/");
+  if (!normalized || normalized.startsWith("/") || /^[a-z]:/i.test(normalized) || /[\\u0000-\\u001f]/.test(normalized)) return null;
+  const segments = normalized.split("/");
+  if (segments.some((segment) => !segment || segment === "." || segment === "..")) return null;
+  return segments.join("/");
 }
 
 function safeText(value: string, limit: number): string {
@@ -63,6 +74,9 @@ export function buildProjectWorkContext(
     filePaths,
     messageCount: messages.length,
     fileCount: Object.keys(conversation.files).length,
+    template: safeText(conversation.template || "не указан", 80),
+    activeFile: activeFile && filePaths.includes(activeFile) ? activeFile : null,
+    projectInitialized: conversation.isProjectInitialized,
   };
 }
 
@@ -70,7 +84,10 @@ export function formatProjectWorkContext(context: ProjectWorkContext): string {
   const sections = [
     `ПРОЕКТ: ${context.title}`,
     `СООБЩЕНИЙ В ИСТОРИИ: ${context.messageCount}`,
+    `ШАБЛОН ПРОЕКТА: ${context.template}`,
+    `СОСТОЯНИЕ: ${context.projectInitialized ? "проект инициализирован" : "проект ещё не инициализирован"}`,
     `ФАЙЛОВ В ПРОЕКТЕ: ${context.fileCount}`,
+    context.activeFile ? `АКТИВНЫЙ ФАЙЛ: ${context.activeFile}` : "АКТИВНЫЙ ФАЙЛ: не выбран",
     context.latestRequest
       ? `ПОСЛЕДНИЙ ЗАПРОС ПОЛЬЗОВАТЕЛЯ:\n${context.latestRequest}`
       : "ПОСЛЕДНИЙ ЗАПРОС ПОЛЬЗОВАТЕЛЯ: отсутствует",

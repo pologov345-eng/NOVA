@@ -98,6 +98,8 @@ function WorkContextHandoff({ context }: { context: ReturnType<typeof buildProje
         {context.latestRequest
           ? <p><b>Последний запрос</b>{context.latestRequest}</p>
           : <p>Напиши задачу в чате проекта — она появится здесь.</p>}
+        <p><b>Рабочая среда</b>{context.template} · {context.projectInitialized ? "проект готов" : "проект не инициализирован"}</p>
+        {context.activeFile && <p><b>Активный файл</b>{context.activeFile}</p>}
         <p><b>Файлы проекта</b>{context.filePaths.length ? context.filePaths.slice(0, 12).join(" · ") : "Файлов пока нет"}</p>
         <small>Передаются текст переписки и имена файлов. Содержимое файлов и ключи доступа в этот блок не включаются.</small>
       </div>
