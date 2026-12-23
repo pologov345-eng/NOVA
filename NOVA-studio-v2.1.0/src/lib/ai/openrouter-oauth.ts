@@ -10,7 +10,6 @@ type OAuthLoopback = Awaited<ReturnType<typeof startTauriOAuthLoopback>>;
 
 export interface OpenRouterOAuthResult {
   apiKey: string;
-  models: string[];
 }
 
 export interface OpenRouterOAuthDependencies {

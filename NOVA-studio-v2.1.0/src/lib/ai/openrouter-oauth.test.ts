@@ -33,8 +33,8 @@ afterEach(() => {
 describe("OpenRouter OAuth PKCE", () => {
   it("uses state + S256 PKCE and exchanges the one-time authorization code", async () => {
     const { loopback, resolveCallback } = createLoopback();
-    let authorizationUrl: URL | null = null;
-    let exchangeBody: Record<string, unknown> | null = null;
+    let authorizationUrl = new URL("https://openrouter.ai/auth");
+    let exchangeBody: Record<string, unknown> = {};
     const fetchImpl: typeof fetch = vi.fn(async (_input, init) => {
       exchangeBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
       return new Response(JSON.stringify({ key: "sk-or-v1-test-key-created-for-unit-tests" }), {
@@ -58,17 +58,17 @@ describe("OpenRouter OAuth PKCE", () => {
     const result = await connectOpenRouterOAuth(dependencies);
 
     expect(result).toEqual({ apiKey: "sk-or-v1-test-key-created-for-unit-tests" });
-    expect(authorizationUrl?.origin).toBe("https://openrouter.ai");
-    expect(authorizationUrl?.pathname).toBe("/auth");
-    expect(authorizationUrl?.searchParams.get("callback_url")).toBe(loopback.redirectUri);
-    expect(authorizationUrl?.searchParams.get("code_challenge_method")).toBe("S256");
-    expect(authorizationUrl?.searchParams.get("key_label")).toBe("NOVA");
-    expect(authorizationUrl?.searchParams.get("expiration")).toBe("90-days");
-    expect(authorizationUrl?.searchParams.get("state")).toBeTruthy();
+    expect(authorizationUrl.origin).toBe("https://openrouter.ai");
+    expect(authorizationUrl.pathname).toBe("/auth");
+    expect(authorizationUrl.searchParams.get("callback_url")).toBe(loopback.redirectUri);
+    expect(authorizationUrl.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(authorizationUrl.searchParams.get("key_label")).toBe("NOVA");
+    expect(authorizationUrl.searchParams.get("expiration")).toBe("90-days");
+    expect(authorizationUrl.searchParams.get("state")).toBeTruthy();
 
     const verifier = String(exchangeBody?.code_verifier);
     const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
-    expect(authorizationUrl?.searchParams.get("code_challenge"))
+    expect(authorizationUrl.searchParams.get("code_challenge"))
       .toBe(encodeBase64Url(new Uint8Array(digest)));
     expect(exchangeBody).toMatchObject({
       code: "one-time-auth-code",
