@@ -73,6 +73,21 @@ describe("StudioShell chat-first workspace", () => {
     expect(screen.queryByText("Недавние проекты")).toBeNull();
   });
 
+  it("hands the active chat request and project file list into Work mode", () => {
+    renderShell(savedProject.id, { [savedProject.id]: {
+      ...savedProject,
+      files: { "src/App.tsx": "secret file contents", "README.md": "# demo" },
+    } as Conversation });
+
+    fireEvent.click(screen.getByRole("button", { name: "Работа" }));
+    const handoff = screen.getByTestId("nova-work-context");
+    expect(handoff).toBeInTheDocument();
+    expect(handoff).toHaveTextContent("Продолжи разработку проекта");
+    expect(handoff).toHaveTextContent("src/App.tsx");
+    expect(handoff).not.toHaveTextContent("secret file contents");
+    expect(handoff).toHaveTextContent("Контекст из чата подключён");
+  });
+
   it("switches between chat and the actual project workspace", async () => {
     renderShell(savedProject.id, { [savedProject.id]: savedProject });
 

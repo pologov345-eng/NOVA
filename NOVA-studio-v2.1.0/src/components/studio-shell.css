@@ -498,3 +498,24 @@
   --primary: #ededed;
   --primary-foreground: #111;
 }
+
+/* Explicit chat-to-work handoff: bounded context, never project file contents. */
+.nova-work-mode { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.nova-work-mode > *:not(.nova-work-context) { flex: 1 1 auto; min-height: 0; }
+.nova-work-context { flex: 0 0 auto; margin: 10px 12px 0; border: 1px solid #343434; border-radius: 10px; background: #202020; color: #ddd; }
+.nova-work-context > summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 48px; padding: 7px 12px; cursor: pointer; list-style: none; }
+.nova-work-context > summary::-webkit-details-marker { display: none; }
+.nova-work-context-heading, .nova-work-context-actions { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.nova-work-context-heading { flex-direction: column; align-items: flex-start; gap: 2px; }
+.nova-work-context-heading strong { color: #eee; font-size: 11px; font-weight: 600; }
+.nova-work-context-heading small, .nova-work-context-actions > span { color: #999; font-size: 10px; }
+.nova-work-context-actions button { padding: 5px 9px; border: 1px solid #444; border-radius: 6px; background: #2c2c2c; color: #ddd; font-size: 10px; cursor: pointer; }
+.nova-work-context-actions button:hover { background: #383838; color: #fff; }
+.nova-work-context-body { display: grid; gap: 9px; padding: 0 12px 12px; border-top: 1px solid #343434; }
+.nova-work-context-body p { display: grid; gap: 4px; margin: 9px 0 0; color: #c4c4c4; font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+.nova-work-context-body p b { color: #999; font-size: 9px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.nova-work-context-body > small { color: #858585; font-size: 9px; line-height: 1.4; }
+@media (max-width: 700px) {
+  .nova-work-context { margin: 7px 7px 0; }
+  .nova-work-context-actions > span { display: none; }
+}

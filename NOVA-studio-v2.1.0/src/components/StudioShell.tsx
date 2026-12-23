@@ -3,6 +3,7 @@ import {
   BookOpen, ChevronDown, Code2, Folder, Home, Plus, Search, Settings2, ShieldCheck, Wrench, X,
 } from "lucide-react";
 import type { Conversation } from "../types";
+import { buildProjectWorkContext, formatProjectWorkContext } from "../lib/ai/project-work-context";
 import { useMemoryStore } from "../store/memory";
 import { McpPanel } from "./mcp/McpPanel";
 import { SkillsPanel } from "./skills/SkillsPanel";
@@ -63,6 +64,45 @@ function projectDate(timestamp: number): string {
   return new Intl.DateTimeFormat("ru-RU", {
     day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
   }).format(new Date(timestamp));
+}
+
+
+function WorkContextHandoff({ context }: { context: ReturnType<typeof buildProjectWorkContext> }) {
+  const [copied, setCopied] = useState(false);
+  const formatted = useMemo(() => formatProjectWorkContext(context), [context]);
+  const copyContext = async () => {
+    try {
+      await navigator.clipboard.writeText(formatted);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <details className="nova-work-context" data-testid="nova-work-context">
+      <summary>
+        <span className="nova-work-context-heading">
+          <strong>Контекст задачи</strong>
+          <small>{context.messageCount} сообщений · {context.fileCount} файлов</small>
+        </span>
+        <span className="nova-work-context-actions">
+          <span>{context.latestRequest ? "Контекст из чата подключён" : "Пока нет запроса из чата"}</span>
+          <button type="button" onClick={(event) => { event.preventDefault(); void copyContext(); }}>
+            {copied ? "Скопировано" : "Скопировать"}
+          </button>
+        </span>
+      </summary>
+      <div className="nova-work-context-body">
+        {context.latestRequest
+          ? <p><b>Последний запрос</b>{context.latestRequest}</p>
+          : <p>Напиши задачу в чате проекта — она появится здесь.</p>}
+        <p><b>Файлы проекта</b>{context.filePaths.length ? context.filePaths.slice(0, 12).join(" · ") : "Файлов пока нет"}</p>
+        <small>Передаются текст переписки и имена файлов. Содержимое файлов и ключи доступа в этот блок не включаются.</small>
+      </div>
+    </details>
+  );
 }
 
 export function StudioShell({
@@ -156,6 +196,7 @@ export function StudioShell({
   };
 
   const currentTitle = activeProject ? projectTitle(activeProject) : "Новый чат";
+  const workContext = activeProject ? buildProjectWorkContext(activeProject) : null;
 
   return (
     <div className="nova-shell nova-shell-v2" data-testid="nova-studio-shell">
