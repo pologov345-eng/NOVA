@@ -45,6 +45,7 @@ import {
 import { connectOpenRouterOAuth } from "../../../lib/ai/openrouter-oauth";
 import {
   connectKiloOAuth,
+  disconnectKiloOAuth,
   getKiloOAuthAccessToken,
 } from "../../../lib/ai/kilo-oauth";
 
@@ -118,6 +119,7 @@ interface ModelTabProps {
   errors?: ModelFieldErrors;
   runtimeChangeLocked?: boolean;
   onSaveConnection?: (settings: AISettings) => boolean;
+  onDisconnectConnection?: (settings: AISettings) => void;
 }
 
 export function ModelTab({
@@ -126,6 +128,7 @@ export function ModelTab({
   errors = {},
   runtimeChangeLocked = false,
   onSaveConnection,
+  onDisconnectConnection,
 }: ModelTabProps) {
   const t = useT();
   const secretStorageStatus = useApiSecretStorageStatusStore((state) => state.status);
@@ -185,6 +188,7 @@ export function ModelTab({
   const [openRouterOAuthStatus, setOpenRouterOAuthStatus] = useState<string | null>(null);
   const [isConnectingKilo, setIsConnectingKilo] = useState(false);
   const [kiloOAuthStatus, setKiloOAuthStatus] = useState<string | null>(null);
+  const [isDisconnectingKilo, setIsDisconnectingKilo] = useState(false);
 
   const [isCheckingLocalCliHost, setIsCheckingLocalCliHost] = useState(
     !localCliHostObservation,
@@ -339,6 +343,50 @@ export function ModelTab({
       );
     } finally {
       setIsConnectingKilo(false);
+    }
+  };
+
+  const handleKiloDisconnect = async () => {
+    if (!isNativeDesktopHost() || !onDisconnectConnection || isDisconnectingKilo) return;
+
+    setIsDisconnectingKilo(true);
+    setKiloOAuthStatus(null);
+    try {
+      const result = await disconnectKiloOAuth();
+      const nextSettings: AISettings = {
+        ...formData,
+        apiKey: "",
+        apiBaseUrl: "",
+        model: "",
+        authMode: "apiKey",
+        modelSelectionMode: "automatic",
+        apiProfiles: (formData.apiProfiles ?? []).filter(
+          (profile) => profile.authMode !== "kiloOAuth",
+        ),
+      };
+      // Persist the disconnected state after the Keychain item has been
+      // removed. This path intentionally bypasses the normal connection
+      // validation because an unconfigured workspace is a valid state.
+      onDisconnectConnection(nextSettings);
+      setFormData(nextSettings);
+      setModels([]);
+      setFetchFailed(true);
+      setFetchError(null);
+      setConnectionSaveStatus(null);
+      clearModelCache();
+      setKiloOAuthStatus(
+        result.revoked
+          ? "Kilo отключён. Разрешение отозвано, локальные токены удалены из Связки ключей."
+          : "Локальные токены Kilo удалены. Сервер не подтвердил отзыв разрешения; при следующем подключении NOVA создаст новую сессию.",
+      );
+    } catch (error) {
+      setKiloOAuthStatus(
+        error instanceof Error
+          ? error.message
+          : "Не удалось полностью отключить Kilo. Проверь Связку ключей macOS и повтори попытку.",
+      );
+    } finally {
+      setIsDisconnectingKilo(false);
     }
   };
 
@@ -782,15 +830,28 @@ export function ModelTab({
                 NOVA не получает пароль и хранит обновляемые токены в Связке ключей macOS.
               </p>
               {isNativeDesktopHost() ? (
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={() => void handleKiloOAuth()}
-                  disabled={isConnectingKilo || !onSaveConnection}
-                >
-                  {isConnectingKilo ? "Подключаю Kilo…" : isKiloOAuthConnection ? "Переподключить Kilo" : "Войти через Kilo"}
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={() => void handleKiloOAuth()}
+                    disabled={isConnectingKilo || isDisconnectingKilo || !onSaveConnection}
+                  >
+                    {isConnectingKilo ? "Подключаю Kilo…" : isKiloOAuthConnection ? "Переподключить Kilo" : "Войти через Kilo"}
+                  </Button>
+                  {isKiloOAuthConnection ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => void handleKiloDisconnect()}
+                      disabled={isDisconnectingKilo || isConnectingKilo || !onDisconnectConnection}
+                    >
+                      {isDisconnectingKilo ? "Отключаю…" : "Отключить Kilo"}
+                    </Button>
+                  ) : null}
+                </div>
               ) : (
                 <p>
                   Автоматический вход доступен в настольной NOVA. В браузерной версии

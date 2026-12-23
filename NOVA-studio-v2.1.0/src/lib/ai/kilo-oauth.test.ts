@@ -167,6 +167,54 @@ describe("Kilo OAuth 2.1 PKCE", () => {
     expect(loopback.cancel).toHaveBeenCalledOnce();
   });
 
+  it("revokes Kilo access and verifies local Keychain deletion", async () => {
+    let stored: string | null = storedCredentials({
+      accessToken: ACCESS_TOKEN,
+      accessTokenExpiresAt: 60_000,
+    });
+    const fetchImpl: typeof fetch = vi.fn(async (input, init) => {
+      expect(String(input)).toBe("https://uts.kiloapps.io/revoke");
+      expect(new URLSearchParams(String(init?.body)).get("client_id")).toBe(CLIENT_ID);
+      expect(new URLSearchParams(String(init?.body)).get("token")).toBe(REFRESH_TOKEN);
+      return new Response(null, { status: 200 });
+    });
+    const deleteSecret = vi.fn(async () => { stored = null; });
+
+    const result = await disconnectKiloOAuth({
+      isNativeDesktop: () => true,
+      fetch: fetchImpl,
+      getSecret: async () => stored,
+      saveSecret: vi.fn(async (value) => { stored = value; }),
+      deleteSecret,
+      now: () => 10_000,
+      delay: async () => undefined,
+    });
+
+    expect(result).toEqual({ revoked: true });
+    expect(fetchImpl).toHaveBeenCalledOnce();
+    expect(deleteSecret).toHaveBeenCalledOnce();
+    expect(stored).toBeNull();
+  });
+
+  it("removes the local Kilo session even if remote revocation is unavailable", async () => {
+    let stored: string | null = storedCredentials();
+    const deleteSecret = vi.fn(async () => { stored = null; });
+
+    const result = await disconnectKiloOAuth({
+      isNativeDesktop: () => true,
+      fetch: vi.fn(async () => { throw new TypeError("network unavailable"); }),
+      getSecret: async () => stored,
+      saveSecret: vi.fn(async (value) => { stored = value; }),
+      deleteSecret,
+      now: () => 10_000,
+      delay: async () => undefined,
+    });
+
+    expect(result).toEqual({ revoked: false });
+    expect(deleteSecret).toHaveBeenCalledOnce();
+    expect(stored).toBeNull();
+  });
+
   it("does not start an OAuth flow outside the native desktop app", async () => {
     const startLoopback = vi.fn();
     const openExternalUrl = vi.fn();

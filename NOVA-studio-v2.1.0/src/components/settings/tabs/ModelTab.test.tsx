@@ -12,12 +12,22 @@ import { systemDefaults } from "../../../store/settings/system";
 import { ModelTab } from "./ModelTab";
 import { DEFAULT_OPENAI_MODEL } from "../../../lib/ai/provider-config";
 
+const { disconnectKiloOAuthMock } = vi.hoisted(() => ({
+  disconnectKiloOAuthMock: vi.fn(),
+}));
+
+vi.mock("../../../lib/ai/kilo-oauth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../../lib/ai/kilo-oauth")>();
+  return { ...actual, disconnectKiloOAuth: disconnectKiloOAuthMock };
+});
+
 const defaultEnsureLocalCliHostObservation =
   useSettingsStore.getState().ensureLocalCliHostObservation;
 
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
+  disconnectKiloOAuthMock.mockReset();
 });
 
 function hostCache(status: "supported" | "unsupported" | "error" | null) {
@@ -291,6 +301,75 @@ describe("ModelTab local-agent capability", () => {
 
     expect(screen.getByTestId("kilo-oauth")).toHaveTextContent("Автоматический вход доступен в настольной NOVA");
     expect(screen.queryByRole("button", { name: /Войти через Kilo/ })).not.toBeInTheDocument();
+  });
+
+  it("disconnects Kilo, clears the active connection and removes Kilo OAuth profiles", async () => {
+    const user = userEvent.setup();
+    const setFormData = vi.fn();
+    const saveConnection = vi.fn();
+    disconnectKiloOAuthMock.mockResolvedValue({ revoked: true });
+    Object.defineProperty(window, "__TAURI_INTERNALS__", {
+      configurable: true,
+      value: {},
+    });
+    useSettingsStore.setState({
+      localCliObservationCache: hostCache("unsupported"),
+    });
+
+    render(
+      <TooltipProvider>
+        <ModelTab
+          formData={{
+            ...aiDefaults,
+            apiType: "openai-compatible",
+            apiBaseUrl: "https://ai-gateway.kilo.ai/api/v1",
+            authMode: "kiloOAuth",
+            apiKey: "",
+            model: "qwen3-coder-480b",
+            apiProfiles: [
+              {
+                id: "kilo-profile",
+                name: "Kilo account",
+                apiType: "openai-compatible",
+                apiBaseUrl: "https://ai-gateway.kilo.ai/api/v1",
+                model: "qwen3-coder-480b",
+                authMode: "kiloOAuth",
+              },
+              {
+                id: "openai-profile",
+                name: "OpenAI",
+                apiType: "openai",
+                apiBaseUrl: "https://api.openai.com",
+                apiKey: "openai-profile-key",
+                model: "gpt-4.1",
+              },
+            ],
+          }}
+          setFormData={setFormData}
+          onSaveConnection={() => true}
+          onDisconnectConnection={saveConnection}
+        />
+      </TooltipProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Отключить Kilo" }));
+
+    expect(disconnectKiloOAuthMock).toHaveBeenCalledOnce();
+    expect(saveConnection).toHaveBeenCalledWith(
+      expect.objectContaining({
+        apiKey: "",
+        apiBaseUrl: "",
+        model: "",
+        authMode: "apiKey",
+        apiProfiles: [
+          expect.objectContaining({ id: "openai-profile" }),
+        ],
+      }),
+    );
+    expect(setFormData).toHaveBeenCalledWith(
+      expect.objectContaining({ apiBaseUrl: "", authMode: "apiKey" }),
+    );
+    expect(screen.getByTestId("kilo-oauth")).toHaveTextContent("Kilo отключён");
   });
 
   it("keeps Qwen model selection manual without probing an unsupported catalog", async () => {

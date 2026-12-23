@@ -499,15 +499,27 @@ export function getKiloOAuthAccessToken(): Promise<string> {
   return defaultTokenManager.getAccessToken();
 }
 
-/** Revoke the grant family at Kilo, then remove the token bundle from Keychain. */
-export async function disconnectKiloOAuth(): Promise<void> {
-  if (!isNativeDesktopHost()) return;
-  const serialized = await getKiloOAuthSecret();
-  if (!serialized) return;
+/**
+ * Revoke the Kilo grant when reachable, then always remove the local token bundle.
+ * A failed remote revocation is reported separately so the UI can say honestly
+ * that the local session is gone but the server did not confirm revocation.
+ */
+export async function disconnectKiloOAuth(
+  overrides: Partial<KiloOAuthDependencies> = {},
+): Promise<{ revoked: boolean }> {
+  const dependencies = { ...defaultDependencies, ...overrides };
+  if (!dependencies.isNativeDesktop()) return { revoked: false };
 
-  const credentials = parseStoredCredentials(serialized);
+  const serialized = await dependencies.getSecret();
+  if (!serialized) {
+    await dependencies.deleteSecret();
+    return { revoked: false };
+  }
+
+  let revoked = false;
   try {
-    await globalThis.fetch(`${KILO_ISSUER}/revoke`, {
+    const credentials = parseStoredCredentials(serialized);
+    const response = await dependencies.fetch(`${KILO_ISSUER}/revoke`, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
@@ -516,7 +528,15 @@ export async function disconnectKiloOAuth(): Promise<void> {
       }).toString(),
       cache: "no-store",
     });
-  } finally {
-    await deleteKiloOAuthSecret();
+    revoked = response.ok;
+  } catch {
+    // Removing the local refresh token is still required even if Kilo is offline.
+    revoked = false;
   }
+
+  await dependencies.deleteSecret();
+  if (await dependencies.getSecret()) {
+    throw new Error("NOVA не смогла подтвердить удаление сессии Kilo из Связки ключей.");
+  }
+  return { revoked };
 }

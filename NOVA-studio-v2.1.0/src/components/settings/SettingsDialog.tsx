@@ -295,6 +295,7 @@ export function SettingsDialog({
                 errors={showValidation ? modelErrorsForSave : {}}
                 runtimeChangeLocked={runtimeChangeLocked}
                 onSaveConnection={handleSaveConnection}
+                onDisconnectConnection={(nextSettings) => onSave(nextSettings)}
               />
             </SettingsTabContent>
             <SettingsTabContent value="search">
