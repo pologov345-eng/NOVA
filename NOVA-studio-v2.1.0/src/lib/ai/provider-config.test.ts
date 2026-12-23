@@ -63,11 +63,21 @@ describe("provider config helpers", () => {
     expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "qwen-model-studio")?.baseUrl).toBe("https://dashscope-intl.aliyuncs.com/compatible-mode/v1");
     expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "kilo")?.baseUrl).toBe("https://ai-gateway.kilo.ai/api/v1");
     expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "zro-moonmath")?.baseUrl).toBe("https://zro.moonmath.ai/v1");
-    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "cloudflare")?.baseUrl).toContain("YOUR_ACCOUNT_ID");
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "huggingface")).toMatchObject({
+      baseUrl: "https://router.huggingface.co/v1",
+      apiKeyUrl: "https://huggingface.co/settings/tokens",
+    });
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "together")).toMatchObject({
+      baseUrl: "https://api.together.ai/v1",
+      apiKeyUrl: "https://api.together.ai/settings/projects/~current/api-keys",
+    });
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "fireworks")?.baseUrl).toBe("https://api.fireworks.ai/inference/v1");
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "nvidia-nim")?.baseUrl).toBe("https://integrate.api.nvidia.com/v1");
+    expect(API_PROVIDER_PRESETS.some((preset) => preset.baseUrl.includes("YOUR_ACCOUNT_ID"))).toBe(false);
   });
 
   it("keeps all hosted provider endpoints intact when resolving the API base URL", () => {
-    for (const id of ["sambanova", "zai", "qwen-model-studio", "kilo", "zro-moonmath", "cloudflare"] as const) {
+    for (const id of ["sambanova", "zai", "qwen-model-studio", "kilo", "zro-moonmath", "huggingface", "together", "fireworks", "nvidia-nim"] as const) {
       const preset = API_PROVIDER_PRESETS.find((item) => item.id === id);
       expect(preset).toBeDefined();
       expect(resolveBaseURL(preset!.baseUrl, "openai-compatible")).toBe(preset!.baseUrl);
@@ -91,6 +101,12 @@ describe("provider config helpers", () => {
       supportsModelCatalog(
         "openai-compatible",
         "https://ai-gateway.kilo.ai/api/v1",
+      ),
+    ).toBe(true);
+    expect(
+      supportsModelCatalog(
+        "openai-compatible",
+        "https://router.huggingface.co/v1",
       ),
     ).toBe(true);
     expect(

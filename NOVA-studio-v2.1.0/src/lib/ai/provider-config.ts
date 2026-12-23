@@ -41,7 +41,10 @@ export const API_PROVIDER_PRESETS: readonly ApiProviderPreset[] = [
   { id: "zai", label: "Z.ai", baseUrl: "https://api.z.ai/api/paas/v4", apiType: "openai-compatible", category: "cloud" },
   { id: "kilo", label: "Kilo", baseUrl: "https://ai-gateway.kilo.ai/api/v1", apiType: "openai-compatible", category: "cloud" },
   { id: "zro-moonmath", label: "ZRO MoonMath", baseUrl: "https://zro.moonmath.ai/v1", apiType: "openai-compatible", category: "cloud" },
-  { id: "cloudflare", label: "Cloudflare Workers AI", baseUrl: "https://api.cloudflare.com/client/v4/accounts/YOUR_ACCOUNT_ID/ai/v1", apiType: "openai-compatible", category: "cloud" },
+  { id: "huggingface", label: "Hugging Face Inference", baseUrl: "https://router.huggingface.co/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://huggingface.co/settings/tokens" },
+  { id: "together", label: "Together AI", baseUrl: "https://api.together.ai/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://api.together.ai/settings/projects/~current/api-keys" },
+  { id: "fireworks", label: "Fireworks AI", baseUrl: "https://api.fireworks.ai/inference/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://app.fireworks.ai/api-keys" },
+  { id: "nvidia-nim", label: "NVIDIA NIM", baseUrl: "https://integrate.api.nvidia.com/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://build.nvidia.com/explore/discover?api-key=true" },
   { id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434", apiType: "openai-compatible", category: "local" },
   { id: "lm-studio", label: "LM Studio", baseUrl: "http://localhost:1234/v1", apiType: "openai-compatible", category: "local" },
 ];
