@@ -4,6 +4,7 @@ import { create } from "zustand";
 const BROWSER_SECRET_STORAGE_KEY = "nova-api-secrets-v1";
 const API_SECRET_RECOVERY_STORAGE_KEY = "nova-api-secret-recovery-v1";
 const ACTIVE_API_SECRET_ACCOUNT = "nova.api.active";
+const KILO_OAUTH_SECRET_ACCOUNT = "nova.api.oauth.kilo";
 const nativeSecretCache = new Map<string, string | null>();
 type SecretStorageStatus = "checking" | "secure" | "browser" | "unavailable";
 
@@ -307,6 +308,42 @@ async function syncApiSecrets(
 
 function setStorageStatus(status: SecretStorageStatus): void {
   useApiSecretStorageStatusStore.getState().setStatus(status);
+}
+
+/** Read the serialized Kilo OAuth bundle from macOS Keychain. Never uses browser storage. */
+export async function getKiloOAuthSecret(): Promise<string | null> {
+  if (!isNativeDesktopHost()) return null;
+  const secret = await getApiSecret(KILO_OAUTH_SECRET_ACCOUNT);
+  setStorageStatus("secure");
+  return secret;
+}
+
+/** Store a complete rotating Kilo OAuth bundle and verify the OS Keychain round-trip. */
+export async function saveKiloOAuthSecret(secret: string): Promise<void> {
+  if (!isNativeDesktopHost()) {
+    throw new Error("Kilo OAuth credentials can only be stored in the macOS Keychain.");
+  }
+  const normalized = secret.trim();
+  if (!normalized) throw new Error("Kilo OAuth credential bundle cannot be empty.");
+  await setApiSecret(KILO_OAUTH_SECRET_ACCOUNT, normalized);
+  nativeSecretCache.delete(KILO_OAUTH_SECRET_ACCOUNT);
+  const stored = await getApiSecret(KILO_OAUTH_SECRET_ACCOUNT);
+  if (stored !== normalized) {
+    throw new Error("Kilo OAuth credentials could not be verified in macOS Keychain.");
+  }
+  setStorageStatus("secure");
+}
+
+/** Remove the Kilo OAuth bundle from macOS Keychain and verify deletion. */
+export async function deleteKiloOAuthSecret(): Promise<void> {
+  if (!isNativeDesktopHost()) return;
+  await deleteApiSecret(KILO_OAUTH_SECRET_ACCOUNT);
+  nativeSecretCache.delete(KILO_OAUTH_SECRET_ACCOUNT);
+  const stored = await getApiSecret(KILO_OAUTH_SECRET_ACCOUNT);
+  if (stored !== null) {
+    throw new Error("Kilo OAuth credentials could not be removed from macOS Keychain.");
+  }
+  setStorageStatus("secure");
 }
 
 /** Writes the active API credential and verifies it can be read back. */

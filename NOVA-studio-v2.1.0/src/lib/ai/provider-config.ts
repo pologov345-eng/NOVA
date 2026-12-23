@@ -1,5 +1,7 @@
 export type ApiType = "openai-compatible" | "openai" | "anthropic" | "google";
 
+export type ApiAuthMode = "apiKey" | "kiloOAuth";
+
 // Providers expose different model catalogs; never assume one model ID is valid everywhere.
 export const DEFAULT_OPENAI_MODEL = "";
 

@@ -47,6 +47,7 @@ export interface ApiConnectionProfile {
   apiBaseUrl: string;
   model: string;
   apiKey?: string;
+  authMode?: "apiKey" | "kiloOAuth";
 }
 
 export interface AISettings {
@@ -55,6 +56,8 @@ export interface AISettings {
   apiKey: string;
   apiBaseUrl: string;
   model: string;
+  /** How the active provider authenticates; OAuth tokens are held only in the OS Keychain. */
+  authMode?: "apiKey" | "kiloOAuth";
   modelSelectionMode?: "automatic" | "manual";
   /** Saved connection presets. API keys are persisted by the secret-aware settings storage. */
   apiProfiles?: ApiConnectionProfile[];
@@ -67,6 +70,7 @@ export const aiDefaults: AISettings = {
   apiKey: "",
   apiBaseUrl: "",
   model: DEFAULT_OPENAI_MODEL,
+  authMode: "apiKey",
   modelSelectionMode: "automatic",
   localAgent: {
     provider: "codex",

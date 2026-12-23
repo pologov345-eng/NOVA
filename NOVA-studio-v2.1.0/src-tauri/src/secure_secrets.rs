@@ -21,6 +21,7 @@ fn validate_account(account: &str) -> Result<(), String> {
     }
 
     let allowed = account == "nova.api.active"
+        || account == "nova.api.oauth.kilo"
         || account
             .strip_prefix("nova.api.profile.")
             .is_some_and(valid_account_suffix)
@@ -95,6 +96,7 @@ mod tests {
     fn only_nova_api_and_mcp_accounts_are_allowed() {
         for account in [
             "nova.api.active",
+            "nova.api.oauth.kilo",
             "nova.api.profile.profile-123",
             "nova.mcp.server.550e8400-e29b-41d4-a716-446655440000",
         ] {
