@@ -135,18 +135,19 @@ describe("SettingsDialog", () => {
       </TooltipProvider>,
     );
 
-    await user.clear(screen.getByLabelText("Model Name"));
-    await user.type(screen.getByLabelText("Model Name"), "test-model");
+    await user.click(screen.getByRole("button", { name: "Вручную" }));
+    await user.clear(screen.getByLabelText("Модель"));
+    await user.type(screen.getByLabelText("Модель"), "test-model");
     await user.click(screen.getByRole("button", { name: "Save" }));
     expect(onSave).not.toHaveBeenCalled();
-    expect(screen.getByLabelText("API Key")).toHaveAttribute(
+    expect(screen.getByLabelText("Ключ API")).toHaveAttribute(
       "aria-invalid",
       "true",
     );
 
-    await user.type(screen.getByLabelText("API Key"), "test-key");
+    await user.type(screen.getByLabelText("Ключ API"), "test-key");
     await user.type(
-      screen.getByLabelText("API Base URL"),
+      screen.getByLabelText("Адрес API"),
       "https://api.example.com",
     );
 
@@ -357,8 +358,9 @@ describe("SettingsDialog", () => {
       </TooltipProvider>,
     );
 
-    await user.type(screen.getByLabelText("Connection name"), "My server");
-    await user.click(screen.getByRole("button", { name: "Save connection" }));
+    await user.click(screen.getByText("Сохранённые подключения"));
+    await user.type(screen.getByLabelText("Название подключения"), "My server");
+    await user.click(screen.getByRole("button", { name: "Сохранить профиль" }));
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(onSave).toHaveBeenCalledWith(
