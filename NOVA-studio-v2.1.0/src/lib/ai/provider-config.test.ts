@@ -168,6 +168,9 @@ describe("provider config helpers", () => {
 
   it.each([
     ["Сделай адаптивный сайт на React", "coding"],
+    ["Поменяй цвет кнопки на чёрный", "coding"],
+    ["Увеличь отступ и передвинь панель вправо", "coding"],
+    ["Make the background black and move the panel", "coding"],
     ["Исправь баг в этом компоненте", "coding"],
     ["Проанализируй архитектуру и сравни компромиссы", "reasoning"],
     ["Объясни этот код и оцени риски", "reasoning"],

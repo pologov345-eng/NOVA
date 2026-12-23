@@ -123,7 +123,9 @@ export function inferModelTaskFromPrompt(prompt: string): ModelTask {
   // Look for an actual edit/build request, not just a mention of code.
   const codingTask =
     /(?:\b(?:build|create|implement|write|rewrite|refactor|fix|debug|add|remove|move|edit|change|update|redesign|develop)\b.{0,80}\b(?:code|website|web app|application|component|interface|page|button|function|file|design|css|html|react|typescript|bug|error)\b|\bwrite code\b|\bcode up\b)/i.test(text) ||
-    /(?:создай|сделай|разработай|сверстай|реализуй|напиши|перепиши|переделай|исправь|добавь|удали|перенеси|передвинь|измени|обнови).{0,80}(?:код|сайт|приложени|компонент|интерфейс|страниц|кнопк|функци|файл|дизайн|верстк|ошибк|баг)/i.test(text);
+    /(?:создай|сделай|разработай|сверстай|реализуй|напиши|перепиши|переделай|исправь|добавь|удали|перенеси|передвинь|измени|обнови).{0,80}(?:код|сайт|приложени|компонент|интерфейс|страниц|кнопк|функци|файл|дизайн|верстк|ошибк|баг)/i.test(text) ||
+    /(?:поменяй|замени|перекрась|перемести|подвинь|сдвинь|увеличь|уменьши|выравняй|растяни|переставь).{0,80}(?:цвет|фон|шрифт|отступ|размер|блок|секци|элемент|панел|кнопк|макет|дизайн|текст|располож|ширин|высот|поле)/i.test(text) ||
+    /\b(?:change|make|move|resize|align|adjust|increase|decrease|replace|recolor|restyle)\b.{0,80}\b(?:color|background|font|spacing|padding|margin|size|block|section|element|panel|button|layout|text|width|height|card|navigation)\b/i.test(text);
   if (codingTask) return "coding";
 
   const reasoningTask =
