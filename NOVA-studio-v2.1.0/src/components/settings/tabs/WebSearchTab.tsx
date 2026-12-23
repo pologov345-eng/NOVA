@@ -33,6 +33,10 @@ export function WebSearchTab({
       : apiType !== "openai-compatible";
   return (
     <>
+      <div className="nova-search-explainer">
+        <h3>Поиск в интернете</h3>
+        <p>Это отдельный инструмент NOVA для поиска свежих страниц и чтения их содержимого. Он нужен, когда задаче требуются актуальные сведения, документация, цены или источники. Ключ ИИ-провайдера не заменяет ключ поискового сервиса.</p>
+      </div>
       <div className="space-y-2">
         <Label htmlFor="searchEngine">
           <Globe2 size={16} className="inline mr-1" />
@@ -84,9 +88,8 @@ export function WebSearchTab({
             onChange={(e) => setForm({ ...form, tavilyApiKey: e.target.value })}
             placeholder="tvly-..."
           />
-          <p className="text-xs text-muted-foreground">
-            {t.settings.tavilyKey.hint}
-          </p>
+          <p className="text-xs text-muted-foreground">{t.settings.tavilyKey.hint}</p>
+          <a className="nova-provider-link" href="https://app.tavily.com/" target="_blank" rel="noreferrer">Получить ключ Tavily ↗</a>
         </div>
       )}
 
@@ -105,9 +108,8 @@ export function WebSearchTab({
             }
             placeholder="fc-..."
           />
-          <p className="text-xs text-muted-foreground">
-            {t.settings.firecrawlKey.hint}
-          </p>
+          <p className="text-xs text-muted-foreground">{t.settings.firecrawlKey.hint}</p>
+          <a className="nova-provider-link" href="https://www.firecrawl.dev/app" target="_blank" rel="noreferrer">Кабинет Firecrawl ↗</a>
         </div>
       )}
 
@@ -124,9 +126,8 @@ export function WebSearchTab({
             onChange={(e) => setForm({ ...form, exaApiKey: e.target.value })}
             placeholder="Exa API Key"
           />
-          <p className="text-xs text-muted-foreground">
-            {t.settings.exaKey.hint}
-          </p>
+          <p className="text-xs text-muted-foreground">{t.settings.exaKey.hint}</p>
+          <a className="nova-provider-link" href="https://dashboard.exa.ai/api-keys" target="_blank" rel="noreferrer">Получить ключ Exa ↗</a>
         </div>
       )}
     </>

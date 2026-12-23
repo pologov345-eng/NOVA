@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { CheckCircle2, Key, Cpu, RefreshCw, FlaskConical, Server, Sparkles } from "lucide-react";
+import { CheckCircle2, Key, RefreshCw, FlaskConical, Sparkles } from "lucide-react";
 import { useSettingsStore } from "../../../store/settings";
 import type { AISettings } from "../../../store/settings";
 import { Button } from "@/components/ui/button";
@@ -32,11 +32,6 @@ import { CapsuleGroup } from "@/components/ui/capsule-group";
 import { LocalAgentSettings } from "./LocalAgentSettings";
 import { isLocalAgentHost } from "../../../lib/local-agent/tauri";
 import { useApiSecretStorageStatusStore } from "../../../lib/secure-storage";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 
 const API_ENDPOINTS: Record<ApiType, string> = {
   "openai-compatible": "/chat/completions",

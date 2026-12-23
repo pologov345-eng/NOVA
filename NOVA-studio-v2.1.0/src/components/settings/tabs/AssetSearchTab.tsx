@@ -20,6 +20,10 @@ export function AssetSearchTab({ form, setForm }: AssetSearchTabProps) {
   const t = useT();
   return (
     <>
+      <div className="nova-search-explainer">
+        <h3>Поиск изображений</h3>
+        <p>Этот раздел не ищет информацию в интернете. Он нужен для подбора фотографий и других визуальных материалов для создаваемых сайтов. Подключать его необязательно.</p>
+      </div>
       <div className="space-y-2">
         <Label htmlFor="assetEngine">
           <Images size={16} className="inline mr-1" />
@@ -61,9 +65,8 @@ export function AssetSearchTab({ form, setForm }: AssetSearchTabProps) {
             }
             placeholder="..."
           />
-          <p className="text-xs text-muted-foreground">
-            {t.settings.pixabayKey.hint}
-          </p>
+          <p className="text-xs text-muted-foreground">{t.settings.pixabayKey.hint}</p>
+          <a className="nova-provider-link" href="https://pixabay.com/api/docs/" target="_blank" rel="noreferrer">Pixabay API ↗</a>
         </div>
       )}
 
@@ -82,9 +85,8 @@ export function AssetSearchTab({ form, setForm }: AssetSearchTabProps) {
             }
             placeholder="..."
           />
-          <p className="text-xs text-muted-foreground">
-            {t.settings.unsplashKey.hint}
-          </p>
+          <p className="text-xs text-muted-foreground">{t.settings.unsplashKey.hint}</p>
+          <a className="nova-provider-link" href="https://unsplash.com/oauth/applications" target="_blank" rel="noreferrer">Unsplash API ↗</a>
         </div>
       )}
     </>

@@ -126,8 +126,8 @@ describe("ModelTab local-agent capability", () => {
       </TooltipProvider>,
     );
 
-    await user.click(screen.getByText("Расширенные настройки"));
-    await user.click(screen.getByRole("combobox", { name: "API Type" }));
+    await user.click(screen.getByText("Другой API и расширенные настройки"));
+    await user.click(screen.getByRole("combobox", { name: "Формат API" }));
     await user.click(
       screen.getByRole("option", { name: /OpenAI Compatible/i }),
     );
@@ -141,40 +141,26 @@ describe("ModelTab local-agent capability", () => {
     );
   });
 
-  it("automatically detects a provider protocol from its API URL", async () => {
+  it("selects a named provider and resolves its endpoint automatically", async () => {
     const user = userEvent.setup();
     const setFormData = vi.fn();
     useSettingsStore.setState({
       localCliObservationCache: hostCache("unsupported"),
     });
 
-    function StatefulModelTab() {
-      const [formData, updateFormData] = useState<AISettings>({
-        ...aiDefaults,
-        apiBaseUrl: "",
-      });
-      return (
-        <ModelTab
-          formData={formData}
-          setFormData={(next) => {
-            setFormData(next);
-            updateFormData(next);
-          }}
-        />
-      );
-    }
-
     render(
       <TooltipProvider>
-        <StatefulModelTab />
+        <ModelTab formData={aiDefaults} setFormData={setFormData} />
       </TooltipProvider>,
     );
 
-    await user.type(screen.getByLabelText("API Base URL"), "https://api.anthropic.com");
-    expect(setFormData).toHaveBeenLastCalledWith(
+    await user.click(screen.getByRole("combobox", { name: "Провайдер" }));
+    await user.click(screen.getByRole("option", { name: "Claude" }));
+    expect(setFormData).toHaveBeenCalledWith(
       expect.objectContaining({
         apiType: "anthropic",
         apiBaseUrl: "https://api.anthropic.com",
+        modelSelectionMode: "automatic",
       }),
     );
   });
@@ -208,7 +194,7 @@ describe("ModelTab local-agent capability", () => {
     });
 
     expect(fetchMock).not.toHaveBeenCalled();
-    expect(screen.getByDisplayValue("qwen3.8-flash")).toBeVisible();
+    expect(screen.getByText("qwen3.8-flash")).toBeVisible();
   });
 
   it("selects the verified Qwen Model Studio endpoint", async () => {
@@ -224,16 +210,15 @@ describe("ModelTab local-agent capability", () => {
       </TooltipProvider>,
     );
 
-    await user.click(screen.getByText("Расширенные настройки"));
-    await user.click(screen.getByRole("combobox", { name: "Provider preset" }));
-    await user.click(
-      screen.getByRole("option", { name: "Qwen — Alibaba Cloud Model Studio" }),
-    );
+    await user.click(screen.getByRole("combobox", { name: "Провайдер" }));
+    await user.click(screen.getByRole("option", { name: "Qwen" }));
 
     expect(setFormData).toHaveBeenCalledWith(
       expect.objectContaining({
         apiType: "openai-compatible",
         apiBaseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+        model: "qwen-plus",
+        modelSelectionMode: "automatic",
       }),
     );
   });
@@ -251,8 +236,8 @@ describe("ModelTab local-agent capability", () => {
       </TooltipProvider>,
     );
 
-    await user.click(screen.getByText("Расширенные настройки"));
-    await user.click(screen.getByRole("combobox", { name: "API Type" }));
+    await user.click(screen.getByText("Другой API и расширенные настройки"));
+    await user.click(screen.getByRole("combobox", { name: "Формат API" }));
     await user.click(screen.getByRole("option", { name: /Google/i }));
 
     expect(setFormData).toHaveBeenCalledWith(
@@ -278,9 +263,10 @@ describe("ModelTab local-agent capability", () => {
       screen.queryByRole("group", { name: "Runtime" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.getByText("Расширенные настройки").closest("details"),
+      screen.getByText("Другой API и расширенные настройки").closest("details"),
     ).not.toHaveAttribute("open");
-    expect(screen.getByLabelText("API Base URL")).toBeVisible();
+    expect(screen.getByLabelText("Провайдер")).toBeVisible();
+    expect(screen.queryByLabelText("Адрес API")).not.toBeInTheDocument();
   });
 
 
@@ -323,9 +309,9 @@ describe("ModelTab local-agent capability", () => {
     await user.click(screen.getByText("Сохранённые подключения"));
     await user.click(screen.getByRole("combobox", { name: "Saved connections" }));
     await user.click(screen.getByRole("option", { name: "Existing profile" }));
-    await user.clear(screen.getByLabelText("API Key"));
-    await user.type(screen.getByLabelText("API Key"), "new-key");
-    await user.click(screen.getByRole("button", { name: "Save connection" }));
+    await user.clear(screen.getByLabelText("Ключ API"));
+    await user.type(screen.getByLabelText("Ключ API"), "new-key");
+    await user.click(screen.getByRole("button", { name: "Сохранить профиль" }));
 
     expect(setFormData).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -338,6 +324,36 @@ describe("ModelTab local-agent capability", () => {
         ],
       }),
     );
+  });
+
+  it("saves a provider key without requiring a model to be selected", async () => {
+    const user = userEvent.setup();
+    const saveConnection = vi.fn(() => true);
+    useSettingsStore.setState({
+      localCliObservationCache: hostCache("unsupported"),
+    });
+    const draft: AISettings = {
+      ...aiDefaults,
+      apiType: "openai-compatible",
+      apiBaseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+      apiKey: "test-key",
+      model: "",
+      modelSelectionMode: "automatic",
+    };
+
+    render(
+      <TooltipProvider>
+        <ModelTab
+          formData={draft}
+          setFormData={vi.fn()}
+          onSaveConnection={saveConnection}
+        />
+      </TooltipProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Сохранить подключение" }));
+    expect(saveConnection).toHaveBeenCalledWith(draft);
+    expect(screen.getByRole("status")).toHaveTextContent("Подключение сохранено");
   });
 
   it("shows an actionable message when the provider rejects the API key", async () => {
