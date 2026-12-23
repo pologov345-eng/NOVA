@@ -65,7 +65,7 @@ describe("ViewToolbar preview availability", () => {
     expect(camera.querySelector("svg")).toHaveClass("lucide-camera");
     for (const [label, mode] of [
       ["Current viewport", "viewport"],
-      ["Entire page", "full-page"],
+      ["Full page", "full-page"],
       ["Selected area", "region"],
     ]) {
       await userEvent.click(camera);

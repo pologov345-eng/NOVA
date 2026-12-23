@@ -180,6 +180,7 @@ describe("SettingsDialog", () => {
       apiKey: "test-key",
       apiBaseUrl: "https://api.example.com",
       model: "test-model",
+      modelSelectionMode: "manual",
     });
     expect(onSaveSystem).toHaveBeenCalledWith({
       ...systemDefaults,
