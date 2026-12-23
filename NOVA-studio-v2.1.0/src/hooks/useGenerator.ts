@@ -1170,6 +1170,7 @@ export function useGenerator({
     setIsGenerating(false);
     setIsThinkingStreaming(false);
     setRuntimeWaitMessage(null);
+    setSelectedModelSummary(null);
     setRunState("idle");
   }, [activeId, activeCheckoutKey, clearOutputBuffers, setIsGenerating]);
 
@@ -4059,7 +4060,6 @@ export function useGenerator({
           setMessages((prev) => filterMemoryMessages(prev));
           setIsGenerating(false);
           setIsThinkingStreaming(false);
-          setSelectedModelSummary(null);
           setRunState((state) =>
             state === "error" || state === "aborted" ? state : "idle",
           );
@@ -4131,7 +4131,6 @@ export function useGenerator({
     designRunExpectedChangeModesRef.current = undefined;
     useInteractiveStore.getState().rejectAllPending("user stopped");
     setRuntimeWaitMessage(null);
-    setSelectedModelSummary(null);
     setRunState("aborted");
     setIsGenerating(false);
     createSnapshotForCurrentState();

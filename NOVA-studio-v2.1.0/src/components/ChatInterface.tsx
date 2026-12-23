@@ -1066,6 +1066,15 @@ export function ChatInterface({
               {instructionSubmitError}
             </p>
           )}
+          {!isGenerating && selectedModelSummary ? (
+            <p
+              data-testid="last-model-selection"
+              className="px-4 pb-1 text-[11px] text-muted-foreground"
+              title={`Последняя модель: ${selectedModelSummary}`}
+            >
+              Последняя модель: <span className="font-medium text-foreground">{selectedModelSummary}</span>
+            </p>
+          ) : null}
           <ChatInput
             inputRef={inputRef}
             input={input}
