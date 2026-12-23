@@ -56,7 +56,7 @@ describe("MessageBubble provider route history", () => {
     expect(screen.getByText(/switched after: OpenAI: server failure/))
       .toBeInTheDocument();
 
-    await user.click(screen.getByText("Model selection history (2)"));
+    await user.click(screen.getByText("Earlier model selections (1)"));
     expect(screen.getByText(/Request: OpenAI · gpt-4.1/)).toBeInTheDocument();
   });
 });
