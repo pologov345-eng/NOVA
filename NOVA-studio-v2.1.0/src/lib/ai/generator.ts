@@ -83,6 +83,19 @@ import type {
   PreparedUserInstructionBatch,
 } from "./generator-types";
 
+export const DEFAULT_GENERATION_ITERATION_LIMIT = 64;
+export const MAX_GENERATION_ITERATION_LIMIT = 128;
+
+function resolveGenerationIterationLimit(value?: number): number {
+  if (value === undefined || !Number.isFinite(value) || value <= 0) {
+    return DEFAULT_GENERATION_ITERATION_LIMIT;
+  }
+  return Math.max(
+    1,
+    Math.min(Math.floor(value), MAX_GENERATION_ITERATION_LIMIT),
+  );
+}
+
 function diffProjectFiles(
   before: Readonly<ProjectFiles>,
   after: Readonly<ProjectFiles>,
@@ -221,7 +234,7 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
     this.apiKey = options.apiKey;
     this.model = options.model;
     this.systemPrompt = options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
-    this.maxIterations = options.maxIterations ?? Infinity;
+    this.maxIterations = resolveGenerationIterationLimit(options.maxIterations);
     this.useStream = options.stream ?? true;
     this.customToolSet = options.customTools ?? {};
     this.tools = options.tools

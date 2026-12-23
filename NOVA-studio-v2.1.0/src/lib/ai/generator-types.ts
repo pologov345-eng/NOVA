@@ -348,7 +348,7 @@ export interface GeneratorOptions {
   model: string;
   systemPrompt?: string;
   initialFiles?: ProjectFiles;
-  /** Optional caller-selected limit; normal runs have no iteration limit. */
+  /** Caller-selected tool/model iteration budget; defaults to 64 and is capped at 128. */
   maxIterations?: number;
   stream?: boolean;
   customTools?: ToolSet;

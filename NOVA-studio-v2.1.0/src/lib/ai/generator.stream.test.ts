@@ -11,7 +11,10 @@ vi.mock("ai", async (importOriginal) => {
   return { ...actual, streamText: streamTextMock };
 });
 
-import { WebAppGenerator } from "./generator";
+import {
+  DEFAULT_GENERATION_ITERATION_LIMIT,
+  WebAppGenerator,
+} from "./generator";
 
 function streamParts(parts: readonly unknown[]) {
   return {
@@ -45,7 +48,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("WebAppGenerator unlimited runs", () => {
+describe("WebAppGenerator bounded runs", () => {
   it("reports the model ID returned by the provider for a streamed step", async () => {
     const onModelResolved = vi.fn();
     streamTextMock.mockReturnValueOnce(
@@ -69,7 +72,7 @@ describe("WebAppGenerator unlimited runs", () => {
       "anthropic/claude-sonnet-4.5",
     );
   });
-  it("continues beyond 30 model iterations without a final-iteration instruction", async () => {
+  it("continues beyond 30 iterations within the default budget", async () => {
     let requests = 0;
     streamTextMock.mockImplementation(() => {
       requests += 1;
@@ -132,6 +135,51 @@ describe("WebAppGenerator unlimited runs", () => {
         ([request]) => !request.instructions.includes("Final iteration"),
       ),
     ).toBe(true);
+  });
+
+  it("stops a default run at its finite iteration budget", async () => {
+    streamTextMock.mockImplementation(() =>
+      streamParts([
+        {
+          type: "tool-call",
+          toolCallId: `read-${streamTextMock.mock.calls.length}`,
+          toolName: "list_files",
+          input: {},
+        },
+      ]),
+    );
+
+    const result = await createGenerator({
+      tools: { list_files: BUILTIN_TOOLS.list_files },
+    }).generate("Run a task that never reaches a final answer");
+
+    expect(result.maxIterationsReached).toBe(true);
+    expect(streamTextMock).toHaveBeenCalledTimes(
+      DEFAULT_GENERATION_ITERATION_LIMIT,
+    );
+  });
+
+  it("uses the safe default for an infinite caller-supplied budget", async () => {
+    streamTextMock.mockImplementation(() =>
+      streamParts([
+        {
+          type: "tool-call",
+          toolCallId: `read-${streamTextMock.mock.calls.length}`,
+          toolName: "list_files",
+          input: {},
+        },
+      ]),
+    );
+
+    const result = await createGenerator({
+      maxIterations: Number.POSITIVE_INFINITY,
+      tools: { list_files: BUILTIN_TOOLS.list_files },
+    }).generate("Run a task with an invalid infinite budget");
+
+    expect(result.maxIterationsReached).toBe(true);
+    expect(streamTextMock).toHaveBeenCalledTimes(
+      DEFAULT_GENERATION_ITERATION_LIMIT,
+    );
   });
 
   it("keeps a Stop at the tool-result boundary across provider requests", async () => {
