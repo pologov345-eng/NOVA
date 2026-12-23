@@ -7,11 +7,69 @@ import { DEFAULT_TITLE, useConversationStore } from "../store/conversation";
 import { useSnapshotStore } from "../store/snapshot";
 import { useInteractiveStore } from "../store/interactive";
 import { useSettingsStore } from "../store/settings";
+import { createSkillActiveContext } from "../lib/skills/active-context";
+import type { Message, ProjectFiles, GenerateResult } from "../lib/ai/generator-types";
+import type { ToolSet } from "ai";
 import { useGenerator } from "./useGenerator";
 
 const generateSmartTitle = vi.hoisted(() => vi.fn());
+const createOpenAIGeneratorMock = vi.hoisted(() => vi.fn());
 
 vi.mock("../lib/utils/smart-title", () => ({ generateSmartTitle }));
+vi.mock("../lib/ai/client", () => ({
+  createOpenAIGenerator: createOpenAIGeneratorMock,
+}));
+
+function createLifecycleTestBackend(initialFiles: ProjectFiles = {}) {
+  let files = { ...initialFiles };
+  let messages: Message[] = [];
+  let customTools: ToolSet = {};
+  const skillContext = createSkillActiveContext();
+  const result = (): GenerateResult => ({
+    files: { ...files },
+    messages: [...messages],
+    text: "",
+    aborted: false,
+    maxIterationsReached: false,
+  });
+  return {
+    id: "lifecycle-test-generator",
+    getFiles: () => files,
+    setFiles: (next: ProjectFiles) => { files = { ...next }; },
+    getMessages: () => messages,
+    resetMessages: () => { messages = []; },
+    syncMessages: (next: Message[]) => { messages = [...next]; },
+    setSystemPromptSuffix: (_suffix: string) => {},
+    setUntrustedReferenceContext: (_reference: string) => {},
+    setTools: (_tools: ToolSet) => {},
+    setReadOnlyMode: (_readOnly: boolean) => {},
+    setReadOnlyPolicyLock: (_locked: boolean) => {},
+    setExecutionMode: (_mode: string) => {},
+    setAllowedMcpAliases: (_aliases: ReadonlySet<string>) => {},
+    setLocalToolAnnotations: (_annotations: ReadonlyMap<string, unknown>) => {},
+    setNativeSearchAllowed: (_allowed: boolean) => {},
+    setConversationContextAllowed: (_allowed: boolean) => {},
+    getSkillContext: () => skillContext,
+    getRunContext: () => ({
+      runId: "lifecycle-test-run",
+      conversationId: undefined,
+      mode: "chat",
+      platform: "web",
+      runtime: "api",
+      allowedMcpAliases: new Set<string>(),
+      activeSkillIds: new Set<string>(),
+      approvedSkillScriptHashes: new Set<string>(),
+      policyVersion: "test",
+    }),
+    getCustomToolSet: () => customTools,
+    setCustomToolSet: (next: ToolSet) => { customTools = next; },
+    setSystemPrompt: (_prompt: string) => {},
+    setCustomTools: (_tools: ToolSet) => {},
+    abort: () => {},
+    retry: async () => result(),
+    generate: async () => result(),
+  };
+}
 
 function deferred() {
   let resolve!: () => void;
@@ -25,6 +83,11 @@ describe("useGenerator optimistic request lifecycle", () => {
   beforeEach(() => {
     generateSmartTitle.mockReset();
     generateSmartTitle.mockResolvedValue("First request title");
+    createOpenAIGeneratorMock.mockReset();
+    createOpenAIGeneratorMock.mockImplementation(
+      (_config: unknown, _events: unknown, initialFiles?: ProjectFiles) =>
+        createLifecycleTestBackend(initialFiles),
+    );
     useSettingsStore.setState({
       ai: {
         ...useSettingsStore.getState().ai,

@@ -31,7 +31,7 @@ describe("settings persistence", () => {
     vi.clearAllMocks();
     vi.unstubAllGlobals();
     if (typeof window !== "undefined") {
-      Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+      vi.stubGlobal("window", {});
     }
     vi.resetModules();
   });
@@ -176,10 +176,7 @@ describe("settings persistence", () => {
   it("recognizes Kilo OAuth as configured only on the official native gateway", async () => {
     const { storage } = createMemoryStorage();
     vi.stubGlobal("localStorage", storage);
-    Object.defineProperty(window, "__TAURI_INTERNALS__", {
-      configurable: true,
-      value: {},
-    });
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
     const { useSettingsStore } = await import("./index");
 
     useSettingsStore.getState().setAI({
