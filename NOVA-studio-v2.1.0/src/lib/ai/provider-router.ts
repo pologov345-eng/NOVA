@@ -7,7 +7,7 @@ import {
   scoreModelForTask,
   supportsModelCatalog,
 } from "./provider-config";
-import type { ApiType, ModelTask } from "./provider-config";
+import type { ApiAuthMode, ApiType, ModelTask } from "./provider-config";
 
 export interface ProviderRouterProfile {
   id: string;
@@ -16,6 +16,7 @@ export interface ProviderRouterProfile {
   apiBaseUrl: string;
   model: string;
   apiKey?: string;
+  authMode?: ApiAuthMode;
 }
 
 export interface ProviderRouterSettings {
@@ -25,6 +26,7 @@ export interface ProviderRouterSettings {
   apiKey: string;
   model: string;
   modelSelectionMode?: "automatic" | "manual";
+  authMode?: ApiAuthMode;
   apiProfiles?: readonly ProviderRouterProfile[];
 }
 
@@ -36,6 +38,7 @@ export interface ApiProviderConnection {
   apiBaseUrl: string;
   apiKey: string;
   model: string;
+  authMode?: ApiAuthMode;
 }
 
 export interface ProviderRouteSelection {
@@ -158,12 +161,40 @@ function normalizedBaseUrl(value: string): string {
   return value.trim().replace(/\/+$/, "").toLowerCase();
 }
 
+const KILO_GATEWAY_BASE_URL = "https://ai-gateway.kilo.ai/api/v1";
+
+function isKiloOAuthConnection(connection: ApiProviderConnection): boolean {
+  return (
+    connection.authMode === "kiloOAuth" &&
+    connection.apiType === "openai-compatible" &&
+    normalizedBaseUrl(connection.apiBaseUrl) === normalizedBaseUrl(KILO_GATEWAY_BASE_URL)
+  );
+}
+
 function connectionCacheKey(connection: ApiProviderConnection): string {
   return [
     connection.apiType,
     normalizedBaseUrl(connection.apiBaseUrl),
-    connection.apiKey,
+    connection.authMode === "kiloOAuth" ? "oauth:kilo" : connection.apiKey,
   ].join("\u0000");
+}
+
+async function resolveConnectionCredentials(
+  connection: ApiProviderConnection,
+  resolveKiloOAuthAccessToken?: () => Promise<string>,
+): Promise<ApiProviderConnection> {
+  if (connection.authMode !== "kiloOAuth") return connection;
+  if (!isKiloOAuthConnection(connection)) {
+    throw new Error("Kilo OAuth разрешён только для официального адреса AI Gateway.");
+  }
+  const getAccessToken =
+    resolveKiloOAuthAccessToken ??
+    (await import("./kilo-oauth")).getKiloOAuthAccessToken;
+  const apiKey = await getAccessToken();
+  if (!apiKey.trim()) {
+    throw new Error("Kilo не выдал токен для выполнения AI-запросов. Подключи Kilo заново.");
+  }
+  return { ...connection, apiKey };
 }
 
 function connectionIdentityKey(connection: ApiProviderConnection): string {
@@ -181,7 +212,8 @@ function isValidConnection(connection: ApiProviderConnection): boolean {
     return false;
   }
   return Boolean(
-    connection.apiKey.trim() ||
+    isKiloOAuthConnection(connection) ||
+      connection.apiKey.trim() ||
       isApiKeyOptional(connection.apiType, connection.apiBaseUrl),
   );
 }
@@ -211,6 +243,7 @@ export function getRoutableProviderConnections(
     apiBaseUrl: settings.apiBaseUrl,
     apiKey: settings.apiKey,
     model: settings.model,
+    authMode: settings.authMode ?? "apiKey",
   };
 
   const candidates: ApiProviderConnection[] = [
@@ -223,6 +256,7 @@ export function getRoutableProviderConnections(
       apiBaseUrl: profile.apiBaseUrl,
       apiKey: profile.apiKey ?? "",
       model: profile.model,
+      authMode: profile.authMode ?? "apiKey",
     })),
   ];
 
@@ -280,6 +314,7 @@ export async function selectProviderForTask(input: {
   prompt: string;
   signal?: AbortSignal;
   fetchModels?: FetchModels;
+  resolveKiloOAuthAccessToken?: () => Promise<string>;
   now?: () => number;
 }): Promise<ProviderRouteSelection | null> {
   const { settings, prompt, signal } = input;
@@ -295,7 +330,11 @@ export async function selectProviderForTask(input: {
         { statusCode: 400, retryable: false },
       );
     }
-    return { connection: active, model: active.model, method: "manual", task };
+    const resolvedActive = await resolveConnectionCredentials(
+      active,
+      input.resolveKiloOAuthAccessToken,
+    );
+    return { connection: resolvedActive, model: active.model, method: "manual", task };
   }
   if (connections.length === 0) {
     throw Object.assign(
@@ -335,13 +374,25 @@ export async function selectProviderForTask(input: {
     PROVIDER_CATALOG_CONCURRENCY,
     signal,
     async (connection, index) => {
+      let resolvedConnection: ApiProviderConnection;
+      try {
+        resolvedConnection = await resolveConnectionCredentials(
+          connection,
+          input.resolveKiloOAuthAccessToken,
+        );
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        if (connection.source === "profile") return null;
+        throw error;
+      }
+
       let models: string[] = [];
       let catalogAvailable = false;
       let catalogRequestFailed = false;
 
-      if (supportsModelCatalog(connection.apiType, connection.apiBaseUrl)) {
+      if (supportsModelCatalog(resolvedConnection.apiType, resolvedConnection.apiBaseUrl)) {
         try {
-          models = await readModelCatalog(connection, fetchModels, now, signal);
+          models = await readModelCatalog(resolvedConnection, fetchModels, now, signal);
           catalogAvailable = models.length > 0;
         } catch (error) {
           if (signal?.aborted) throw error;
@@ -358,15 +409,15 @@ export async function selectProviderForTask(input: {
       const recommended = catalogAvailable
         ? recommendModel(models, connection.apiType, task)
         : null;
-      const model = recommended ?? connection.model.trim();
+      const model = recommended ?? resolvedConnection.model.trim();
       if (!model) return null;
 
       const method = recommended ? "automatic" as const : "fallback" as const;
       const score =
-        scoreModelForTask(model, connection.apiType, task) -
+        scoreModelForTask(model, resolvedConnection.apiType, task) -
         (method === "fallback" ? 8 : 0);
 
-      return { connection, model, method, score, index };
+      return { connection: resolvedConnection, model, method, score, index };
     },
   );
 
