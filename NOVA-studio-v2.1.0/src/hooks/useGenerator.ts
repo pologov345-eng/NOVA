@@ -65,6 +65,11 @@ import {
   isGeneratorConstructionCurrent,
 } from "../lib/ai/run-guard";
 import { getT, getResolvedLocale } from "../i18n";
+import {
+  inferModelTaskFromPrompt,
+  isApiKeyOptional,
+  recommendModel,
+} from "../lib/ai/provider-config";
 import type { McpRuntimeBundle } from "../lib/mcp/runtime";
 import type {
   ExecutionMode,
@@ -229,15 +234,16 @@ function buildGeneratorConfigSnapshot(
   };
 }
 
-function currentGeneratorConfigSnapshot(): GeneratorConfigSnapshot {
+function currentGeneratorConfigSnapshot(modelOverride?: string): GeneratorConfigSnapshot {
   const state = useSettingsStore.getState();
-  return buildGeneratorConfigSnapshot(
+  const snapshot = buildGeneratorConfigSnapshot(
     state.ai,
     state.webSearch,
     state.assetSearch,
     state.system.developerSkillScriptsEnabled,
     state.system.permissionBrokerBypassEnabled,
   );
+  return modelOverride ? { ...snapshot, model: modelOverride } : snapshot;
 }
 
 function sameGeneratorConfig(
@@ -1654,18 +1660,21 @@ export function useGenerator({
     [flushOutputBuffers, isCurrentGeneratorRun],
   );
 
-  const getGenerator = useCallback(async () => {
+  const getGenerator = useCallback(async (modelOverride?: string) => {
     const requestedRunEpoch = generationRunEpochRef.current;
     const isLocalRuntime = settings.runtime === "localCli";
     const localProvider = settings.localAgent.provider;
     const currentApiType = settings.apiType;
     const currentApiKey = settings.apiKey;
     const currentApiBaseUrl = settings.apiBaseUrl;
-    const currentModel = settings.model;
+    const currentModel = modelOverride ?? settings.model;
 
     if (
       !isLocalRuntime &&
-      (!settings.apiKey || !settings.apiBaseUrl || !settings.model)
+      (!settings.apiBaseUrl ||
+        !currentModel ||
+        (!settings.apiKey.trim() &&
+          !isApiKeyOptional(settings.apiType, settings.apiBaseUrl)))
     )
       return null;
     if (isLocalRuntime) {
@@ -1711,13 +1720,16 @@ export function useGenerator({
       useSubagentStore.setState({ progress: {} });
     }
 
-    const nextConfig = buildGeneratorConfigSnapshot(
-      settings,
-      webSearchSettings,
-      assetSearchSettings,
-      useSettingsStore.getState().system.developerSkillScriptsEnabled,
-      useSettingsStore.getState().system.permissionBrokerBypassEnabled,
-    );
+    const nextConfig = {
+      ...buildGeneratorConfigSnapshot(
+        settings,
+        webSearchSettings,
+        assetSearchSettings,
+        useSettingsStore.getState().system.developerSkillScriptsEnabled,
+        useSettingsStore.getState().system.permissionBrokerBypassEnabled,
+      ),
+      model: currentModel,
+    };
 
     if (
       generatorRef.current &&
@@ -2888,7 +2900,7 @@ export function useGenerator({
         generatorConversationId,
         useConversationStore.getState().activeId,
         runConversationIdRef.current,
-        sameGeneratorConfig(nextConfig, currentGeneratorConfigSnapshot()),
+        sameGeneratorConfig(nextConfig, currentGeneratorConfigSnapshot(currentModel)),
       );
       if (
         !constructionIsCurrent ||
@@ -3562,7 +3574,26 @@ export function useGenerator({
         isCurrentGeneratorRun(conversation.id);
       let recoveryBackend: GenerationBackend | null = null;
       try {
-        const generator = await getGenerator();
+        const currentAISettings = useSettingsStore.getState().ai;
+        const cachedModels = useSettingsStore.getState().modelCache;
+        let modelForThisTask = currentAISettings.model;
+        const useAutomaticModel =
+          currentAISettings.runtime === "api" &&
+          (currentAISettings.modelSelectionMode ?? "automatic") === "automatic";
+        const providerCatalogMatches =
+          cachedModels?.apiType === currentAISettings.apiType &&
+          cachedModels.apiBaseUrl.replace(/\/+$/, "") ===
+            currentAISettings.apiBaseUrl.replace(/\/+$/, "") &&
+          cachedModels.apiKey === currentAISettings.apiKey;
+        if (useAutomaticModel && providerCatalogMatches && cachedModels) {
+          modelForThisTask =
+            recommendModel(
+              cachedModels.models,
+              currentAISettings.apiType,
+              inferModelTaskFromPrompt(content),
+            ) ?? currentAISettings.model;
+        }
+        const generator = await getGenerator(modelForThisTask);
         recoveryBackend = generator;
         if (!current()) return;
         if (!generator?.recover)

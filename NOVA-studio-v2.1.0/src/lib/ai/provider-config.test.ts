@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   API_PROVIDER_PRESETS,
   defaultModelForApiType,
+  inferModelTaskFromPrompt,
   recommendModel,
   detectApiTypeForBaseUrl,
   testModelConnection,
@@ -116,6 +117,15 @@ describe("provider config helpers", () => {
     expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "lm-studio")).toMatchObject({
       label: "LM Studio", category: "local",
     });
+  });
+
+  it.each([
+    ["Сделай адаптивный сайт на React", "coding"],
+    ["Проанализируй архитектуру и сравни компромиссы", "reasoning"],
+    ["Переведи кратко на английский", "fast"],
+    ["Расскажи о возможностях NOVA", "general"],
+  ] as const)("classifies the user request %s as %s", (prompt, expected) => {
+    expect(inferModelTaskFromPrompt(prompt)).toBe(expected);
   });
 
   it("recommends the strongest chat model in a real provider catalogue", () => {

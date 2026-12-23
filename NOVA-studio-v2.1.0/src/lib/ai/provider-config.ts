@@ -107,6 +107,28 @@ const DEFAULT_VERSION_PATHS: Record<ApiType, string> = {
 
 export type ModelTask = "general" | "coding" | "reasoning" | "fast";
 
+export function inferModelTaskFromPrompt(prompt: string): ModelTask {
+  const text = prompt.trim().toLowerCase();
+  if (!text) return "general";
+
+  const fastTask =
+    /(?:\btranslate\b|\btranslation\b|\bsummar(?:y|ize|ise)\b|\bshort(?:ly)?\b|\bquick(?:ly)?\b|\bone sentence\b|\bbriefly\b)/i.test(text) ||
+    /(?:переведи|перевод|кратко|коротко|в двух словах|одним предложением|сократи|резюмируй|сводка)/i.test(text);
+  if (fastTask) return "fast";
+
+  const codingTask =
+    /(?:\bbuild\b|\bcreate\b|\bimplement\b|\bcode\b|\bwebsite\b|\bweb app\b|\bapplication\b|\bcomponent\b|\bfrontend\b|\brefactor\b|\bfix\b|\bdebug\b|\bcss\b|\bhtml\b|\breact\b|\btypescript\b|\bdesign system\b)/i.test(text) ||
+    /(?:создай|сделай|разработай|сверстай|реализуй|напиши код|код|сайт|приложени|компонент|интерфейс|верстк|исправь|добавь|перенеси|передвинь|изменить дизайн|дизайн-систем)/i.test(text);
+  if (codingTask) return "coding";
+
+  const reasoningTask =
+    /(?:\banaly[sz]e\b|\breason\b|\bexplain\b|\bcompare\b|\bevaluate\b|\barchitecture\b|\btrade-?off\b|\bstrategy\b|\bresearch\b|\bplan\b)/i.test(text) ||
+    /(?:проанализируй|объясни|почему|сравни|оцени|архитектур|компромисс|стратеги|исследуй|разбери|продумай|спланируй|аргументируй)/i.test(text);
+  if (reasoningTask) return "reasoning";
+
+  return "general";
+}
+
 const NON_CHAT_MODEL_RE = /(?:embed|embedding|rerank|moderation|whisper|transcri|tts|text-to-speech|image-gen|realtime|audio)/i;
 
 function modelPreferenceScore(model: string, apiType: ApiType, task: ModelTask): number {

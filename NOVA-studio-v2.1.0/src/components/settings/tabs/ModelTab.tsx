@@ -544,11 +544,11 @@ export function ModelTab({
             {modelSelectionMode === "automatic" ? (
               <div className="nova-auto-model-card">
                 <div>
-                  <span className="nova-auto-model-caption">ВЫБРАНО NOVA</span>
+                  <span className="nova-auto-model-caption">БАЗОВАЯ МОДЕЛЬ · АВТОВЫБОР ПОД ЗАДАЧУ</span>
                   <strong>{isLoading ? "Подбираю модель…" : formData.model || (selectedProvider?.defaultModel ?? "Ожидаю каталог провайдера")}</strong>
                   <small>
                     {isLoading ? "Получаю доступные модели" :
-                      formData.model ? "Рекомендация для разработки и проектирования" :
+                      formData.model ? "Модель подбирается под задачу из каталога провайдера" :
                       !selectedProvider ? "Сначала выбери провайдера" :
                       !canFetchModelCatalog ? "У провайдера нет публичного каталога. Укажи модель вручную." :
                       "Модель появится автоматически после подключения"}
