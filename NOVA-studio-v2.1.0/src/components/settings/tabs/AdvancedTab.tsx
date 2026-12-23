@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import {
   Braces,
   ImageDown,
+  Key,
   ScanSearch,
   LockKeyhole,
   Shield,
