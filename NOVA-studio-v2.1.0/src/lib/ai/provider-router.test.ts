@@ -360,6 +360,44 @@ describe("provider task router", () => {
     expect(peak).toBeLessThanOrEqual(4);
   });
 
+  it("aborts pending catalogue requests when the route is cancelled", async () => {
+    const controller = new AbortController();
+    const settings = createSettings({
+      apiProfiles: Array.from({ length: 5 }, (_, index) => ({
+        id: `provider-${index}`,
+        name: `Provider ${index}`,
+        apiType: "openai-compatible" as const,
+        apiBaseUrl: `https://cancel-provider-${index}.example.com/v1`,
+        apiKey: `secret-${index}`,
+        model: `model-${index}`,
+      })),
+    });
+    let started = 0;
+    const fetchModels = vi.fn(
+      (_apiType: ApiType, _baseUrl: string, _key: string, signal?: AbortSignal) =>
+        new Promise<string[]>((_resolve, reject) => {
+          started += 1;
+          signal?.addEventListener(
+            "abort",
+            () => reject(new DOMException("Aborted", "AbortError")),
+            { once: true },
+          );
+        }),
+    );
+
+    const routePromise = selectProviderForTask({
+      settings,
+      prompt: "Сделай код компонента",
+      fetchModels,
+      signal: controller.signal,
+    });
+    await Promise.resolve();
+    expect(started).toBe(4);
+
+    controller.abort();
+    await expect(routePromise).rejects.toMatchObject({ name: "AbortError" });
+  });
+
   it("reuses recently fetched catalogues without persisting credentials", async () => {
     const fetchModels = vi.fn(async () => ["gpt-4.1"]);
     const settings = createSettings({ apiProfiles: [] });
