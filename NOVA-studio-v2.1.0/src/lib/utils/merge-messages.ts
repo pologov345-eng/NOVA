@@ -280,6 +280,9 @@ export function mergeMessages(
           id: `user-${msg.id ?? i}`,
           origin,
           ...(instructionId ? { instructionId } : {}),
+          ...(msg.metadata?.providerRouteHistory?.length
+            ? { providerRouteHistory: msg.metadata.providerRouteHistory }
+            : {}),
         });
       }
       i = j - 1;

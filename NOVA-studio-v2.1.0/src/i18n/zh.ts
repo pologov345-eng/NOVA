@@ -466,6 +466,30 @@ export const zh = {
     },
     autoQaActivity: "自动 QA 活动",
     autoDesignFixActivity: "自动设计修复",
+    providerRoute: {
+      latest: "本次使用的模型",
+      history: "模型选择历史（{count}）",
+      switchedAfter: "切换原因",
+      operations: {
+        generate: "请求",
+        retry: "重试",
+        continue: "继续",
+      },
+      methods: {
+        automatic: "NOVA 自动选择",
+        fallback: "已保存的模型",
+        manual: "手动模式",
+      },
+      reasons: {
+        authentication: "身份验证失败",
+        catalogueUnavailable: "模型目录不可用",
+        noCompatibleModel: "没有兼容的模型",
+        network: "网络故障",
+        rateLimit: "请求频率限制",
+        server: "服务器故障",
+        cooldown: "临时冷却",
+      },
+    },
     automaticRetryUnavailable:
       "自动后台任务的受限授权已经结束，不能用重试继续。请发送新请求或重新运行审查。",
     uploadImage: "上传图片",

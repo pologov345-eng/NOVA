@@ -68,6 +68,10 @@ import {
 import { getT, getResolvedLocale } from "../i18n";
 import { isApiKeyOptional } from "../lib/ai/provider-config";
 import {
+  appendProviderRouteHistory,
+  createProviderRouteHistoryEntry,
+} from "../lib/ai/provider-route-history";
+import {
   recordProviderConnectionFailure,
   recordProviderConnectionSuccess,
   selectProviderForTask,
@@ -492,6 +496,34 @@ function userMessageTextForDraft(message: Message): string {
     )
     .map((part) => part.text)
     .join("\n");
+}
+
+function persistProviderRouteHistory(
+  conversationId: string,
+  messageIndex: number,
+  route: ProviderRouteSelection,
+  operation: "generate" | "retry" | "continue",
+): void {
+  if (messageIndex < 0) return;
+  const entry = createProviderRouteHistoryEntry(route, operation);
+  useConversationStore
+    .getState()
+    .setMessagesForConversation(conversationId, (messages) =>
+      messages.map((message, index) =>
+        index === messageIndex && message.role === "user"
+          ? {
+              ...message,
+              metadata: {
+                ...message.metadata,
+                providerRouteHistory: appendProviderRouteHistory(
+                  message.metadata?.providerRouteHistory,
+                  entry,
+                ),
+              },
+            }
+          : message,
+      ),
+    );
 }
 
 function providerRouteExclusionLabel(exclusion: ProviderRouteExclusion): string {
@@ -4062,6 +4094,14 @@ export function useGenerator({
             : null;
         selectedProviderRoute = providerRoute;
         if (!isCurrentRun()) return;
+        if (providerRoute) {
+          persistProviderRouteHistory(
+            runConversationId,
+            currentMessageIndex,
+            providerRoute,
+            "generate",
+          );
+        }
 
         const modelForThisTask = providerRoute?.model ?? currentAISettings.model;
         const modelSelectionMethod =
@@ -4402,6 +4442,15 @@ export function useGenerator({
       if (!isCurrentRun()) return;
       if (retryProviderRoute) {
         setSelectedModelSummary(formatProviderRouteSummary(retryProviderRoute));
+        const retryRequestIndex = lastRunRequest
+          ? retryConversation?.messages.indexOf(lastRunRequest) ?? -1
+          : -1;
+        persistProviderRouteHistory(
+          runConversationId,
+          retryRequestIndex,
+          retryProviderRoute,
+          "retry",
+        );
       }
       const generator = await getGenerator(
         retryProviderRoute?.model,
@@ -5103,6 +5152,10 @@ export function useGenerator({
       const lastUserRequest = [...(runConversation?.messages ?? [])]
         .reverse()
         .find((message) => message.role === "user" && !message.metadata?.origin);
+      const lastUserRequestIndex =
+        lastUserRequest && runConversation
+          ? runConversation.messages.indexOf(lastUserRequest)
+          : -1;
       continueProviderRoute =
         continueAISettings.runtime === "api"
           ? await selectProviderForTask({
@@ -5114,6 +5167,12 @@ export function useGenerator({
       if (!isCurrentRun()) return;
       if (continueProviderRoute) {
         setSelectedModelSummary(formatProviderRouteSummary(continueProviderRoute));
+        persistProviderRouteHistory(
+          runConversationId,
+          lastUserRequestIndex,
+          continueProviderRoute,
+          "continue",
+        );
       }
       const generator = await getGenerator(
         continueProviderRoute?.model,

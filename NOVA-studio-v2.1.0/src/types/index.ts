@@ -31,6 +31,12 @@ export type {
   AttachmentRef,
   ResolvedAttachment,
   MessageMetadata,
+  ProviderRouteOperation,
+  ProviderRouteHistoryReason,
+  ProviderRouteHistoryMethod,
+  ProviderRouteHistoryExclusionReason,
+  ProviderRouteHistoryExclusion,
+  ProviderRouteHistoryEntry,
   DesignSelectionContext,
 } from "../lib/ai/generator-types";
 
@@ -155,6 +161,7 @@ export interface MergedMessage {
   errorStatus?: number;
   localCliFailure?: _Message["localCliFailure"];
   localCli?: _MessageMetadata["localCli"];
+  providerRouteHistory?: NonNullable<_MessageMetadata["providerRouteHistory"]>;
 }
 
 // ─── Snapshot types ─────────────────────────────────────────────────────────

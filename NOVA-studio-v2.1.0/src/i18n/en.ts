@@ -533,6 +533,30 @@ export const en: typeof zh = {
     },
     autoQaActivity: "Automatic QA activity",
     autoDesignFixActivity: "Automatic Design repair",
+    providerRoute: {
+      latest: "Model used",
+      history: "Model selection history ({count})",
+      switchedAfter: "switched after",
+      operations: {
+        generate: "Request",
+        retry: "Retry",
+        continue: "Continue",
+      },
+      methods: {
+        automatic: "NOVA auto-selection",
+        fallback: "saved model",
+        manual: "manual mode",
+      },
+      reasons: {
+        authentication: "authentication failed",
+        catalogueUnavailable: "model catalogue unavailable",
+        noCompatibleModel: "no compatible model",
+        network: "network failure",
+        rateLimit: "rate limit",
+        server: "server failure",
+        cooldown: "temporary cooldown",
+      },
+    },
     automaticRetryUnavailable:
       "Automatic background work cannot be resumed with Retry because its limited authority has ended. Send a new request or run the review again.",
     uploadImage: "Upload image",
