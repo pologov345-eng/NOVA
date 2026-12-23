@@ -99,6 +99,19 @@ describe("ChatInterface generation loading", () => {
     expect(getLoadingIndicator()).toBeInTheDocument();
   });
 
+  it("shows which provider and model NOVA selected for the active task", () => {
+    render(
+      <ChatInterface
+        {...baseProps}
+        selectedModelSummary="OpenRouter · anthropic/claude-sonnet-4 · автовыбор NOVA"
+      />,
+    );
+
+    expect(screen.getByTestId("active-model-selection")).toHaveTextContent(
+      "Модель: OpenRouter · anthropic/claude-sonnet-4 · автовыбор NOVA",
+    );
+  });
+
   it("keeps model configuration warnings separate from Local CLI status", async () => {
     const user = userEvent.setup();
     const onOpenSettings = vi.fn();
