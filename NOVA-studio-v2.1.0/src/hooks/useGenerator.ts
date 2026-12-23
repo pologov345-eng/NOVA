@@ -3981,8 +3981,8 @@ export function useGenerator({
         if (currentAISettings.runtime === "api" && modelForThisTask) {
           const providerPreset = API_PROVIDER_PRESETS.find((preset) =>
             preset.apiType === currentAISettings.apiType &&
-            preset.baseUrl.replace(/\\/+$/, "") ===
-              currentAISettings.apiBaseUrl.replace(/\\/+$/, ""),
+            preset.baseUrl.replace(/\/+$/, "") ===
+              currentAISettings.apiBaseUrl.replace(/\/+$/, ""),
           );
           const providerLabel = providerPreset?.label ?? "Собственный API";
           const methodLabel =
