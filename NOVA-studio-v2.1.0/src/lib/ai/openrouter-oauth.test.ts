@@ -21,8 +21,8 @@ function createLoopback() {
 
 function encodeBase64Url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes))
-    .replace(/\\+/g, "-")
-    .replace(/\\//g, "_")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
     .replace(/=+$/g, "");
 }
 
@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 describe("OpenRouter OAuth PKCE", () => {
-  it("uses state + S256 PKCE, exchanges the code, and validates the model catalogue", async () => {
+  it("uses state + S256 PKCE and exchanges the one-time authorization code", async () => {
     const { loopback, resolveCallback } = createLoopback();
     let authorizationUrl: URL | null = null;
     let exchangeBody: Record<string, unknown> | null = null;
@@ -53,16 +53,11 @@ describe("OpenRouter OAuth PKCE", () => {
         }));
       }),
       fetch: fetchImpl,
-      fetchModels: vi.fn(async (key) => {
-        expect(key).toBe("sk-or-v1-test-key-created-for-unit-tests");
-        return ["anthropic/claude-sonnet-4", "openai/gpt-4.1"];
-      }),
     };
 
     const result = await connectOpenRouterOAuth(dependencies);
 
-    expect(result.models).toEqual(["anthropic/claude-sonnet-4", "openai/gpt-4.1"]);
-    expect(result.apiKey).toBe("sk-or-v1-test-key-created-for-unit-tests");
+    expect(result).toEqual({ apiKey: "sk-or-v1-test-key-created-for-unit-tests" });
     expect(authorizationUrl?.origin).toBe("https://openrouter.ai");
     expect(authorizationUrl?.pathname).toBe("/auth");
     expect(authorizationUrl?.searchParams.get("callback_url")).toBe(loopback.redirectUri);
@@ -95,7 +90,6 @@ describe("OpenRouter OAuth PKCE", () => {
         resolveCallback(new URLSearchParams({ code: "stolen-code", state: "wrong-state" }));
       }),
       fetch: fetchImpl,
-      fetchModels: vi.fn(async () => ["openai/gpt-4.1"]),
     };
 
     await expect(connectOpenRouterOAuth(dependencies)).rejects.toThrow(/проверку безопасности/i);
@@ -130,7 +124,6 @@ describe("OpenRouter OAuth PKCE", () => {
         status: 200,
         headers: { "Content-Type": "application/json" },
       })),
-      fetchModels: vi.fn(async () => ["openai/gpt-4.1"]),
     };
 
     await expect(connectOpenRouterOAuth(dependencies)).rejects.toThrow(/некорректный ключ/i);

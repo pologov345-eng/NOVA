@@ -198,16 +198,13 @@ export function ModelTab({
     const previousKey = formData.apiKey;
     try {
       const connected = await connectOpenRouterOAuth();
-      const recommendedModel =
-        recommendModel(connected.models, "openai-compatible", "general") ??
-        connected.models[0];
       const nextSettings: AISettings = {
         ...formData,
         runtime: "api",
         apiType: "openai-compatible",
         apiBaseUrl: "https://openrouter.ai/api",
         apiKey: connected.apiKey,
-        model: recommendedModel,
+        model: "",
         modelSelectionMode: "automatic",
       };
 
@@ -217,24 +214,25 @@ export function ModelTab({
         throw new Error("Не удалось сохранить ключ OpenRouter в Связке ключей macOS.");
       }
 
-      const saved = onSaveConnection(nextSettings);
+      let saved = false;
+      try {
+        saved = onSaveConnection(nextSettings);
+      } catch (error) {
+        await saveActiveApiSecret(previousKey).catch(() => undefined);
+        throw error;
+      }
       if (!saved) {
         await saveActiveApiSecret(previousKey).catch(() => undefined);
         throw new Error("NOVA не приняла параметры OpenRouter. Проверь настройки подключения.");
       }
 
       setFormData(nextSettings);
-      setModels(connected.models);
-      setFetchFailed(false);
+      setModels([]);
+      setFetchFailed(true);
       setFetchError(null);
-      setModelCache({
-        models: connected.models,
-        apiType: "openai-compatible",
-        apiBaseUrl: "https://openrouter.ai/api",
-        apiKey: connected.apiKey,
-      });
+      clearModelCache();
       setConnectionSaveStatus("OpenRouter подключён. Ключ сохранён и проверен в Связке ключей macOS.");
-      setOpenRouterOAuthStatus("Вход выполнен. NOVA получила каталог моделей и выбрала стартовую модель автоматически.");
+      setOpenRouterOAuthStatus("Вход выполнен. NOVA теперь загрузит каталог моделей и выберет подходящую автоматически.");
     } catch (error) {
       setOpenRouterOAuthStatus(
         error instanceof Error

@@ -1,11 +1,9 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { startTauriOAuthLoopback } from "../mcp/tauri-host";
 import { isNativeDesktopHost } from "../secure-storage";
-import { fetchModelList } from "./provider-config";
 
 const OPENROUTER_AUTH_URL = "https://openrouter.ai/auth";
 const OPENROUTER_KEY_EXCHANGE_URL = "https://openrouter.ai/api/v1/auth/keys";
-const OPENROUTER_BASE_URL = "https://openrouter.ai/api";
 const OAUTH_TIMEOUT_MS = 5 * 60 * 1000;
 
 type OAuthLoopback = Awaited<ReturnType<typeof startTauriOAuthLoopback>>;
@@ -20,13 +18,12 @@ export interface OpenRouterOAuthDependencies {
   startLoopback: (requestId: string, timeoutMs?: number) => Promise<OAuthLoopback>;
   openExternalUrl: (url: string) => Promise<void>;
   fetch: typeof fetch;
-  fetchModels: (apiKey: string) => Promise<string[]>;
 }
 
 function encodeBase64Url(bytes: Uint8Array): string {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
 function createRandomToken(): string {
@@ -47,8 +44,6 @@ const defaultDependencies: OpenRouterOAuthDependencies = {
   startLoopback: startTauriOAuthLoopback,
   openExternalUrl: openUrl,
   fetch: (...args) => globalThis.fetch(...args),
-  fetchModels: (apiKey) =>
-    fetchModelList("openai-compatible", OPENROUTER_BASE_URL, apiKey),
 };
 
 /**
@@ -120,12 +115,7 @@ export async function connectOpenRouterOAuth(
       throw new Error("OpenRouter вернул некорректный ключ. Подключение не сохранено.");
     }
 
-    const models = await dependencies.fetchModels(apiKey);
-    if (!Array.isArray(models) || models.length === 0) {
-      throw new Error("Вход выполнен, но каталог моделей OpenRouter пока недоступен. Ключ не сохранён.");
-    }
-
-    return { apiKey, models };
+    return { apiKey };
   } catch (error) {
     if (loopback) {
       try {
