@@ -313,6 +313,7 @@ describe("ModelTab local-agent capability", () => {
     await user.click(screen.getByText("Сохранённые подключения"));
     await user.click(screen.getByRole("combobox", { name: "Saved connections" }));
     await user.click(screen.getByRole("option", { name: "Existing profile" }));
+    await user.click(screen.getByText(/Расширенное подключение/));
     await user.clear(screen.getByLabelText("Ключ API"));
     await user.type(screen.getByLabelText("Ключ API"), "new-key");
     await user.click(screen.getByRole("button", { name: "Сохранить профиль" }));
