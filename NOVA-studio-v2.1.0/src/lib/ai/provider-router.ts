@@ -445,12 +445,12 @@ export async function selectProviderForTask(input: {
         } catch (error) {
           if (signal?.aborted) throw error;
           const failureKind = providerCatalogFailureKind(error);
-          if (failureKind) {
-            // Authentication, throttling and service failures are evidence that
-            // this connection is not a safe automatic destination right now.
-            // Suppress it before scoring so a saved fallback model cannot mask
-            // invalid credentials on the active provider.
-            recordProviderConnectionFailure(connection, failureKind, now);
+          if (failureKind === "auth") {
+            // Only a rejected credential is conclusive enough to poison this
+            // connection across runs. A catalogue network/server/rate-limit
+            // failure may be isolated to GET /models; skip this profile for the
+            // current selection but let the next run probe it again.
+            recordProviderConnectionFailure(connection, "auth", now);
             return null;
           }
           catalogRequestFailed = true;

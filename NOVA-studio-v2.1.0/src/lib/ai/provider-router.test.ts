@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearProviderConnectionHealth,
   clearProviderModelCatalogCache,
@@ -36,6 +36,13 @@ function createSettings(
 
 describe("provider task router", () => {
   beforeEach(() => {
+    clearProviderModelCatalogCache();
+    clearProviderConnectionHealth();
+  });
+
+  afterEach(() => {
+    // Router health is process-local application state. Always restore it
+    // after this suite so tests in other files cannot inherit provider cooldowns.
     clearProviderModelCatalogCache();
     clearProviderConnectionHealth();
   });
