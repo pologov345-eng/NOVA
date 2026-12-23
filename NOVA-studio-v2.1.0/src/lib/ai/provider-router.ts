@@ -45,6 +45,72 @@ export interface ProviderRouteSelection {
   task: ModelTask;
 }
 
+export type ProviderConnectionFailureKind =
+  | "auth"
+  | "network"
+  | "rate_limit"
+  | "server";
+
+interface ProviderConnectionHealth {
+  failedAt: number;
+  unhealthyUntil: number;
+  kind: ProviderConnectionFailureKind;
+}
+
+const PROVIDER_FAILURE_COOLDOWN_MS: Record<ProviderConnectionFailureKind, number> = {
+  auth: 15 * 60 * 1000,
+  network: 90 * 1000,
+  rate_limit: 60 * 1000,
+  server: 90 * 1000,
+};
+
+const providerConnectionHealth = new Map<string, ProviderConnectionHealth>();
+
+/** Temporarily suppress a provider after a real request failed. Health is memory-only. */
+export function recordProviderConnectionFailure(
+  connection: ApiProviderConnection,
+  kind: ProviderConnectionFailureKind,
+  now = Date.now(),
+): void {
+  const key = connectionCacheKey(connection);
+  providerConnectionHealth.set(key, {
+    failedAt: now,
+    unhealthyUntil: now + PROVIDER_FAILURE_COOLDOWN_MS[kind],
+    kind,
+  });
+  while (providerConnectionHealth.size > MAX_CACHED_CATALOGS) {
+    const oldestKey = providerConnectionHealth.keys().next().value;
+    if (!oldestKey) break;
+    providerConnectionHealth.delete(oldestKey);
+  }
+}
+
+/** Clear a temporary provider failure after a complete successful run. */
+export function recordProviderConnectionSuccess(
+  connection: ApiProviderConnection,
+): void {
+  providerConnectionHealth.delete(connectionCacheKey(connection));
+}
+
+/** Clear transient router state for tests and explicit provider resets. */
+export function clearProviderConnectionHealth(): void {
+  providerConnectionHealth.clear();
+}
+
+function providerUnhealthyUntil(
+  connection: ApiProviderConnection,
+  now: number,
+): number {
+  const key = connectionCacheKey(connection);
+  const health = providerConnectionHealth.get(key);
+  if (!health) return 0;
+  if (health.unhealthyUntil <= now) {
+    providerConnectionHealth.delete(key);
+    return 0;
+  }
+  return health.unhealthyUntil;
+}
+
 type FetchModels = (
   apiType: ApiType,
   apiBaseUrl: string,
@@ -206,9 +272,22 @@ export async function selectProviderForTask(input: {
 
   const fetchModels = input.fetchModels ?? fetchModelList;
   const now = input.now?.() ?? Date.now();
+  const healthyConnections = connections.filter(
+    (connection) => providerUnhealthyUntil(connection, now) === 0,
+  );
+  // Prefer every healthy connection. If every connection is cooling down,
+  // probe only the one whose cooldown expires first instead of flooding them.
+  const connectionsToEvaluate = healthyConnections.length
+    ? healthyConnections
+    : [...connections]
+        .sort(
+          (a, b) =>
+            providerUnhealthyUntil(a, now) - providerUnhealthyUntil(b, now),
+        )
+        .slice(0, 1);
 
   const evaluated = await Promise.all(
-    connections.map(async (connection, index) => {
+    connectionsToEvaluate.map(async (connection, index) => {
       let models: string[] = [];
       let catalogAvailable = false;
       let catalogRequestFailed = false;

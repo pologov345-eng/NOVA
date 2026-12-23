@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  clearProviderConnectionHealth,
   clearProviderModelCatalogCache,
   getRoutableProviderConnections,
+  recordProviderConnectionFailure,
+  recordProviderConnectionSuccess,
   selectProviderForTask,
 } from "./provider-router";
 import type { ProviderRouterSettings } from "./provider-router";
@@ -34,6 +37,7 @@ function createSettings(
 describe("provider task router", () => {
   beforeEach(() => {
     clearProviderModelCatalogCache();
+    clearProviderConnectionHealth();
   });
 
   it("chooses a stronger coding model from another saved provider", async () => {
@@ -186,6 +190,67 @@ describe("provider task router", () => {
       model: "gpt-4.1-mini",
       method: "automatic",
     });
+  });
+
+  it("routes the next attempt to a healthy provider after a real provider failure", async () => {
+    const settings = createSettings();
+    const failingCatalogue = vi.fn(async (_apiType: ApiType, baseUrl: string) => {
+      if (baseUrl.includes("qwen")) throw Object.assign(new Error("network timeout"), { status: 503 });
+      return ["gpt-4.1"];
+    });
+    const firstRoute = await selectProviderForTask({
+      settings,
+      prompt: "Сделай код компонента",
+      fetchModels: failingCatalogue,
+    });
+
+    expect(firstRoute?.connection.id).toBe("active");
+    recordProviderConnectionFailure(firstRoute!.connection, "server", 1_000);
+
+    const retryRoute = await selectProviderForTask({
+      settings,
+      prompt: "Сделай код компонента",
+      fetchModels: vi.fn(async () => ["qwen3-coder-480b"]),
+      now: () => 1_001,
+    });
+
+    expect(retryRoute).toMatchObject({
+      connection: { id: "qwen-profile" },
+      model: "qwen3-coder-480b",
+      method: "automatic",
+    });
+  });
+
+  it("does not suppress manual provider selection after a failure", async () => {
+    const settings = createSettings({ modelSelectionMode: "manual" });
+    const active = getRoutableProviderConnections(settings)[0];
+    recordProviderConnectionFailure(active, "auth", 1_000);
+
+    const route = await selectProviderForTask({
+      settings,
+      prompt: "Continue",
+      now: () => 1_001,
+    });
+
+    expect(route).toMatchObject({
+      connection: { id: "active" },
+      method: "manual",
+    });
+  });
+
+  it("clears a provider cooldown after a successful run", async () => {
+    const settings = createSettings({ apiProfiles: [] });
+    const active = getRoutableProviderConnections(settings)[0];
+    recordProviderConnectionFailure(active, "auth", 1_000);
+    recordProviderConnectionSuccess(active);
+
+    const route = await selectProviderForTask({
+      settings,
+      prompt: "Объясни архитектуру",
+      fetchModels: vi.fn(async () => ["gpt-4.1"]),
+      now: () => 1_001,
+    });
+    expect(route?.connection.id).toBe("active");
   });
 
   it("keeps profiles with different fallback models at the same endpoint", async () => {

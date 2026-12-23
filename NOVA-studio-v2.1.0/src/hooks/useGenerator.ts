@@ -66,8 +66,16 @@ import {
 } from "../lib/ai/run-guard";
 import { getT, getResolvedLocale } from "../i18n";
 import { isApiKeyOptional } from "../lib/ai/provider-config";
-import { selectProviderForTask } from "../lib/ai/provider-router";
-import type { ApiProviderConnection } from "../lib/ai/provider-router";
+import {
+  recordProviderConnectionFailure,
+  recordProviderConnectionSuccess,
+  selectProviderForTask,
+} from "../lib/ai/provider-router";
+import type {
+  ApiProviderConnection,
+  ProviderConnectionFailureKind,
+  ProviderRouteSelection,
+} from "../lib/ai/provider-router";
 import type { McpRuntimeBundle } from "../lib/mcp/runtime";
 import type {
   ExecutionMode,
@@ -482,6 +490,17 @@ function userMessageTextForDraft(message: Message): string {
     )
     .map((part) => part.text)
     .join("\n");
+}
+
+function providerFailureKind(
+  error: unknown,
+): ProviderConnectionFailureKind | null {
+  const failure = classifyGenerationError(error);
+  if (failure.kind === "auth") return "auth";
+  if (failure.kind === "network" || failure.status === 408) return "network";
+  if (failure.status === 429) return "rate_limit";
+  if ((failure.status ?? 0) >= 500) return "server";
+  return null;
 }
 
 function getConversationWorkspaceContext(conversationId: string | undefined): {
@@ -3906,6 +3925,7 @@ export function useGenerator({
         });
       }
 
+      let selectedProviderRoute: ProviderRouteSelection | null = null;
       let clearAgnesAttachments = () => {};
       try {
         designRunRef.current = null;
@@ -3958,6 +3978,7 @@ export function useGenerator({
                 prompt: content,
               })
             : null;
+        selectedProviderRoute = providerRoute;
         if (!isCurrentRun()) return;
 
         const modelForThisTask = providerRoute?.model ?? currentAISettings.model;
@@ -4023,6 +4044,9 @@ export function useGenerator({
             !options.skipAutoQa,
           );
           if (!isCurrentRun()) return;
+          if (selectedProviderRoute) {
+            recordProviderConnectionSuccess(selectedProviderRoute.connection);
+          }
           scheduleAutomaticDesignReview(
             result,
             runConversationId,
@@ -4032,6 +4056,13 @@ export function useGenerator({
         }
       } catch (err: any) {
         if (!isCurrentRun()) return;
+        const failureKind = providerFailureKind(err);
+        if (selectedProviderRoute && failureKind) {
+          recordProviderConnectionFailure(
+            selectedProviderRoute.connection,
+            failureKind,
+          );
+        }
         console.error("Error generating:", err);
         if (err?.name !== "AbortError") {
           appendGenerationError(err, {
@@ -4272,9 +4303,33 @@ export function useGenerator({
     setIsThinkingStreaming(false);
     setIsGenerating(true);
     setMessages((prev) => cancelPendingToolCalls(removeErrorMessages(prev)));
+    let retryProviderRoute: ProviderRouteSelection | null = null;
     let clearAgnesAttachments = () => {};
     try {
-      const generator = await getGenerator();
+      const retryAISettings = useSettingsStore.getState().ai;
+      retryProviderRoute =
+        retryAISettings.runtime === "api"
+          ? await selectProviderForTask({
+              settings: retryAISettings,
+              prompt: lastRunRequest ? userMessageTextForDraft(lastRunRequest) : "",
+            })
+          : null;
+      if (!isCurrentRun()) return;
+      if (retryProviderRoute) {
+        const methodLabel =
+          retryProviderRoute.method === "automatic"
+            ? "автовыбор NOVA"
+            : retryProviderRoute.method === "fallback"
+              ? "модель из настроек"
+              : "ручной режим";
+        setSelectedModelSummary(
+          `${retryProviderRoute.connection.name} · ${retryProviderRoute.model} · ${methodLabel}`,
+        );
+      }
+      const generator = await getGenerator(
+        retryProviderRoute?.model,
+        retryProviderRoute?.connection,
+      );
       if (!isCurrentRun()) return;
       if (generator) {
         const storeState = useConversationStore.getState();
@@ -4331,9 +4386,16 @@ export function useGenerator({
           runEpoch,
           false,
         );
+        if (retryProviderRoute) {
+          recordProviderConnectionSuccess(retryProviderRoute.connection);
+        }
       }
     } catch (err: any) {
       if (!isCurrentRun()) return;
+      const failureKind = providerFailureKind(err);
+      if (retryProviderRoute && failureKind) {
+        recordProviderConnectionFailure(retryProviderRoute.connection, failureKind);
+      }
       console.error("Error retrying:", err);
       if (err?.name !== "AbortError") {
         appendGenerationError(err);
