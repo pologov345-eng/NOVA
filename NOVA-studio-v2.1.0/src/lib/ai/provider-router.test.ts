@@ -131,15 +131,16 @@ describe("provider task router", () => {
       ],
     });
 
-    const route = await selectProviderForTask({
+    await expect(selectProviderForTask({
       settings,
       prompt: "Сделай код компонента",
       fetchModels: vi.fn(async () => {
         throw new Error("unauthorized");
       }),
+    })).rejects.toMatchObject({
+      statusCode: 503,
+      retryable: true,
     });
-
-    expect(route).toBeNull();
   });
 
   it("falls back to the saved model when the catalogue is unavailable", async () => {

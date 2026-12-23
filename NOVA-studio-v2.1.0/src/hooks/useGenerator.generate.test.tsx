@@ -25,6 +25,17 @@ describe("useGenerator optimistic request lifecycle", () => {
   beforeEach(() => {
     generateSmartTitle.mockReset();
     generateSmartTitle.mockResolvedValue("First request title");
+    useSettingsStore.setState({
+      ai: {
+        ...useSettingsStore.getState().ai,
+        runtime: "api",
+        apiType: "openai",
+        apiKey: "test-key",
+        apiBaseUrl: "https://api.openai.com",
+        model: "gpt-4.1",
+        modelSelectionMode: "manual",
+      },
+    });
     useConversationStore.setState({
       conversations: {},
       activeId: null,
@@ -37,12 +48,7 @@ describe("useGenerator optimistic request lifecycle", () => {
 
   function renderGenerator() {
     const settingsState = useSettingsStore.getState();
-    const settings = {
-      ...settingsState.ai,
-      runtime: "api" as const,
-      apiKey: "",
-      apiBaseUrl: "",
-    };
+    const settings = settingsState.ai;
     return renderHook(() => {
       const [isGenerating, setIsGenerating] = useState(false);
       const generator = useGenerator({
@@ -299,7 +305,7 @@ describe("useGenerator optimistic request lifecycle", () => {
         }),
       ],
       expect.objectContaining({ model: expect.any(String) }),
-      undefined,
+      expect.any(Function),
     );
     await vi.waitFor(() =>
       expect(
@@ -375,7 +381,7 @@ describe("useGenerator optimistic request lifecycle", () => {
         }),
       ],
       expect.objectContaining({ model: expect.any(String) }),
-      undefined,
+      expect.any(Function),
     );
     await vi.waitFor(() =>
       expect(
