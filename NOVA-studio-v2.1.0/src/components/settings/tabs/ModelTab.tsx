@@ -502,34 +502,40 @@ export function ModelTab({
           </div>
 
           {!isLocalProvider ? (
-            <div className="space-y-2">
-              <Label htmlFor="apiKey"><Key size={16} className="inline mr-1" />Ключ API</Label>
-              <Input
-                id="apiKey"
-                type="password"
-                value={formData.apiKey}
-                aria-invalid={Boolean(errors.apiKey)}
-                aria-describedby={errors.apiKey ? "apiKey-error" : "apiKey-hint"}
-                onChange={(event) => {
-                  clearModelTestRecord();
-                  setConnectionSaveStatus(null);
-                  setModelTestResult(null);
-                  setModelTestError(null);
-                  setFormData({ ...formData, apiKey: event.target.value });
-                }}
-                placeholder={selectedProvider?.id === "anthropic" ? "sk-ant-…" : selectedProvider?.id === "google" ? "AIza…" : "Вставь API-ключ"}
-              />
-              <p id="apiKey-hint" className="nova-provider-hint">
-                {secretStorageStatus === "secure"
-                  ? "Ключ сохранён и проверен в защищённом хранилище настольной NOVA."
-                  : secretStorageStatus === "browser"
-                    ? "Ключ хранится в локальном профиле этого браузера. Не используй общий компьютер или публичный профиль."
-                    : secretStorageStatus === "unavailable"
-                      ? "Хранилище сообщило об ошибке. Нажми «Сохранить подключение», чтобы повторить запись и проверить ключ."
-                      : "NOVA проверяет хранилище. После сохранения ключ будет прочитан обратно для проверки."}
-                {" "}Не отправляй ключ в чат.</p>
-              {errors.apiKey && <p id="apiKey-error" role="alert" className="text-xs text-destructive">{errors.apiKey}</p>}
-            </div>
+            <details className="nova-manual-key-details">
+              <summary className="cursor-pointer text-sm text-muted-foreground">
+                <Key size={14} className="mr-2 inline" />
+                Расширенное подключение — у меня уже есть API-ключ
+              </summary>
+              <div className="mt-3 space-y-2">
+                <Label htmlFor="apiKey">Ключ API</Label>
+                <Input
+                  id="apiKey"
+                  type="password"
+                  value={formData.apiKey}
+                  aria-invalid={Boolean(errors.apiKey)}
+                  aria-describedby={errors.apiKey ? "apiKey-error" : "apiKey-hint"}
+                  onChange={(event) => {
+                    clearModelTestRecord();
+                    setConnectionSaveStatus(null);
+                    setModelTestResult(null);
+                    setModelTestError(null);
+                    setFormData({ ...formData, apiKey: event.target.value });
+                  }}
+                  placeholder="Ключ провайдера"
+                />
+                <p id="apiKey-hint" className="nova-provider-hint">
+                  {secretStorageStatus === "secure"
+                    ? "Ключ сохранён и проверен в защищённом хранилище настольной NOVA."
+                    : secretStorageStatus === "browser"
+                      ? "Ключ хранится в локальном профиле этого браузера."
+                      : secretStorageStatus === "unavailable"
+                        ? "Хранилище сообщило об ошибке. Сохранение будет проверено повторным чтением."
+                        : "После сохранения NOVA проверит, что ключ действительно записан."}
+                  {" "}Не отправляй ключ в чат.</p>
+                {errors.apiKey && <p id="apiKey-error" role="alert" className="text-xs text-destructive">{errors.apiKey}</p>}
+              </div>
+            </details>
           ) : null}
 
           <div className="nova-model-mode-section">
