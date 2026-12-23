@@ -9,6 +9,7 @@ import {
   resetLocalAgentSupportCache,
 } from "../../lib/local-agent/tauri";
 import { localCliRuntime } from "../../lib/local-agent/runtime";
+import { isNativeDesktopHost } from "../../lib/secure-storage";
 import {
   createEmptyLocalCliObservationCache,
   createLocalCliObservationCoordinator,
@@ -224,10 +225,18 @@ export const createAISlice: StateCreator<AISlice, [], [], AISlice> = (
       if (ai.runtime === "localCli") {
         return isLocalAgentProvider(ai.localAgent.provider);
       }
+      const isKiloOAuthConfigured =
+        ai.authMode === "kiloOAuth" &&
+        ai.apiType === "openai-compatible" &&
+        ai.apiBaseUrl.replace(/\/+$/, "") ===
+          "https://ai-gateway.kilo.ai/api/v1" &&
+        isNativeDesktopHost();
       return !!(
         ai.apiBaseUrl &&
         ai.model &&
-        (ai.apiKey.trim() || isApiKeyOptional(ai.apiType, ai.apiBaseUrl))
+        (ai.apiKey.trim() ||
+          isApiKeyOptional(ai.apiType, ai.apiBaseUrl) ||
+          isKiloOAuthConfigured)
       );
     },
   };

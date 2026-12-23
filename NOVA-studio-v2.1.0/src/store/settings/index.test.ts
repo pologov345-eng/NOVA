@@ -170,6 +170,40 @@ describe("settings persistence", () => {
     expect(useSettingsStore.getState().isAIConfigured()).toBe(true);
   });
 
+  it("recognizes Kilo OAuth as configured only on the official native gateway", async () => {
+    const { storage } = createMemoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    Object.defineProperty(window, "__TAURI_INTERNALS__", {
+      configurable: true,
+      value: {},
+    });
+    const { useSettingsStore } = await import("./index");
+
+    useSettingsStore.getState().setAI({
+      ...useSettingsStore.getState().ai,
+      runtime: "api",
+      apiType: "openai-compatible",
+      apiBaseUrl: "https://ai-gateway.kilo.ai/api/v1",
+      apiKey: "",
+      authMode: "kiloOAuth",
+      model: "qwen3-coder-480b",
+    });
+    expect(useSettingsStore.getState().isAIConfigured()).toBe(true);
+
+    useSettingsStore.getState().setAI({
+      ...useSettingsStore.getState().ai,
+      apiBaseUrl: "https://api.example.com/v1",
+    });
+    expect(useSettingsStore.getState().isAIConfigured()).toBe(false);
+
+    Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+    useSettingsStore.getState().setAI({
+      ...useSettingsStore.getState().ai,
+      apiBaseUrl: "https://ai-gateway.kilo.ai/api/v1",
+    });
+    expect(useSettingsStore.getState().isAIConfigured()).toBe(false);
+  });
+
   it("normalizes image compression settings on set and same-version hydration", async () => {
     const { storage } = createMemoryStorage();
     vi.stubGlobal("localStorage", storage);
