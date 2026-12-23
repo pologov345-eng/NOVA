@@ -113,7 +113,7 @@ describe("provider task router", () => {
       settings,
       prompt: "Привет",
       fetchModels: vi.fn(),
-    })).resolves.toBeNull();
+    })).rejects.toMatchObject({ statusCode: 400, retryable: false });
   });
 
   it("does not route to a saved profile whose catalogue request fails", async () => {
