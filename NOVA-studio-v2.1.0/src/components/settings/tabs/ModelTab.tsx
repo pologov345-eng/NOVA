@@ -204,7 +204,9 @@ export function ModelTab({
         apiType: "openai-compatible",
         apiBaseUrl: "https://openrouter.ai/api",
         apiKey: connected.apiKey,
-        model: "",
+        model:
+          API_PROVIDER_PRESETS.find((preset) => preset.id === "openrouter")?.defaultModel ??
+          "openrouter/auto",
         modelSelectionMode: "automatic",
       };
 
@@ -798,7 +800,7 @@ export function ModelTab({
                 }}
                 disabled={isSavingConnection || !onSaveConnection || !formData.apiBaseUrl.trim() || (!formData.apiKey.trim() && !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))}
               >
-                <Key size={14} className="mr-2" /> {isSavingConnection ? "Сохраняю и проверяю…" : "Сохранить подключение"}
+                <Key size={14} className="mr-2" /> {isSavingConnection ? "Сохраняю и проверяю…" : "Сохранить ключ и подключение"}
               </Button>
             </div>
 

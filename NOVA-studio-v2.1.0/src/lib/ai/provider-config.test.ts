@@ -212,6 +212,14 @@ describe("provider config helpers", () => {
     expect(resolveBaseURL("https://api.example.com", "anthropic")).toBe("https://api.example.com/v1");
   });
 
+  it("provides an automatic fallback model for OpenRouter OAuth connections", () => {
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "openrouter")).toMatchObject({
+      label: "OpenRouter",
+      apiType: "openai-compatible",
+      defaultModel: "openrouter/auto",
+    });
+  });
+
   it("does not assume a model ID for OpenAI-family providers", () => {
     expect(DEFAULT_OPENAI_MODEL).toBe("");
     expect(defaultModelForApiType("openai")).toBe(DEFAULT_OPENAI_MODEL);

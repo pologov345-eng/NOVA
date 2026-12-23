@@ -29,7 +29,7 @@ export const API_PROVIDER_PRESETS: readonly ApiProviderPreset[] = [
   { id: "anthropic", label: "Claude", baseUrl: "https://api.anthropic.com", apiType: "anthropic", category: "cloud", apiKeyUrl: "https://platform.claude.com/settings/keys" },
   { id: "google", label: "Gemini", baseUrl: "https://generativelanguage.googleapis.com", apiType: "google", category: "cloud", apiKeyUrl: "https://aistudio.google.com/apikey" },
   { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://platform.deepseek.com/api_keys" },
-  { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://openrouter.ai/settings/keys" },
+  { id: "openrouter", label: "OpenRouter", baseUrl: "https://openrouter.ai/api", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://openrouter.ai/settings/keys", defaultModel: "openrouter/auto" },
   { id: "groq", label: "Groq", baseUrl: "https://api.groq.com/openai/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://console.groq.com/keys" },
   { id: "mistral", label: "Mistral", baseUrl: "https://api.mistral.ai/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://console.mistral.ai/api-keys" },
   { id: "xai", label: "xAI", baseUrl: "https://api.x.ai/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://console.x.ai" },

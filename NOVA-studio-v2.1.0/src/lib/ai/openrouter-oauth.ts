@@ -110,7 +110,7 @@ export async function connectOpenRouterOAuth(
         ? (payload as { key?: unknown }).key
         : null;
 
-    if (typeof apiKey !== "string" || !apiKey.startsWith("sk-or-") || apiKey.length < 20) {
+    if (typeof apiKey !== "string" || !/^sk-or-v1-[0-9a-f]{64}$/.test(apiKey)) {
       throw new Error("OpenRouter вернул некорректный ключ. Подключение не сохранено.");
     }
 
