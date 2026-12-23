@@ -1431,17 +1431,18 @@ export function useGenerator({
         throw error;
       }
     },
-    [generateLocalUtilityText, resolveEffectiveConfig, settings.runtime],
+    [generateLocalUtilityText, settings.runtime],
   );
 
   const { triggerSmartTitle, compressContext } = useTitleAndCompression({
     resolveConfig: resolveEffectiveConfig,
     setIsGenerating,
     setMessages,
-    generateTextOverride:
-      settings.runtime === "localCli" ? generateLocalUtilityText : undefined,
+    // Use the same task-aware provider router for compression and other
+    // helper text requests; local CLI remains supported by this wrapper.
+    generateTextOverride: generateUtilityText,
     generateTitleOverride:
-      settings.runtime === "localCli" ? generateLocalTitleText : undefined,
+      settings.runtime === "localCli" ? generateLocalTitleText : generateUtilityText,
   });
 
   const flushThinkingBuffer = useCallback(() => {
