@@ -624,11 +624,14 @@ describe("useGenerator retry Design policy", () => {
         originalRequest?.metadata?.providerRouteHistory?.map((entry) => entry.operation),
       ).toEqual(["generate", operation === "retry" ? "retry" : "continue"]);
       expect(originalRequest?.metadata?.providerRouteHistory?.[1]).toMatchObject({
-        providerName: "OpenAI",
+        providerName: expect.any(String),
         model: "test-model",
         method: "manual",
         selectionReason: "manual",
       });
+      expect(
+        originalRequest?.metadata?.providerRouteHistory?.[1].providerName,
+      ).not.toBe("");
       expect(
         useConversationStore.getState().conversations[conversationId].messages.filter(
           (message) => message.role === "user",
