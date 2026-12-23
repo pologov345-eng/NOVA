@@ -31,10 +31,14 @@ vi.mock("../lib/skills/fs", () => ({
 vi.mock("../lib/skills/instance", () => ({
   getSkillRegistry: getSkillRegistryMock,
 }));
-vi.mock("../lib/skills/tool-handler", () => ({
-  buildSkillsPromptSection: () => "",
-  buildForcedSkillsPromptSection: () => "",
-}));
+vi.mock("../lib/skills/tool-handler", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/skills/tool-handler")>();
+  return {
+    ...actual,
+    buildSkillsPromptSection: () => "",
+    buildForcedSkillsPromptSection: () => "",
+  };
+});
 
 function createLifecycleTestBackend(initialFiles: ProjectFiles = {}) {
   let files = { ...initialFiles };
