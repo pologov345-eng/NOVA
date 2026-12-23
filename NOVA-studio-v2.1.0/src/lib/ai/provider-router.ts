@@ -72,6 +72,12 @@ function connectionCacheKey(connection: ApiProviderConnection): string {
   ].join("\u0000");
 }
 
+function connectionIdentityKey(connection: ApiProviderConnection): string {
+  // A saved profile with another model at the same endpoint is a distinct
+  // fallback choice, even though its model catalogue can share the same cache.
+  return [connectionCacheKey(connection), connection.model.trim()].join("\u0000");
+}
+
 function isValidConnection(connection: ApiProviderConnection): boolean {
   if (!connection.apiBaseUrl.trim()) return false;
   try {
@@ -130,7 +136,7 @@ export function getRoutableProviderConnections(
   const result: ApiProviderConnection[] = [];
   for (const candidate of candidates) {
     if (!isValidConnection(candidate)) continue;
-    const key = connectionCacheKey(candidate);
+    const key = connectionIdentityKey(candidate);
     if (seen.has(key)) continue;
     seen.add(key);
     result.push(candidate);

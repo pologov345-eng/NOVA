@@ -883,7 +883,9 @@ export function ModelTab({
                       apiBaseUrl: profile.apiBaseUrl,
                       model: profile.model,
                       apiKey: profile.apiKey ?? "",
-                      modelSelectionMode: "manual",
+                      // Loading a connection should not silently disable NOVA's
+                      // automatic model routing; preserve an explicit manual choice.
+                      modelSelectionMode: formData.modelSelectionMode ?? "automatic",
                     });
                     setModels([]);
                     setFetchFailed(true);

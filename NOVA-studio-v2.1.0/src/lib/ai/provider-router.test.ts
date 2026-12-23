@@ -131,6 +131,39 @@ describe("provider task router", () => {
     expect(getRoutableProviderConnections(settings)).toHaveLength(1);
   });
 
+  it("keeps profiles with different fallback models at the same endpoint", async () => {
+    const settings = createSettings({
+      model: "",
+      apiBaseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+      apiType: "openai-compatible",
+      apiKey: "shared-secret",
+      apiProfiles: [
+        {
+          id: "qwen-saved-model",
+          name: "Qwen saved model",
+          apiType: "openai-compatible",
+          apiBaseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+          apiKey: "shared-secret",
+          model: "qwen-plus",
+        },
+      ],
+    });
+
+    const connections = getRoutableProviderConnections(settings);
+    expect(connections).toHaveLength(2);
+
+    const route = await selectProviderForTask({
+      settings,
+      prompt: "Объясни архитектуру",
+      fetchModels: vi.fn(),
+    });
+    expect(route).toMatchObject({
+      connection: { id: "qwen-saved-model", name: "Qwen saved model" },
+      model: "qwen-plus",
+      method: "fallback",
+    });
+  });
+
   it("reuses recently fetched catalogues without persisting credentials", async () => {
     const fetchModels = vi.fn(async () => ["gpt-4.1"]);
     const settings = createSettings({ apiProfiles: [] });
