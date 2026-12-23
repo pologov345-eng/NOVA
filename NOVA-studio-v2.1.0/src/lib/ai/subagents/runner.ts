@@ -46,6 +46,7 @@ export interface RunSubagentOpts {
   toolCallId: string;
   conversationId?: string;
   parentApiConfig: ParentApiConfig;
+  resolveApiKey?: GeneratorOptions["resolveApiKey"];
   parentCustomToolSet: ToolSet;
   parentCombinedToolHandler: NonNullable<GeneratorOptions["customToolHandler"]>;
   parentCustomSystemPrompt: string;
@@ -61,6 +62,7 @@ export interface RunSubagentOpts {
 
 export interface CreateDispatcherOpts {
   getApiConfig: () => ParentApiConfig;
+  getResolveApiKey?: () => GeneratorOptions["resolveApiKey"];
   getCustomToolSet: () => ToolSet;
   getCombinedToolHandler: () => NonNullable<
     GeneratorOptions["customToolHandler"]
@@ -354,6 +356,7 @@ export async function runSubagent(
     apiBaseUrl: apiConfig.apiBaseUrl,
     apiKey: apiConfig.apiKey,
     model: apiConfig.model,
+    resolveApiKey: opts.resolveApiKey,
     systemPrompt: effectiveSystemPrompt,
     initialFiles: opts.files,
     maxIterations: def.maxIterations,
@@ -548,6 +551,7 @@ export function createSubagentDispatcher(
       writePaths,
       authorizeWrite,
       parentApiConfig: opts.getApiConfig(),
+      resolveApiKey: opts.getResolveApiKey?.(),
       parentCustomToolSet: opts.getCustomToolSet(),
       parentCombinedToolHandler: opts.getCombinedToolHandler(),
       parentCustomSystemPrompt: opts.getCustomSystemPrompt(),

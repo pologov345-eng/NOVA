@@ -168,11 +168,16 @@ export function SettingsDialog({
     }
     return identities.size;
   }, [formData]);
+  const modelCacheApiKey =
+    formData.authMode === "kiloOAuth" &&
+    formData.apiBaseUrl.replace(/\/+$/, "") === "https://ai-gateway.kilo.ai/api/v1"
+      ? "oauth:kilo"
+      : formData.apiKey;
   const availableModelCount =
     modelCache &&
     modelCache.apiType === formData.apiType &&
     modelCache.apiBaseUrl.replace(/\/+$/, "") === formData.apiBaseUrl.replace(/\/+$/, "") &&
-    modelCache.apiKey === formData.apiKey
+    modelCache.apiKey === modelCacheApiKey
       ? modelCache.models.length
       : null;
   const localNativeSearchAvailable = formData.runtime === "localCli" &&

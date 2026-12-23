@@ -270,8 +270,7 @@ describe("ModelTab local-agent capability", () => {
     );
   });
 
-  it("explains that Kilo OAuth sign-in is desktop-only in browser mode", async () => {
-    const user = userEvent.setup();
+  it("explains that Kilo OAuth sign-in is desktop-only in browser mode", () => {
     useSettingsStore.setState({
       localCliObservationCache: hostCache("unsupported"),
     });
@@ -289,8 +288,6 @@ describe("ModelTab local-agent capability", () => {
         />
       </TooltipProvider>,
     );
-
-    await user.click(screen.getByTestId("kilo-oauth").querySelector("button") ?? screen.getByRole("button", { name: /Войти через Kilo/ }));
 
     expect(screen.getByTestId("kilo-oauth")).toHaveTextContent("Автоматический вход доступен в настольной NOVA");
     expect(screen.queryByRole("button", { name: /Войти через Kilo/ })).not.toBeInTheDocument();

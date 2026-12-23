@@ -2218,6 +2218,11 @@ export function useGenerator({
           apiKey: currentApiKey,
           model: currentModel,
         }),
+        getResolveApiKey: () =>
+          providerOverride?.authMode === "kiloOAuth"
+            ? async () =>
+                (await import("../lib/ai/kilo-oauth")).getKiloOAuthAccessToken()
+            : undefined,
         getCustomToolSet: () =>
           generatorRef.current?.getCustomToolSet() ?? customToolSet,
         getCombinedToolHandler: () => combinedToolHandlerWithMcp,

@@ -274,10 +274,11 @@ export function ModelTab({
 
     setIsConnectingKilo(true);
     setKiloOAuthStatus(null);
-    const previousKiloSecret = await getKiloOAuthSecret();
+    let previousKiloSecret: string | null = null;
     const previousActiveKey = formData.apiKey;
     let activeSecretCleared = false;
     try {
+      previousKiloSecret = await getKiloOAuthSecret();
       await connectKiloOAuth();
       // Force one fresh Keychain read and refresh if needed before accepting
       // the connection as saved in settings.
@@ -286,8 +287,8 @@ export function ModelTab({
         throw new Error("Kilo не выдал токен для AI-запросов.");
       }
 
-      await saveActiveApiSecret("");
       activeSecretCleared = true;
+      await saveActiveApiSecret("");
 
       const nextSettings: AISettings = {
         ...formData,
