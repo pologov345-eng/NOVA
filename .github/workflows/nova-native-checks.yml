@@ -33,16 +33,19 @@ concurrency:
 
 jobs:
   macos-native:
-    # Use the Intel macOS 15 pool to avoid the congested ARM64 queue; cross-compile the Apple Silicon target.
-    runs-on: macos-15-intel
+    # Build and test directly on an Apple Silicon M1 runner for the native target.
+    runs-on: macos-15
     timeout-minutes: 90
+    env:
+      # The standard M1 runner has 7 GB RAM; cap Cargo parallelism to avoid OOM.
+      CARGO_BUILD_JOBS: "2"
     steps:
       - name: Диагностика окружения Apple Silicon
         run: |
           set -e
           sw_vers
           uname -a
-          test "$(uname -m)" = "x86_64"
+          test "$(uname -m)" = "arm64"
           xcodebuild -version
           python3 --version
 
@@ -80,8 +83,8 @@ jobs:
       - name: Проверить актуальность Cargo.lock
         run: cargo metadata --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --format-version 1 --locked > /dev/null
 
-      - name: Проверить архитектуру Intel runner перед cross-compile
-        run: test "$(uname -m)" = "x86_64"
+      - name: Проверить архитектуру Apple Silicon перед сборкой
+        run: test "$(uname -m)" = "arm64"
 
       - name: Проверить нативную сборку для Apple Silicon
         run: cargo check --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --lib --target aarch64-apple-darwin --locked
