@@ -28,7 +28,7 @@ concurrency:
   # Keep one release candidate per branch: a newer pending commit supersedes
   # an obsolete queued build, while an already-running native build is allowed
   # to finish. This prevents a long queue of intermediate commits.
-  group: nova-native-${{ github.workflow }}-${{ github.ref }}
+  group: nova-native-arm64-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
