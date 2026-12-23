@@ -165,6 +165,41 @@ function toolExecutionHasSideEffect(name: string): boolean {
   return true;
 }
 
+const PROVIDER_REQUEST_FAILURE_MARKER = "__novaProviderRequestFailure";
+
+export function isProviderRequestFailure(error: unknown): boolean {
+  return Boolean(
+    error &&
+      typeof error === "object" &&
+      (error as Record<string, unknown>)[PROVIDER_REQUEST_FAILURE_MARKER] === true,
+  );
+}
+
+function markProviderRequestFailure(error: unknown): Error {
+  const normalized =
+    error instanceof Error
+      ? error
+      : new Error(typeof error === "string" ? error : "Provider request failed.", {
+          cause: error,
+        });
+  try {
+    Object.defineProperty(normalized, PROVIDER_REQUEST_FAILURE_MARKER, {
+      configurable: false,
+      enumerable: false,
+      value: true,
+    });
+    return normalized;
+  } catch {
+    const wrapped = new Error(normalized.message, { cause: normalized });
+    Object.defineProperty(wrapped, PROVIDER_REQUEST_FAILURE_MARKER, {
+      configurable: false,
+      enumerable: false,
+      value: true,
+    });
+    return wrapped;
+  }
+}
+
 export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
   // ── internal state ──
   private files: ProjectFiles;
@@ -1098,7 +1133,7 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
         return await this.requestAI(messages, instructions);
       } catch (err: any) {
         if (!this.isRetryableError(err) || attempt >= this.maxRetries)
-          throw err;
+          throw markProviderRequestFailure(err);
         this.events.onRetry?.(attempt + 1, this.maxRetries, err);
         const delay =
           this.retryDelay * Math.pow(2, attempt) + Math.random() * 500;

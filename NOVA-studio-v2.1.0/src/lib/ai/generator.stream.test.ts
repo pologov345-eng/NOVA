@@ -13,6 +13,7 @@ vi.mock("ai", async (importOriginal) => {
 
 import {
   DEFAULT_GENERATION_ITERATION_LIMIT,
+  isProviderRequestFailure,
   WebAppGenerator,
 } from "./generator";
 
@@ -49,6 +50,29 @@ afterEach(() => {
 });
 
 describe("WebAppGenerator bounded runs", () => {
+  it("marks terminal provider request failures for connection health routing", async () => {
+    const providerError = Object.assign(new Error("Invalid API key"), {
+      statusCode: 401,
+    });
+    streamTextMock.mockReturnValueOnce(
+      streamParts([{ type: "error", error: providerError }]),
+    );
+
+    let failure: unknown;
+    try {
+      await createGenerator().generate("Check provider connection");
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).toBe(providerError);
+    expect(isProviderRequestFailure(failure)).toBe(true);
+  });
+
+  it("does not mark arbitrary errors as provider request failures", () => {
+    expect(isProviderRequestFailure(new Error("A project file operation failed."))).toBe(false);
+  });
+
   it("reports the model ID returned by the provider for a streamed step", async () => {
     const onModelResolved = vi.fn();
     streamTextMock.mockReturnValueOnce(

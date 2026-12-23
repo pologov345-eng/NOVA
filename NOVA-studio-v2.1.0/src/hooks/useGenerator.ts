@@ -2,6 +2,7 @@ import { useRef, useCallback, useEffect, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { ToolSet } from "ai";
 import bundledDesignSkills from "virtual:bundled-design-skills";
+import { isProviderRequestFailure } from "../lib/ai/generator";
 import type {
   GenerateResult,
   GenerationBackend,
@@ -495,6 +496,7 @@ function userMessageTextForDraft(message: Message): string {
 function providerFailureKind(
   error: unknown,
 ): ProviderConnectionFailureKind | null {
+  if (!isProviderRequestFailure(error)) return null;
   const failure = classifyGenerationError(error);
   if (failure.kind === "auth") return "auth";
   if (failure.kind === "network" || failure.status === 408) return "network";
