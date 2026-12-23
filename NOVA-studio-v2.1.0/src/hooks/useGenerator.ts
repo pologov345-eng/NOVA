@@ -495,8 +495,9 @@ function userMessageTextForDraft(message: Message): string {
 
 function providerFailureKind(
   error: unknown,
+  requireGeneratorRequestMarker = true,
 ): ProviderConnectionFailureKind | null {
-  if (!isProviderRequestFailure(error)) return null;
+  if (requireGeneratorRequestMarker && !isProviderRequestFailure(error)) return null;
   const failure = classifyGenerationError(error);
   if (failure.kind === "auth") return "auth";
   if (failure.kind === "network" || failure.status === 408) return "network";
@@ -1394,15 +1395,41 @@ export function useGenerator({
         import("ai"),
         import("../lib/ai/provider"),
       ]);
-      const result = await generateText({
-        model: getProviderModel(await resolveEffectiveConfig()),
-        instructions,
+      const currentAISettings = useSettingsStore.getState().ai;
+      const providerRoute = await selectProviderForTask({
+        settings: currentAISettings,
         prompt,
-        maxRetries: 0,
-        abortSignal: options?.signal,
-        timeout: options?.timeoutMs,
+        signal: options?.signal,
       });
-      return result.text.trim();
+      if (options?.signal?.aborted) {
+        throw new DOMException("The operation was aborted.", "AbortError");
+      }
+      if (!providerRoute) {
+        throw new Error("NOVA не смогла выбрать подключённую модель для служебной задачи.");
+      }
+      try {
+        const result = await generateText({
+          model: getProviderModel({
+            apiType: providerRoute.connection.apiType,
+            apiBaseUrl: providerRoute.connection.apiBaseUrl,
+            apiKey: providerRoute.connection.apiKey,
+            model: providerRoute.model,
+          }),
+          instructions,
+          prompt,
+          maxRetries: 0,
+          abortSignal: options?.signal,
+          timeout: options?.timeoutMs,
+        });
+        recordProviderConnectionSuccess(providerRoute.connection);
+        return result.text.trim();
+      } catch (error) {
+        const failureKind = providerFailureKind(error, false);
+        if (failureKind) {
+          recordProviderConnectionFailure(providerRoute.connection, failureKind);
+        }
+        throw error;
+      }
     },
     [generateLocalUtilityText, resolveEffectiveConfig, settings.runtime],
   );
