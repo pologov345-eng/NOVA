@@ -304,6 +304,30 @@ describe("ModelTab local-agent capability", () => {
     );
   });
 
+  it("shows a clear local-model download link and does not ask for an API key", async () => {
+    const user = userEvent.setup();
+    useSettingsStore.setState({
+      localCliObservationCache: hostCache("unsupported"),
+    });
+
+    function StatefulModelTab() {
+      const [formData, updateFormData] = useState<AISettings>(aiDefaults);
+      return <ModelTab formData={formData} setFormData={updateFormData} />;
+    }
+
+    render(
+      <TooltipProvider>
+        <StatefulModelTab />
+      </TooltipProvider>,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "Провайдер" }));
+    await user.click(screen.getByRole("option", { name: "Ollama" }));
+    expect(screen.getByRole("link", { name: "Скачать Ollama ↗" }))
+      .toHaveAttribute("href", "https://ollama.com/download");
+    expect(screen.queryByLabelText("Ключ API")).not.toBeInTheDocument();
+  });
+
   it("hides the runtime setting when web only supports API", () => {
     useSettingsStore.setState({
       localCliObservationCache: hostCache("unsupported"),

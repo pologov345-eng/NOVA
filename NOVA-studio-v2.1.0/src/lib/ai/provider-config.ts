@@ -17,6 +17,8 @@ export interface ApiProviderPreset {
   defaultModel?: string;
   /** Official provider page where the user can create an API key. */
   apiKeyUrl?: string;
+  /** Official download/setup page for local provider applications. */
+  setupUrl?: string;
 }
 
 /** Provider catalogue shown to people; endpoint details stay in advanced settings. */
@@ -45,8 +47,8 @@ export const API_PROVIDER_PRESETS: readonly ApiProviderPreset[] = [
   { id: "together", label: "Together AI", baseUrl: "https://api.together.ai/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://api.together.ai/settings/projects/~current/api-keys" },
   { id: "fireworks", label: "Fireworks AI", baseUrl: "https://api.fireworks.ai/inference/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://app.fireworks.ai/api-keys" },
   { id: "nvidia-nim", label: "NVIDIA NIM", baseUrl: "https://integrate.api.nvidia.com/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://build.nvidia.com/explore/discover?api-key=true" },
-  { id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434", apiType: "openai-compatible", category: "local" },
-  { id: "lm-studio", label: "LM Studio", baseUrl: "http://localhost:1234/v1", apiType: "openai-compatible", category: "local" },
+  { id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434", apiType: "openai-compatible", category: "local", setupUrl: "https://ollama.com/download" },
+  { id: "lm-studio", label: "LM Studio", baseUrl: "http://localhost:1234/v1", apiType: "openai-compatible", category: "local", setupUrl: "https://lmstudio.ai/download" },
 ];
 
 /**
@@ -377,8 +379,11 @@ export async function fetchModelList(
     }
 
     case "google": {
-      const url = `${baseURL}/models?key=${encodeURIComponent(apiKey)}`;
-      const json = await fetchJsonWithTimeout(url, {}, signal);
+      const json = await fetchJsonWithTimeout(
+        `${baseURL}/models`,
+        { headers: { "x-goog-api-key": apiKey } },
+        signal,
+      );
       return finalizeModelIds(
         readModelArray(json, "models").map((model) => {
           const name = readModelId(model, "name");
@@ -528,10 +533,13 @@ export async function testModelConnection(
       break;
     case "google": {
       const modelPath = selectedModel.replace(/^models\//, "");
-      const url = `${baseURL}/models/${encodeURIComponent(modelPath)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const url = `${baseURL}/models/${encodeURIComponent(modelPath)}:generateContent`;
       payload = await fetchJsonWithTimeout(url, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": apiKey,
+        },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
           generationConfig: { maxOutputTokens: 16 },

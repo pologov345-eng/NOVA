@@ -514,7 +514,17 @@ export function ModelTab({
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Открыть страницу API-ключей {selectedProvider.label} ↗
+                Получить API-ключ {selectedProvider.label} ↗
+              </a>
+            ) : null}
+            {selectedProvider?.setupUrl && isLocalProvider ? (
+              <a
+                className="nova-provider-link"
+                href={selectedProvider.setupUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Скачать {selectedProvider.label} ↗
               </a>
             ) : null}
           </div>

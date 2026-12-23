@@ -42,6 +42,28 @@ describe("provider config helpers", () => {
     );
   });
 
+  it("sends Google test-generation API keys only in the x-goog-api-key header", async () => {
+    let capturedUrl = "";
+    let capturedHeaders = new Headers();
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedHeaders = new Headers(init?.headers);
+      return Response.json({
+        candidates: [{ content: { parts: [{ text: "работает" }] } }],
+      });
+    }));
+
+    await expect(testModelConnection(
+      "google",
+      "https://generativelanguage.googleapis.com",
+      "private-key",
+      "gemini-test",
+    )).resolves.toBe("работает");
+    expect(capturedUrl).toBe("https://generativelanguage.googleapis.com/v1beta/models/gemini-test:generateContent");
+    expect(capturedUrl).not.toContain("private-key");
+    expect(capturedHeaders.get("x-goog-api-key")).toBe("private-key");
+  });
+
   it("rejects a successful HTTP response that contains no generated model text", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(
       new Response(JSON.stringify({ choices: [] }), { status: 200 }),
@@ -135,7 +157,10 @@ describe("provider config helpers", () => {
     });
     expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "lm-studio")).toMatchObject({
       label: "LM Studio", category: "local",
+      setupUrl: "https://lmstudio.ai/download",
     });
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "ollama")?.setupUrl)
+      .toBe("https://ollama.com/download");
   });
 
   it.each([
@@ -237,11 +262,21 @@ describe("provider config helpers", () => {
     expect(models).not.toContain("x".repeat(MODEL_LIST_LIMITS.maxModelIdChars + 1));
   });
 
-  it("normalizes Google model names", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => Response.json({
-      models: [{ name: "models/gemini-pro" }, { name: "gemini-flash" }],
-    })));
-    await expect(fetchModelList("google", "https://generativelanguage.googleapis.com", "key")).resolves.toEqual(["gemini-flash", "gemini-pro"]);
+  it("normalizes Google model names and keeps the API key out of the URL", async () => {
+    let capturedUrl = "";
+    let capturedHeaders = new Headers();
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedHeaders = new Headers(init?.headers);
+      return Response.json({
+        models: [{ name: "models/gemini-pro" }, { name: "gemini-flash" }],
+      });
+    }));
+    await expect(fetchModelList("google", "https://generativelanguage.googleapis.com", "private-key"))
+      .resolves.toEqual(["gemini-flash", "gemini-pro"]);
+    expect(capturedUrl).toBe("https://generativelanguage.googleapis.com/v1beta/models");
+    expect(capturedUrl).not.toContain("private-key");
+    expect(capturedHeaders.get("x-goog-api-key")).toBe("private-key");
   });
 
   it("returns an empty list for valid JSON with an unexpected response shape", async () => {
