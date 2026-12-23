@@ -3,8 +3,11 @@ import {
   Braces,
   ImageDown,
   ScanSearch,
+  Database,
+  LockKeyhole,
   Shield,
   ShieldAlert,
+  ShieldCheck,
   TerminalSquare,
 } from "lucide-react";
 import type { PermissionProfile, SystemSettings } from "../../../store/settings";
@@ -25,6 +28,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useT } from "../../../i18n";
+import { useApiSecretStorageStatusStore } from "../../../lib/secure-storage";
 
 interface PermissionProfileLabels {
   label: string;
@@ -92,6 +96,19 @@ export function AdvancedTab({
   onImageCompressionQualityDraftChange,
 }: AdvancedTabProps) {
   const t = useT();
+  const keyStorageStatus = useApiSecretStorageStatusStore((state) => state.status);
+  const keyStorage = keyStorageStatus === "secure"
+    ? { title: "Защищённое хранилище macOS", detail: "Ключи API сохраняются через системное хранилище.", tone: "safe" as const }
+    : keyStorageStatus === "browser"
+      ? { title: "Локальный профиль браузера", detail: "Ключи хранятся в профиле этого браузера. Не используй общий или публичный профиль.", tone: "neutral" as const }
+      : keyStorageStatus === "unavailable"
+        ? { title: "Защищённое хранилище недоступно", detail: "Не удалось подтвердить доступ к системному хранилищу ключей.", tone: "warning" as const }
+        : { title: "Проверка хранилища", detail: "NOVA проверяет доступность хранилища ключей.", tone: "neutral" as const };
+  const profileSummary = form.permissionProfile === "read_only"
+    ? "Только чтение"
+    : form.permissionProfile === "trusted_work"
+      ? "Доверенная работа"
+      : "По запросу";
   const profileLabels = {
     ...DEFAULT_PERMISSION_PROFILE_LABELS,
     ...permissionProfileLabels,
@@ -142,7 +159,75 @@ export function AdvancedTab({
 
   return (
     <>
-      <div className="space-y-2">
+      <section className="nova-security-overview">
+        <div className="nova-security-overview-heading">
+          <div className="nova-security-icon"><ShieldCheck size={18} /></div>
+          <div>
+            <h3>Защита рабочего пространства</h3>
+            <p>Права NOVA и место хранения секретов для подключённых сервисов.</p>
+          </div>
+        </div>
+        <div className="nova-security-grid">
+          <article className={`nova-security-status is-${keyStorage.tone}`}>
+            <div className="nova-security-status-title"><Key size={14} /> Хранение ключей</div>
+            <strong>{keyStorage.title}</strong>
+            <p>{keyStorage.detail}</p>
+          </article>
+          <article className="nova-security-status">
+            <div className="nova-security-status-title"><LockKeyhole size={14} /> Текущие разрешения</div>
+            <strong>{profileSummary}</strong>
+            <p>{permissionProfileHint}</p>
+          </article>
+        </div>
+      </section>
+
+      <section className="nova-security-permissions">
+        <div className="nova-security-section-heading">
+          <h3>Что NOVA может делать</h3>
+          <p>Режим доступа действует на действия в проекте. Системные и необратимые операции по-прежнему требуют отдельного разрешения.</p>
+        </div>
+              <div className="space-y-2">
+        <Label>
+          <ShieldAlert size={16} className="inline mr-1" />
+          {profileLabels.label}
+        </Label>
+        <CapsuleGroup
+          label={
+            runtimeChangeLocked
+              ? `${profileLabels.label}. ${profileLabels.stopFirst}`
+              : profileLabels.label
+          }
+          value={form.permissionProfile}
+          onChange={(value) => {
+            const permissionProfile = value as PermissionProfile;
+            setForm({
+              ...form,
+              permissionProfile,
+              permissionBrokerBypassEnabled:
+                permissionProfile === "trusted_work",
+            });
+          }}
+          disabled={runtimeChangeLocked}
+          options={[
+            { value: "task", label: profileLabels.task },
+            { value: "read_only", label: profileLabels.readOnly },
+            { value: "trusted_work", label: profileLabels.trustedWork },
+          ]}
+        />
+        <p
+          id={PERMISSION_PROFILE_HINT_ID}
+          className="text-xs text-muted-foreground"
+          role="note"
+        >
+          {permissionProfileHint}
+        </p>
+      </div>
+      </section>
+
+      <details className="nova-security-advanced">
+        <summary>Дополнительные настройки и журналы</summary>
+        <div className="nova-security-advanced-content">
+          <div className="space-y-2">
         <Label htmlFor={CUSTOM_SYSTEM_PROMPT_ID}>
           <Braces size={16} className="inline mr-1" />
           {t.settings.customSystemPrompt.label}
@@ -290,45 +375,7 @@ export function AdvancedTab({
           </p>
         </div>
       )}
-
-      <div className="space-y-2">
-        <Label>
-          <ShieldAlert size={16} className="inline mr-1" />
-          {profileLabels.label}
-        </Label>
-        <CapsuleGroup
-          label={
-            runtimeChangeLocked
-              ? `${profileLabels.label}. ${profileLabels.stopFirst}`
-              : profileLabels.label
-          }
-          value={form.permissionProfile}
-          onChange={(value) => {
-            const permissionProfile = value as PermissionProfile;
-            setForm({
-              ...form,
-              permissionProfile,
-              permissionBrokerBypassEnabled:
-                permissionProfile === "trusted_work",
-            });
-          }}
-          disabled={runtimeChangeLocked}
-          options={[
-            { value: "task", label: profileLabels.task },
-            { value: "read_only", label: profileLabels.readOnly },
-            { value: "trusted_work", label: profileLabels.trustedWork },
-          ]}
-        />
-        <p
-          id={PERMISSION_PROFILE_HINT_ID}
-          className="text-xs text-muted-foreground"
-          role="note"
-        >
-          {permissionProfileHint}
-        </p>
-      </div>
-
-      {isTauri() && (
+          {isTauri() && (
         <div className="space-y-2">
           <Label>
             <Shield size={16} className="inline mr-1" />
@@ -430,6 +477,8 @@ export function AdvancedTab({
           </div>
         </div>
       )}
+        </div>
+      </details>
     </>
   );
 }

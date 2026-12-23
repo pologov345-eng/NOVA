@@ -309,8 +309,14 @@ export function SettingsDialog({
             </SettingsTabContent>
             <SettingsTabContent value="advanced">
               <div className="nova-settings-section-intro"><span>05 / СИСТЕМА</span><h2>Безопасность</h2><p>Разрешения и ограничения доступа.</p></div>
-              <SystemTab form={systemForm} setForm={setSystemForm} />
+
               <AdvancedTab form={systemForm} setForm={setSystemForm} customSystemPromptError={customSystemPromptError} runtimeChangeLocked={runtimeChangeLocked} permissionProfileLabels={t.settings.permissionProfile} imageCompressionQualityDraft={imageCompressionQualityDraft} onImageCompressionQualityDraftChange={setImageCompressionQualityDraft} />
+              <details className="nova-security-appearance">
+                <summary>Язык и внешний вид</summary>
+                <div className="nova-security-appearance-content">
+                  <SystemTab form={systemForm} setForm={setSystemForm} />
+                </div>
+              </details>
             </SettingsTabContent>
           </div>
         </Tabs>
