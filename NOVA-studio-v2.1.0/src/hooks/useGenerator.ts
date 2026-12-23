@@ -75,6 +75,7 @@ import {
 import type {
   ApiProviderConnection,
   ProviderConnectionFailureKind,
+  ProviderRouteExclusion,
   ProviderRouteSelection,
 } from "../lib/ai/provider-router";
 import type { McpRuntimeBundle } from "../lib/mcp/runtime";
@@ -491,6 +492,36 @@ function userMessageTextForDraft(message: Message): string {
     )
     .map((part) => part.text)
     .join("\n");
+}
+
+function providerRouteExclusionLabel(exclusion: ProviderRouteExclusion): string {
+  if (exclusion.reason === "authentication") return "ошибка авторизации";
+  if (exclusion.reason === "catalogue_unavailable") return "каталог моделей недоступен";
+  if (exclusion.reason === "no_compatible_model") return "нет подходящей модели";
+  switch (exclusion.failureKind) {
+    case "auth": return "ошибка авторизации";
+    case "network": return "сбой сети";
+    case "rate_limit": return "лимит запросов";
+    case "server": return "ошибка сервера";
+    default: return "временная блокировка";
+  }
+}
+
+function formatProviderRouteSummary(route: ProviderRouteSelection): string {
+  const methodLabel =
+    route.method === "automatic"
+      ? "автовыбор NOVA"
+      : route.method === "fallback"
+        ? "модель из настроек"
+        : "ручной режим";
+  const base = `${route.connection.name} · ${route.model} · ${methodLabel}`;
+  if (route.selectionReason !== "failover") return base;
+  const exclusions = (route.excludedProviders ?? [])
+    .slice(0, 3)
+    .map((item) => `${item.providerName}: ${providerRouteExclusionLabel(item)}`);
+  return exclusions.length > 0
+    ? `${base} · переключение после сбоя: ${exclusions.join("; ")}`
+    : `${base} · переключение на доступный провайдер`;
 }
 
 function providerFailureKind(
@@ -4039,16 +4070,10 @@ export function useGenerator({
             ? "fallback"
             : "manual");
         if (currentAISettings.runtime === "api" && modelForThisTask) {
-          const providerLabel =
-            providerRoute?.connection.name ?? "Текущее подключение";
-          const methodLabel =
-            modelSelectionMethod === "automatic"
-              ? "автовыбор NOVA"
-              : modelSelectionMethod === "fallback"
-                ? "модель из настроек"
-                : "ручной режим";
           setSelectedModelSummary(
-            `${providerLabel} · ${modelForThisTask} · ${methodLabel}`,
+            providerRoute
+              ? formatProviderRouteSummary(providerRoute)
+              : `Текущее подключение · ${modelForThisTask} · ${modelSelectionMethod === "automatic" ? "автовыбор NOVA" : modelSelectionMethod === "fallback" ? "модель из настроек" : "ручной режим"}`,
           );
         }
         const generator = await getGenerator(
@@ -4376,15 +4401,7 @@ export function useGenerator({
           : null;
       if (!isCurrentRun()) return;
       if (retryProviderRoute) {
-        const methodLabel =
-          retryProviderRoute.method === "automatic"
-            ? "автовыбор NOVA"
-            : retryProviderRoute.method === "fallback"
-              ? "модель из настроек"
-              : "ручной режим";
-        setSelectedModelSummary(
-          `${retryProviderRoute.connection.name} · ${retryProviderRoute.model} · ${methodLabel}`,
-        );
+        setSelectedModelSummary(formatProviderRouteSummary(retryProviderRoute));
       }
       const generator = await getGenerator(
         retryProviderRoute?.model,
@@ -5096,15 +5113,7 @@ export function useGenerator({
           : null;
       if (!isCurrentRun()) return;
       if (continueProviderRoute) {
-        const methodLabel =
-          continueProviderRoute.method === "automatic"
-            ? "автовыбор NOVA"
-            : continueProviderRoute.method === "fallback"
-              ? "модель из настроек"
-              : "ручной режим";
-        setSelectedModelSummary(
-          `${continueProviderRoute.connection.name} · ${continueProviderRoute.model} · ${methodLabel}`,
-        );
+        setSelectedModelSummary(formatProviderRouteSummary(continueProviderRoute));
       }
       const generator = await getGenerator(
         continueProviderRoute?.model,

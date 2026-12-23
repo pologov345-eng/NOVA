@@ -41,18 +41,39 @@ export interface ApiProviderConnection {
   authMode?: ApiAuthMode;
 }
 
-export interface ProviderRouteSelection {
-  connection: ApiProviderConnection;
-  model: string;
-  method: "automatic" | "fallback" | "manual";
-  task: ModelTask;
-}
-
 export type ProviderConnectionFailureKind =
   | "auth"
   | "network"
   | "rate_limit"
   | "server";
+
+export type ProviderRouteSelectionReason =
+  | "manual"
+  | "best_match"
+  | "saved_model"
+  | "failover";
+
+export type ProviderRouteExclusionReason =
+  | "authentication"
+  | "cooldown"
+  | "catalogue_unavailable"
+  | "no_compatible_model";
+
+export interface ProviderRouteExclusion {
+  providerName: string;
+  reason: ProviderRouteExclusionReason;
+  failureKind?: ProviderConnectionFailureKind;
+}
+
+export interface ProviderRouteSelection {
+  connection: ApiProviderConnection;
+  model: string;
+  method: "automatic" | "fallback" | "manual";
+  task: ModelTask;
+  /** Safe decision context for the chat; never contains credentials or request data. */
+  selectionReason?: ProviderRouteSelectionReason;
+  excludedProviders?: ProviderRouteExclusion[];
+}
 
 interface ProviderConnectionHealth {
   failedAt: number;
@@ -100,18 +121,34 @@ export function clearProviderConnectionHealth(): void {
   providerConnectionHealth.clear();
 }
 
+function activeProviderHealth(
+  connection: ApiProviderConnection,
+  now: number,
+): ProviderConnectionHealth | null {
+  const key = connectionCacheKey(connection);
+  const health = providerConnectionHealth.get(key);
+  if (!health) return null;
+  if (health.unhealthyUntil <= now) {
+    providerConnectionHealth.delete(key);
+    return null;
+  }
+  return health;
+}
+
 function providerUnhealthyUntil(
   connection: ApiProviderConnection,
   now: number,
 ): number {
-  const key = connectionCacheKey(connection);
-  const health = providerConnectionHealth.get(key);
-  if (!health) return 0;
-  if (health.unhealthyUntil <= now) {
-    providerConnectionHealth.delete(key);
-    return 0;
-  }
-  return health.unhealthyUntil;
+  return activeProviderHealth(connection, now)?.unhealthyUntil ?? 0;
+}
+
+function safeProviderDisplayName(connection: ApiProviderConnection): string {
+  return (
+    connection.name
+      .replace(/[\\u0000-\\u001f\\u007f]/g, "")
+      .trim()
+      .slice(0, 64) || "AI-провайдер"
+  );
 }
 
 type FetchModels = (
@@ -382,7 +419,14 @@ export async function selectProviderForTask(input: {
       active,
       input.resolveKiloOAuthAccessToken,
     );
-    return { connection: resolvedActive, model: active.model, method: "manual", task };
+    return {
+      connection: resolvedActive,
+      model: active.model,
+      method: "manual",
+      task,
+      selectionReason: "manual",
+      excludedProviders: [],
+    };
   }
   if (connections.length === 0) {
     throw Object.assign(
@@ -397,6 +441,22 @@ export async function selectProviderForTask(input: {
 
   const fetchModels = input.fetchModels ?? fetchModelList;
   const now = input.now?.() ?? Date.now();
+  const excludedByConnectionId = new Map<string, ProviderRouteExclusion>();
+  const excludeProvider = (
+    connection: ApiProviderConnection,
+    reason: ProviderRouteExclusionReason,
+    failureKind?: ProviderConnectionFailureKind,
+  ) => {
+    excludedByConnectionId.set(connection.id, {
+      providerName: safeProviderDisplayName(connection),
+      reason,
+      ...(failureKind ? { failureKind } : {}),
+    });
+  };
+  connections.forEach((connection) => {
+    const health = activeProviderHealth(connection, now);
+    if (health) excludeProvider(connection, "cooldown", health.kind);
+  });
   const healthyConnections = connections.filter(
     (connection) => providerUnhealthyUntil(connection, now) === 0,
   );
@@ -430,13 +490,22 @@ export async function selectProviderForTask(input: {
         );
       } catch (error) {
         if (signal?.aborted) throw error;
-        if (connection.source === "profile") return null;
+        if (connection.source === "profile") {
+          const failureKind = providerCatalogFailureKind(error);
+          excludeProvider(
+            connection,
+            failureKind === "auth" ? "authentication" : "catalogue_unavailable",
+            failureKind ?? undefined,
+          );
+          return null;
+        }
         throw error;
       }
 
       let models: string[] = [];
       let catalogAvailable = false;
       let catalogRequestFailed = false;
+      let catalogFailureKind: ProviderConnectionFailureKind | null = null;
 
       if (supportsModelCatalog(resolvedConnection.apiType, resolvedConnection.apiBaseUrl)) {
         try {
@@ -444,13 +513,14 @@ export async function selectProviderForTask(input: {
           catalogAvailable = models.length > 0;
         } catch (error) {
           if (signal?.aborted) throw error;
-          const failureKind = providerCatalogFailureKind(error);
-          if (failureKind === "auth") {
+          catalogFailureKind = providerCatalogFailureKind(error);
+          if (catalogFailureKind === "auth") {
             // Only a rejected credential is conclusive enough to poison this
             // connection across runs. A catalogue network/server/rate-limit
             // failure may be isolated to GET /models; skip this profile for the
             // current selection but let the next run probe it again.
             recordProviderConnectionFailure(connection, "auth", now);
+            excludeProvider(connection, "authentication", "auth");
             return null;
           }
           catalogRequestFailed = true;
@@ -461,13 +531,23 @@ export async function selectProviderForTask(input: {
       // as an automatic destination. The active connection may still use its
       // explicitly configured model when the catalogue endpoint itself is
       // unavailable (for example, an unsupported /models route).
-      if (catalogRequestFailed && connection.source === "profile") return null;
+      if (catalogRequestFailed && connection.source === "profile") {
+        excludeProvider(
+          connection,
+          "catalogue_unavailable",
+          catalogFailureKind ?? undefined,
+        );
+        return null;
+      }
 
       const recommended = catalogAvailable
         ? recommendModel(models, connection.apiType, task)
         : null;
       const model = recommended ?? resolvedConnection.model.trim();
-      if (!model) return null;
+      if (!model) {
+        excludeProvider(connection, "no_compatible_model");
+        return null;
+      }
 
       const method = recommended ? "automatic" as const : "fallback" as const;
       const score =
@@ -493,6 +573,10 @@ export async function selectProviderForTask(input: {
   );
 
   const best = eligible[0];
+  const excludedProviders = connections.flatMap((connection) => {
+    const excluded = excludedByConnectionId.get(connection.id);
+    return excluded ? [excluded] : [];
+  });
   if (!best && connections.length > 0) {
     throw Object.assign(
       new Error(
@@ -507,6 +591,13 @@ export async function selectProviderForTask(input: {
         model: best.model,
         method: best.method,
         task,
+        selectionReason:
+          excludedProviders.length > 0
+            ? "failover"
+            : best.method === "automatic"
+              ? "best_match"
+              : "saved_model",
+        excludedProviders,
       }
     : null;
 }

@@ -277,6 +277,14 @@ describe("provider task router", () => {
       connection: { id: "saved-fallback" },
       model: "gpt-4.1",
       method: "fallback",
+      selectionReason: "failover",
+      excludedProviders: [
+        {
+          providerName: "OpenAI",
+          reason: "authentication",
+          failureKind: "auth",
+        },
+      ],
     });
     expect(fetchModels).toHaveBeenCalledOnce();
 
@@ -333,6 +341,14 @@ describe("provider task router", () => {
       connection: { id: "qwen-profile" },
       model: "qwen3-coder-480b",
       method: "automatic",
+      selectionReason: "failover",
+      excludedProviders: [
+        {
+          providerName: "OpenAI",
+          reason: "cooldown",
+          failureKind: "server",
+        },
+      ],
     });
   });
 
