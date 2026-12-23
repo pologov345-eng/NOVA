@@ -313,16 +313,22 @@ export async function selectProviderForTask(input: {
   const healthyConnections = connections.filter(
     (connection) => providerUnhealthyUntil(connection, now) === 0,
   );
-  // Prefer every healthy connection. If every connection is cooling down,
-  // probe only the one whose cooldown expires first instead of flooding them.
-  const connectionsToEvaluate = healthyConnections.length
-    ? healthyConnections
-    : [...connections]
-        .sort(
-          (a, b) =>
-            providerUnhealthyUntil(a, now) - providerUnhealthyUntil(b, now),
-        )
-        .slice(0, 1);
+  if (healthyConnections.length === 0) {
+    const nextAvailableAt = Math.min(
+      ...connections.map((connection) => providerUnhealthyUntil(connection, now)),
+    );
+    const retryAfterMs = Math.max(0, nextAvailableAt - now);
+    const retryAfterSeconds = Math.max(1, Math.ceil(retryAfterMs / 1000));
+    throw Object.assign(
+      new Error(
+        `Все подключённые AI-провайдеры временно недоступны. NOVA сможет проверить их снова примерно через ${retryAfterSeconds} сек.`,
+      ),
+      { statusCode: 503, retryable: true, retryAfterMs },
+    );
+  }
+  // Do not probe a provider while its cooldown is active. Retry will
+  // automatically consider it again after the earliest cooldown expires.
+  const connectionsToEvaluate = healthyConnections;
 
   const evaluated = await mapWithConcurrency(
     connectionsToEvaluate,

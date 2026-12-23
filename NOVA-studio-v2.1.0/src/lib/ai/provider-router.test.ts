@@ -263,6 +263,46 @@ describe("provider task router", () => {
     });
   });
 
+  it("does not probe any provider while all connection cooldowns are active", async () => {
+    const settings = createSettings();
+    const [active, profile] = getRoutableProviderConnections(settings);
+    recordProviderConnectionFailure(active, "server", 1_000);
+    recordProviderConnectionFailure(profile, "rate_limit", 1_000);
+    const fetchModels = vi.fn(async () => ["gpt-4.1"]);
+
+    await expect(selectProviderForTask({
+      settings,
+      prompt: "Сделай код компонента",
+      fetchModels,
+      now: () => 1_001,
+    })).rejects.toMatchObject({
+      statusCode: 503,
+      retryable: true,
+      retryAfterMs: 59_999,
+    });
+    expect(fetchModels).not.toHaveBeenCalled();
+  });
+
+  it("reconsiders a provider after its cooldown has expired", async () => {
+    const settings = createSettings({ apiProfiles: [] });
+    const [active] = getRoutableProviderConnections(settings);
+    recordProviderConnectionFailure(active, "server", 1_000);
+
+    const fetchModels = vi.fn(async () => ["gpt-4.1"]);
+    const route = await selectProviderForTask({
+      settings,
+      prompt: "Объясни архитектуру",
+      fetchModels,
+      now: () => 91_001,
+    });
+
+    expect(route).toMatchObject({
+      connection: { id: "active" },
+      method: "automatic",
+    });
+    expect(fetchModels).toHaveBeenCalledTimes(1);
+  });
+
   it("does not suppress manual provider selection after a failure", async () => {
     const settings = createSettings({ modelSelectionMode: "manual" });
     const active = getRoutableProviderConnections(settings)[0];
