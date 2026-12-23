@@ -66,7 +66,6 @@ import {
 } from "../lib/ai/run-guard";
 import { getT, getResolvedLocale } from "../i18n";
 import {
-  API_PROVIDER_PRESETS,
   fetchModelList,
   inferModelTaskFromPrompt,
   isApiKeyOptional,
@@ -814,9 +813,6 @@ export function useGenerator({
   const [runtimeWaitMessage, setRuntimeWaitMessage] = useState<string | null>(
     null,
   );
-  const [selectedModelSummary, setSelectedModelSummary] = useState<string | null>(
-    null,
-  );
   const generatorConfigRef = useRef<GeneratorConfigSnapshot | null>(null);
   const generatorConstructionEpochRef = useRef(0);
   const permissionBrokerBypassEnabled = useSettingsStore(
@@ -1170,7 +1166,6 @@ export function useGenerator({
     setIsGenerating(false);
     setIsThinkingStreaming(false);
     setRuntimeWaitMessage(null);
-    setSelectedModelSummary(null);
     setRunState("idle");
   }, [activeId, activeCheckoutKey, clearOutputBuffers, setIsGenerating]);
 
@@ -3801,7 +3796,6 @@ export function useGenerator({
       runIdentityRef.current = captureConversationIdentity(runConversation);
       recoveryCheckedRef.current = checkoutKey(runConversation);
       setRuntimeWaitMessage(null);
-      setSelectedModelSummary(null);
       setRunState("preparing");
       setLastError(null);
       setIsThinkingStreaming(false);
@@ -3930,8 +3924,6 @@ export function useGenerator({
         const useAutomaticModel =
           currentAISettings.runtime === "api" &&
           (currentAISettings.modelSelectionMode ?? "automatic") === "automatic";
-        let modelSelectionMethod: "automatic" | "fallback" | "manual" =
-          useAutomaticModel ? "fallback" : "manual";
         const matchesCurrentProvider = (cache: typeof cachedModels) =>
           Boolean(
             cache &&
@@ -3969,32 +3961,12 @@ export function useGenerator({
           }
         }
         if (useAutomaticModel && matchesCurrentProvider(cachedModels) && cachedModels) {
-          const recommendedModel = recommendModel(
-            cachedModels.models,
-            currentAISettings.apiType,
-            inferModelTaskFromPrompt(content),
-          );
-          if (recommendedModel) {
-            modelForThisTask = recommendedModel;
-            modelSelectionMethod = "automatic";
-          }
-        }
-        if (currentAISettings.runtime === "api" && modelForThisTask) {
-          const providerPreset = API_PROVIDER_PRESETS.find((preset) =>
-            preset.apiType === currentAISettings.apiType &&
-            preset.baseUrl.replace(/\/+$/, "") ===
-              currentAISettings.apiBaseUrl.replace(/\/+$/, ""),
-          );
-          const providerLabel = providerPreset?.label ?? "Собственный API";
-          const methodLabel =
-            modelSelectionMethod === "automatic"
-              ? "автовыбор NOVA"
-              : modelSelectionMethod === "fallback"
-                ? "резервная модель"
-                : "ручной режим";
-          setSelectedModelSummary(
-            `${providerLabel} · ${modelForThisTask} · ${methodLabel}`,
-          );
+          modelForThisTask =
+            recommendModel(
+              cachedModels.models,
+              currentAISettings.apiType,
+              inferModelTaskFromPrompt(content),
+            ) ?? currentAISettings.model;
         }
         const generator = await getGenerator(modelForThisTask);
         if (!isCurrentRun()) return;
@@ -5071,7 +5043,6 @@ export function useGenerator({
     lastError,
     isThinkingStreaming,
     runtimeWaitMessage,
-    selectedModelSummary,
     generateUtilityText,
     getDesignContract: () =>
       designRunRef.current?.context(generatorRef.current?.getFiles()) ?? null,

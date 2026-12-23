@@ -141,25 +141,43 @@ export function inferModelTaskFromPrompt(prompt: string): ModelTask {
 
 const NON_CHAT_MODEL_RE = /(?:embed|embedding|rerank|moderation|whisper|transcri|tts|text-to-speech|image-gen|realtime|audio)/i;
 
+const LIGHTWEIGHT_MODEL_RE =
+  /(?:^|[/._-])(?:flash|haiku|mini|nano|lite|small|turbo|instant|fast|\d{1,2}b)(?:$|[/._-])/i;
+const REASONING_MODEL_RE =
+  /(?:^|[/._-])(?:opus|o1|o3|o4|r1|qwq|reasoner|reasoning|thinking)(?:$|[/._-])|deepseek-r1|qwen-qwq/i;
+const CODING_MODEL_RE =
+  /(?:coder|codestral|devstral|codegemma|starcoder|codeqwen|code-?stral)/i;
+const FLAGSHIP_MODEL_RE =
+  /claude-(?:opus|sonnet)|(?:^|[/._-])(?:opus|sonnet|pro|plus|large|ultra|max)(?:$|[/._-])|(?:^|[/._-])gpt-[45](?:[.-]|$)|gemini-(?:2\.5|3)(?:[-.]|$)|deepseek-v[23]|(?:^|[/._-])(?:70b|72b|405b)(?:$|[/._-])|grok-[34](?:[.-]|$)|mistral-large/i;
+
 function modelPreferenceScore(model: string, apiType: ApiType, task: ModelTask): number {
   const id = model.toLowerCase();
   if (NON_CHAT_MODEL_RE.test(id)) return -10_000;
+
+  const isReasoning = REASONING_MODEL_RE.test(id);
+  const isLightweight = LIGHTWEIGHT_MODEL_RE.test(id);
+  const isCoding = CODING_MODEL_RE.test(id);
+  const isFlagship = FLAGSHIP_MODEL_RE.test(id);
   let score = 0;
-  if (/(?:opus|o3|o1|r1|reasoner|reasoning|thinking)/.test(id)) score += task === "fast" ? 5 : 45;
-  if (/(?:sonnet|pro|gpt-5|gemini-3|gemini-2\.5|deepseek-v3|qwen3)/.test(id)) score += 38;
-  if (/(?:flash|haiku|mini|lite|small|turbo)/.test(id)) score += task === "fast" ? 42 : -8;
-  if (task === "coding" && /(?:code|coder|devstral)/.test(id)) score += 36;
-  if (task === "reasoning" && /(?:reason|thinking|opus|r1|o3|o1)/.test(id)) score += 32;
-  if (task === "fast" && /(?:fast|flash|haiku|mini|turbo)/.test(id)) score += 22;
+
+  // Prefer capable general-purpose models, regardless of provider-specific ID prefixes.
+  if (isFlagship) score += task === "fast" ? -18 : 38;
+  if (isReasoning) score += task === "reasoning" ? 68 : task === "fast" ? -24 : 16;
+  if (isLightweight) score += task === "fast" ? 58 : -16;
+  if (isCoding) score += task === "coding" ? 62 : task === "general" ? 8 : -8;
+
+  // Provider-specific refinements, not hard dependencies: OpenRouter and other
+  // compatible gateways still receive the same family-based ranking above.
   if (apiType === "anthropic") {
-    if (id.includes("opus")) score += 60;
-    else if (id.includes("sonnet")) score += 48;
-    else if (id.includes("haiku")) score += task === "fast" ? 45 : -5;
+    if (/(?:^|[/._-])opus(?:$|[/._-])/.test(id)) score += 32;
+    else if (/claude-sonnet/.test(id)) score += 24;
+    else if (/claude-haiku/.test(id)) score += task === "fast" ? 35 : -8;
   }
   if (apiType === "google") {
-    if (id.includes("pro")) score += 48;
-    if (id.includes("flash")) score += task === "fast" ? 45 : -5;
+    if (/gemini.*(?:^|[/._-])pro(?:$|[/._-])/.test(id)) score += task === "fast" ? -8 : 24;
+    if (/gemini.*(?:^|[/._-])flash(?:$|[/._-])/.test(id)) score += task === "fast" ? 42 : -8;
   }
+
   const datedVersion = id.match(/(?:^|[-.])(\d{1,4})[.-](\d{1,3})(?:[.-](\d{1,3}))?/);
   if (datedVersion) {
     score += Number(datedVersion[1]) * 0.1 + Number(datedVersion[2]) * 0.01;

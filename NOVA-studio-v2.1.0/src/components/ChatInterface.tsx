@@ -104,7 +104,6 @@ interface ChatInterfaceProps {
   isGenerating: boolean;
   isThinkingStreaming?: boolean;
   runtimeWaitMessage?: string | null;
-  selectedModelSummary?: string | null;
   hasConfiguredModelRuntime: boolean;
   localCliStatusNotice?: LocalCliStatusNoticeValue | null;
   onGenerate: (
@@ -196,7 +195,6 @@ export function ChatInterface({
   isGenerating,
   isThinkingStreaming = false,
   runtimeWaitMessage,
-  selectedModelSummary,
   hasConfiguredModelRuntime,
   localCliStatusNotice = null,
   onGenerate,
@@ -914,15 +912,6 @@ export function ChatInterface({
                     ? "Анализирует запрос и контекст…"
                     : "Обрабатывает проект и готовит результат…")}
               </p>
-              {selectedModelSummary ? (
-                <p
-                  data-testid="active-model-selection"
-                  className="truncate text-[11px] text-muted-foreground"
-                  title={`Модель: ${selectedModelSummary}`}
-                >
-                  Модель: <span className="font-medium text-foreground">{selectedModelSummary}</span>
-                </p>
-              ) : null}
             </div>
             <span className="shrink-0 text-[11px] text-muted-foreground">
               Можно остановить
@@ -1066,15 +1055,6 @@ export function ChatInterface({
               {instructionSubmitError}
             </p>
           )}
-          {!isGenerating && selectedModelSummary ? (
-            <p
-              data-testid="last-model-selection"
-              className="px-4 pb-1 text-[11px] text-muted-foreground"
-              title={`Последняя модель: ${selectedModelSummary}`}
-            >
-              Последняя модель: <span className="font-medium text-foreground">{selectedModelSummary}</span>
-            </p>
-          ) : null}
           <ChatInput
             inputRef={inputRef}
             input={input}

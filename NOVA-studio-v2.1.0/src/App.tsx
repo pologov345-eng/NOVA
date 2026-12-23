@@ -206,7 +206,6 @@ export default function App() {
     invalidateGenerator,
     isThinkingStreaming,
     runtimeWaitMessage,
-    selectedModelSummary,
     generateUtilityText,
   } = useGenerator({
     settings,
@@ -728,7 +727,6 @@ export default function App() {
       isGenerating={isGenerating}
       isThinkingStreaming={isThinkingStreaming}
       runtimeWaitMessage={runtimeWaitMessage}
-      selectedModelSummary={selectedModelSummary}
       hasConfiguredModelRuntime={hasConfiguredModelRuntime}
       localCliStatusNotice={localCliStatusNotice}
       onGenerate={handleGenerate}

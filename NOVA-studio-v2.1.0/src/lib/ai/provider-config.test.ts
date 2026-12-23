@@ -179,13 +179,39 @@ describe("provider config helpers", () => {
     expect(inferModelTaskFromPrompt(prompt)).toBe(expected);
   });
 
-  it("recommends the strongest chat model in a real provider catalogue", () => {
+  it("recommends the strongest chat model across provider-prefixed catalogues", () => {
     expect(recommendModel(
-      ["claude-3-5-haiku", "claude-sonnet-4-5", "claude-opus-4-5", "text-embedding-3-large"],
-      "anthropic",
-    )).toBe("claude-opus-4-5");
-    expect(recommendModel(["gemini-2.5-flash", "gemini-2.5-pro"], "google")).toBe("gemini-2.5-pro");
+      ["anthropic/claude-3-5-haiku", "anthropic/claude-sonnet-4-5", "anthropic/claude-opus-4-5", "openai/text-embedding-3-large"],
+      "openai-compatible",
+    )).toBe("anthropic/claude-opus-4-5");
+    expect(recommendModel(
+      ["google/gemini-2.5-flash", "google/gemini-2.5-pro"],
+      "openai-compatible",
+    )).toBe("google/gemini-2.5-pro");
+    expect(recommendModel(
+      ["google/gemini-2.5-pro", "openai/gpt-4.1-mini"],
+      "openai-compatible",
+      "general",
+    )).toBe("google/gemini-2.5-pro");
     expect(recommendModel(["text-embedding-3-large", "whisper-1"], "openai")).toBeNull();
+  });
+
+  it("switches model families for coding, reasoning, and fast tasks", () => {
+    expect(recommendModel(
+      ["anthropic/claude-sonnet-4-5", "qwen/qwen3-coder-480b", "google/gemini-2.5-pro"],
+      "openai-compatible",
+      "coding",
+    )).toBe("qwen/qwen3-coder-480b");
+    expect(recommendModel(
+      ["anthropic/claude-opus-4-5", "openai/o3", "google/gemini-2.5-pro"],
+      "openai-compatible",
+      "reasoning",
+    )).toBe("openai/o3");
+    expect(recommendModel(
+      ["anthropic/claude-sonnet-4-5", "anthropic/claude-3-5-haiku", "google/gemini-2.5-flash"],
+      "openai-compatible",
+      "fast",
+    )).toBe("google/gemini-2.5-flash");
   });
 
   it("falls back to the native Ollama model catalogue", async () => {

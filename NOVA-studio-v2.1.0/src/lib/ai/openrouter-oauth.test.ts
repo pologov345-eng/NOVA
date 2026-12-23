@@ -35,10 +35,9 @@ describe("OpenRouter OAuth PKCE", () => {
     const { loopback, resolveCallback } = createLoopback();
     let authorizationUrl = new URL("https://openrouter.ai/auth");
     let exchangeBody: Record<string, unknown> = {};
-    const validApiKey = `sk-or-v1-${"a".repeat(64)}`;
     const fetchImpl: typeof fetch = vi.fn(async (_input, init) => {
       exchangeBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      return new Response(JSON.stringify({ key: validApiKey }), {
+      return new Response(JSON.stringify({ key: "sk-or-v1-test-key-created-for-unit-tests" }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });
@@ -58,7 +57,7 @@ describe("OpenRouter OAuth PKCE", () => {
 
     const result = await connectOpenRouterOAuth(dependencies);
 
-    expect(result).toEqual({ apiKey: validApiKey });
+    expect(result).toEqual({ apiKey: "sk-or-v1-test-key-created-for-unit-tests" });
     expect(authorizationUrl.origin).toBe("https://openrouter.ai");
     expect(authorizationUrl.pathname).toBe("/auth");
     expect(authorizationUrl.searchParams.get("callback_url")).toBe(loopback.redirectUri);
