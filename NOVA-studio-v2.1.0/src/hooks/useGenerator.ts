@@ -2223,6 +2223,7 @@ export function useGenerator({
             ? async () =>
                 (await import("../lib/ai/kilo-oauth")).getKiloOAuthAccessToken()
             : undefined,
+        getProviderRouterSettings: () => useSettingsStore.getState().ai,
         getCustomToolSet: () =>
           generatorRef.current?.getCustomToolSet() ?? customToolSet,
         getCombinedToolHandler: () => combinedToolHandlerWithMcp,

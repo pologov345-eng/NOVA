@@ -18,6 +18,8 @@ import type { LocalToolAnnotations } from "../../local-agent/types";
 import { BUILTIN_TOOLS, BUILTIN_WRITE_TOOL_NAMES } from "../tools-schema";
 import type { ApiType } from "../provider";
 import { useSubagentStore } from "../../../store/subagent";
+import { selectProviderForTask } from "../provider-router";
+import type { ProviderRouterSettings } from "../provider-router";
 import { filterToolSet } from "../../tools/tool-set-utils";
 import type { SkillActiveContext } from "../../skills/active-context";
 import { SUBAGENT_BUILTIN_TOOL_NAMES, getSubagentByName } from "./registry";
@@ -47,6 +49,8 @@ export interface RunSubagentOpts {
   conversationId?: string;
   parentApiConfig: ParentApiConfig;
   resolveApiKey?: GeneratorOptions["resolveApiKey"];
+  /** Current saved connections; lets each child choose a model for its own task. */
+  providerRouterSettings?: ProviderRouterSettings;
   parentCustomToolSet: ToolSet;
   parentCombinedToolHandler: NonNullable<GeneratorOptions["customToolHandler"]>;
   parentCustomSystemPrompt: string;
@@ -63,6 +67,7 @@ export interface RunSubagentOpts {
 export interface CreateDispatcherOpts {
   getApiConfig: () => ParentApiConfig;
   getResolveApiKey?: () => GeneratorOptions["resolveApiKey"];
+  getProviderRouterSettings?: () => ProviderRouterSettings;
   getCustomToolSet: () => ToolSet;
   getCombinedToolHandler: () => NonNullable<
     GeneratorOptions["customToolHandler"]
@@ -255,7 +260,57 @@ export async function runSubagent(
     opts.parentCombinedToolHandler,
     whitelist,
   );
-  const apiConfig = resolveApiConfig(opts.parentApiConfig, def.modelOverride);
+  let apiConfig = resolveApiConfig(opts.parentApiConfig, def.modelOverride);
+  let resolveApiKey = opts.resolveApiKey;
+
+  // A role-pinned model override is deliberate and remains authoritative.
+  // Otherwise route the child task independently using the same connected
+  // providers as the parent chat (research and coding may need different models).
+  if (!def.modelOverride && opts.providerRouterSettings) {
+    try {
+      const route = await selectProviderForTask({
+        settings: opts.providerRouterSettings,
+        prompt: `${def.name}\n${checkedTask.task}`,
+        signal: opts.signal,
+      });
+      opts.signal.throwIfAborted();
+      if (route) {
+        apiConfig = {
+          apiType: route.connection.apiType,
+          apiBaseUrl: route.connection.apiBaseUrl,
+          apiKey: route.connection.apiKey,
+          model: route.model,
+        };
+        resolveApiKey =
+          route.connection.authMode === "kiloOAuth"
+            ? async () => (await import("../kilo-oauth")).getKiloOAuthAccessToken()
+            : undefined;
+      }
+    } catch (error) {
+      const isAbort =
+        (error as { name?: string })?.name === "AbortError" || opts.signal.aborted;
+      const message =
+        (error as { message?: string })?.message ?? "Provider routing failed";
+      settleLiveProgress();
+      store.markStatus(
+        opts.toolCallId,
+        isAbort ? "aborted" : "failed",
+        isAbort ? undefined : message,
+        runId,
+      );
+      const failure: SubagentToolResult = {
+        ok: false,
+        subagent: def.name,
+        task: checkedTask.task,
+        status: isAbort ? "aborted" : "failed",
+        text: "",
+        events: [],
+        durationMs: Date.now() - startedAt,
+        error: isAbort ? "Aborted" : truncateSubagentText(message, SUBAGENT_LIMITS.maxErrorChars),
+      };
+      return { text: JSON.stringify(failure) };
+    }
+  }
 
   const effectiveSystemPrompt = buildSubagentSystemPrompt(
     def.systemPrompt,
@@ -356,7 +411,7 @@ export async function runSubagent(
     apiBaseUrl: apiConfig.apiBaseUrl,
     apiKey: apiConfig.apiKey,
     model: apiConfig.model,
-    resolveApiKey: opts.resolveApiKey,
+    resolveApiKey,
     systemPrompt: effectiveSystemPrompt,
     initialFiles: opts.files,
     maxIterations: def.maxIterations,
@@ -552,6 +607,7 @@ export function createSubagentDispatcher(
       authorizeWrite,
       parentApiConfig: opts.getApiConfig(),
       resolveApiKey: opts.getResolveApiKey?.(),
+      providerRouterSettings: opts.getProviderRouterSettings?.(),
       parentCustomToolSet: opts.getCustomToolSet(),
       parentCombinedToolHandler: opts.getCombinedToolHandler(),
       parentCustomSystemPrompt: opts.getCustomSystemPrompt(),

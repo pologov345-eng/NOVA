@@ -5,11 +5,19 @@ import { runSubagent, type RunSubagentOpts } from "./runner";
 import * as registry from "./registry";
 import { useSubagentStore } from "../../../store/subagent";
 
-const { streamTextMock } = vi.hoisted(() => ({ streamTextMock: vi.fn() }));
+const { streamTextMock, selectProviderForTaskMock } = vi.hoisted(() => ({
+  streamTextMock: vi.fn(),
+  selectProviderForTaskMock: vi.fn(),
+}));
 
 vi.mock("ai", async (importOriginal) => {
   const actual = await importOriginal<typeof import("ai")>();
   return { ...actual, streamText: streamTextMock };
+});
+
+vi.mock("../provider-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../provider-router")>();
+  return { ...actual, selectProviderForTask: selectProviderForTaskMock };
 });
 
 function streamParts(parts: readonly unknown[]) {
@@ -44,13 +52,128 @@ function options(): RunSubagentOpts {
 
 beforeEach(() => {
   useSubagentStore.setState({ progress: {} });
+  selectProviderForTaskMock.mockReset();
+  selectProviderForTaskMock.mockResolvedValue(null);
 });
 afterEach(() => {
   streamTextMock.mockReset();
+  selectProviderForTaskMock.mockReset();
   vi.restoreAllMocks();
 });
 
 describe("subagent iteration policy", () => {
+  it("routes a child coding task to the most suitable saved provider", async () => {
+    const settings = {
+      runtime: "api" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://parent.example.com/v1",
+      apiKey: "parent-key",
+      model: "parent-model",
+      modelSelectionMode: "automatic" as const,
+      apiProfiles: [],
+    };
+    selectProviderForTaskMock.mockResolvedValue({
+      connection: {
+        id: "qwen-profile",
+        name: "Qwen Cloud",
+        source: "profile",
+        apiType: "openai-compatible",
+        apiBaseUrl: "https://qwen.example.com/v1",
+        apiKey: "qwen-profile-key",
+        model: "qwen3-coder-480b",
+        authMode: "apiKey",
+      },
+      model: "qwen3-coder-480b",
+      method: "automatic",
+      task: "coding",
+    });
+    let receivedOptions: GeneratorOptions | undefined;
+    const run = await runSubagent({
+      ...options(),
+      task: "Implement the assigned component and update its tests.",
+      providerRouterSettings: settings,
+      createGenerator: (config, events) => {
+        receivedOptions = config;
+        const generator = new WebAppGenerator(config, events);
+        vi.spyOn(generator, "generate").mockResolvedValue({
+          files: config.initialFiles ?? {},
+          messages: [],
+          text: "Implemented with the routed model.",
+          aborted: false,
+          maxIterationsReached: false,
+        });
+        return generator;
+      },
+    });
+
+    expect(selectProviderForTaskMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        settings,
+        prompt: expect.stringContaining("Implement the assigned component"),
+        signal: expect.any(AbortSignal),
+      }),
+    );
+    expect(receivedOptions).toMatchObject({
+      apiBaseUrl: "https://qwen.example.com/v1",
+      apiKey: "qwen-profile-key",
+      model: "qwen3-coder-480b",
+    });
+    expect(JSON.parse(run.text)).toMatchObject({
+      ok: true,
+      status: "done",
+      text: "Implemented with the routed model.",
+    });
+  });
+
+  it("resolves rotating OAuth tokens for a child routed to Kilo", async () => {
+    const settings = {
+      runtime: "api" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://parent.example.com/v1",
+      apiKey: "parent-key",
+      model: "parent-model",
+      modelSelectionMode: "automatic" as const,
+    };
+    selectProviderForTaskMock.mockResolvedValue({
+      connection: {
+        id: "active",
+        name: "Kilo",
+        source: "active",
+        apiType: "openai-compatible",
+        apiBaseUrl: "https://ai-gateway.kilo.ai/api/v1",
+        apiKey: "short-lived-access-token",
+        model: "qwen3-coder-480b",
+        authMode: "kiloOAuth",
+      },
+      model: "qwen3-coder-480b",
+      method: "automatic",
+      task: "coding",
+    });
+    let receivedOptions: GeneratorOptions | undefined;
+    await runSubagent({
+      ...options(),
+      providerRouterSettings: settings,
+      createGenerator: (config, events) => {
+        receivedOptions = config;
+        const generator = new WebAppGenerator(config, events);
+        vi.spyOn(generator, "generate").mockResolvedValue({
+          files: config.initialFiles ?? {},
+          messages: [],
+          text: "Completed through Kilo.",
+          aborted: false,
+          maxIterationsReached: false,
+        });
+        return generator;
+      },
+    });
+
+    expect(receivedOptions).toMatchObject({
+      apiBaseUrl: "https://ai-gateway.kilo.ai/api/v1",
+      model: "qwen3-coder-480b",
+    });
+    expect(receivedOptions?.resolveApiKey).toEqual(expect.any(Function));
+  });
+
   it("flushes received output on Stop and rejects output before the backend settles", async () => {
     const controller = new AbortController();
     let callbacks: GeneratorEvents;
