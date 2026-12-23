@@ -1,358 +1,483 @@
-/* NOVA Studio refresh — chat-first shell inspired by the supplied dark workspace reference. */
-.nova-shell-v2 {
-  --nova-bg: #171717; --nova-panel: #202020; --nova-line: #303030;
-  --nova-text: #eeeeee; --nova-dim: #999999;
-  min-height: 0; background: var(--nova-bg); color: var(--nova-text);
-  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  letter-spacing: 0;
-}
-.nova-shell-v2 button, .nova-shell-v2 input, .nova-shell-v2 select, .nova-shell-v2 textarea { font: inherit; }
-.nova-shell-v2 .nova-sidebar {
-  width: 276px; flex: 0 0 276px; padding: 12px 10px 10px;
-  background: #202020; border-right: 1px solid #2d2d2d;
-}
-.nova-shell-v2 .nova-brand, .nova-shell-v2 .nova-create-button, .nova-shell-v2 .nova-nav,
-.nova-shell-v2 .nova-nav-label, .nova-shell-v2 .nova-sidebar-section,
-.nova-shell-v2 .nova-runtime-card, .nova-shell-v2 .nova-sidebar-version { display: none !important; }
-.nova-sidebar-tools { display: flex; align-items: center; gap: 7px; padding: 2px 3px 16px; }
-.nova-sidebar-tool {
-  display: grid; place-items: center; width: 36px; height: 36px; border: 0;
-  border-radius: 9px; background: transparent; color: #b7b7b7; cursor: pointer;
-}
-.nova-sidebar-tool:hover, .nova-sidebar-tool.is-active { background: #303030; color: #fff; }
-.nova-sidebar-search {
-  display: flex; align-items: center; gap: 9px; height: 38px; margin: 0 1px 15px;
-  padding: 0 10px; border: 1px solid #454545; border-radius: 9px; background: #292929; color: #aaa;
-}
-.nova-sidebar-search input { width: 100%; min-width: 0; border: 0; outline: 0; color: #f0f0f0; background: transparent; font-size: 12px; }
-.nova-sidebar-search button { display: grid; place-items: center; border: 0; background: transparent; color: #999; cursor: pointer; }
-.nova-project-nav { display: flex; min-height: 0; flex: 1; flex-direction: column; overflow: hidden; }
-.nova-project-nav-heading { display: flex; align-items: center; justify-content: space-between; padding: 2px 5px 9px 10px; }
-.nova-project-nav-heading > button:first-child { padding: 4px 0; border: 0; background: transparent; color: #aaa; font-size: 13px; font-weight: 600; cursor: pointer; }
-.nova-project-nav-heading > button:first-child:hover { color: #fff; }
-.nova-add-project { display: grid; place-items: center; width: 29px; height: 29px; border: 0; border-radius: 8px; background: transparent; color: #bdbdbd; cursor: pointer; }
-.nova-add-project:hover { background: #333; color: #fff; }
-.nova-project-nav-list { display: flex; min-height: 0; flex-direction: column; gap: 2px; overflow: auto; }
-.nova-project-nav-item {
-  display: flex; align-items: center; gap: 10px; min-height: 36px; width: 100%; padding: 0 10px;
-  border: 0; border-radius: 8px; background: transparent; color: #c5c5c5; font-size: 12px; text-align: left; cursor: pointer;
-}
-.nova-project-nav-item > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nova-project-nav-item:hover { background: #2b2b2b; color: #fff; }
-.nova-project-nav-item.is-active { background: #303030; color: #fff; }
-.nova-project-nav-dot { width: 6px; height: 6px; flex: 0 0 6px; border-radius: 50%; background: #777; }
-.nova-project-nav-item.is-active .nova-project-nav-dot { background: #d7d7d7; }
-.nova-shell-v2 .nova-sidebar-empty { margin: 8px 10px; color: #777; font-size: 11px; }
-.nova-shell-v2 .nova-sidebar-bottom { margin-top: auto; padding: 9px 0 0; border-top: 1px solid #343434; }
-.nova-shell-v2 .nova-settings-link {
-  display: flex; align-items: center; gap: 11px; width: 100%; min-height: 40px; margin: 0; padding: 0 10px;
-  border: 0; border-radius: 8px; background: transparent; color: #c1c1c1; font-size: 12px; text-align: left; cursor: pointer;
-}
-.nova-shell-v2 .nova-settings-link:hover { background: #303030; color: #fff; }
-.nova-shell-v2 .nova-main { min-width: 0; background: #171717; background-image: none; }
-.nova-shell-v2 .nova-workspace { min-height: 0; }
-.nova-shell-v2 .nova-topbar {
-  position: relative; min-height: 54px; padding: 0 20px; border-bottom: 1px solid #2b2b2b; background: #171717;
-}
-.nova-shell-v2 .nova-chat-topbar { display: grid; grid-template-columns: minmax(0,1fr) auto minmax(0,1fr); gap: 12px; }
-.nova-chat-title { min-width: 0; overflow: hidden; color: #e6e6e6; font-size: 13px; font-weight: 550; text-overflow: ellipsis; white-space: nowrap; }
-.nova-mode-switch { display: flex; align-items: center; gap: 3px; padding: 3px; border: 1px solid #383838; border-radius: 10px; background: #242424; }
-.nova-mode-switch button {
-  display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 75px; height: 30px;
-  padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: #aaa; font-size: 12px; cursor: pointer;
-}
-.nova-mode-switch button:hover { color: #fff; }
-.nova-mode-switch button.is-active { background: #3a3a3a; color: #fff; box-shadow: 0 1px 2px #0005; }
-.nova-topbar-spacer { min-width: 0; }
-.nova-shell-v2 .nova-workspace-content { min-width: 0; background: #171717; }
-.nova-chat-mode, .nova-work-mode { width: 100%; height: 100%; min-width: 0; min-height: 0; overflow: hidden; }
-.nova-chat-mode { display: flex; justify-content: center; }
-.nova-chat-mode > * { width: 100%; max-width: 1100px; height: 100%; min-width: 0; }
-.nova-work-mode > * { width: 100%; height: 100%; min-width: 0; }
-.nova-page-screen { display: flex; width: 100%; height: 100%; min-width: 0; min-height: 0; flex-direction: column; }
-.nova-shell-v2 .nova-page-topbar { justify-content: flex-start; }
-.nova-page-topbar h1 { margin: 0; color: #eee; font-size: 15px; font-weight: 600; }
-.nova-shell-v2 .nova-page-scroll { width: 100%; max-width: 1050px; padding: 26px 30px 44px; }
-.nova-shell-v2 .nova-project-toolbar { gap: 8px; margin-bottom: 18px; }
-.nova-shell-v2 .nova-search-field { height: 40px; border-color: #3a3a3a; border-radius: 9px; background: #222; }
-.nova-shell-v2 .nova-search-field input { color: #eee; font-size: 12px; }
-.nova-shell-v2 .nova-project-toolbar select, .nova-shell-v2 .nova-project-card-wrap select {
-  min-height: 38px; border-color: #3a3a3a; border-radius: 9px; background: #222; color: #c8c8c8; font-size: 11px;
-}
-.nova-shell-v2 .nova-project-list { gap: 9px; }
-.nova-shell-v2 .nova-project-card { min-height: 126px; padding: 15px 17px 12px; border-color: #343434; border-radius: 11px; background: #202020; }
-.nova-shell-v2 .nova-project-card:hover { border-color: #555; background: #252525; transform: none; }
-.nova-shell-v2 .nova-project-number { color: #858585; font-size: 9px; }
-.nova-shell-v2 .nova-project-date { color: #888; font-size: 10px; }
-.nova-shell-v2 .nova-project-card > strong { margin-top: 11px; color: #f0f0f0; font-size: 13px; }
-.nova-shell-v2 .nova-project-card > p { color: #aaa; font-size: 11px; }
-.nova-shell-v2 .nova-project-card-bottom { border-top-color: #353535; color: #888; font-size: 10px; }
-.nova-shell-v2 .nova-project-card-bottom svg { color: #aaa; }
-.nova-shell-v2 .nova-project-card-wrap select { height: 31px; min-height: 31px; margin-top: 5px; }
-.nova-shell-v2 .nova-note-composer, .nova-shell-v2 .nova-note-card { border-color: #353535; border-radius: 11px; background: #202020; }
-.nova-shell-v2 .nova-note-composer label { color: #eee; }
-.nova-shell-v2 .nova-note-composer textarea { border-color: #404040; border-radius: 9px; background: #181818; color: #eee; font-size: 12px; }
-.nova-shell-v2 .nova-note-composer button { border-color: #555; border-radius: 8px; background: #353535; color: #eee; }
-.nova-shell-v2 .nova-note-card p { color: #ddd; font-size: 12px; }
-.nova-shell-v2 .nova-empty-state { border-color: #454545; border-radius: 11px; }
-.nova-shell-v2 .nova-empty-state > strong { color: #eee; font-size: 13px; }
-.nova-shell-v2 .nova-empty-state > p { color: #999; font-size: 11px; }
-.nova-shell-v2 .nova-empty-state > button { border-color: #444; background: #2a2a2a; color: #eee; }
-.nova-shell-v2 .nova-knowledge-page { max-width: 900px; }
-.nova-shell-v2 .nova-note-composer > div > span { color: #888; font-size: 10px; }
-.nova-shell-v2 .nova-note-icon { background: #303030; color: #ddd; }
-.nova-shell-v2 .nova-note-card button { color: #999; }
-.nova-shell-v2 .nova-note-card button:hover { background: #383838; color: #eee; }
-.nova-settings-dialog {
-  width: min(1180px, calc(100vw - 48px)) !important; max-width: min(1180px, calc(100vw - 48px)) !important;
-  height: min(860px, calc(100dvh - 48px)) !important; max-height: calc(100dvh - 48px) !important;
-  border: 1px solid #393939 !important; border-radius: 15px !important; background: #191919 !important; color: #ededed !important;
-}
-.nova-settings-header { min-height: 64px; padding: 16px 22px !important; border-bottom: 1px solid #333; background: #202020 !important; }
-.nova-settings-title-mark { display: none !important; }
-.nova-settings-header [data-slot="dialog-title"] { color: #f2f2f2 !important; font-size: 16px !important; font-weight: 600 !important; }
-.nova-settings-header p { color: #969696 !important; font-size: 11px !important; }
-.nova-settings-layout { display: flex !important; flex-direction: row !important; flex: 1; min-height: 0; gap: 0 !important; overflow: hidden; }
-.nova-settings-side {
-  display: flex; width: 238px; flex: 0 0 238px; min-height: 0; flex-direction: column; gap: 8px;
-  padding: 18px 12px; overflow-y: auto; border-right: 1px solid #333; background: #202020;
-}
-.nova-settings-nav-label { margin: 10px 9px 2px; color: #878787; font-size: 9px; font-weight: 650; letter-spacing: .08em; }
-.nova-settings-nav { display: flex !important; width: 100%; height: auto !important; min-height: 0; flex-direction: column !important; align-items: stretch !important; gap: 3px !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: transparent !important; }
-.nova-settings-tab {
-  display: flex !important; align-items: center !important; justify-content: flex-start !important; gap: 10px !important;
-  width: 100%; min-height: 42px; padding: 8px 10px !important; border: 1px solid transparent !important;
-  border-radius: 8px !important; background: transparent !important; color: #b0b0b0 !important; text-align: left;
-}
-.nova-settings-tab:hover { background: #2b2b2b !important; color: #fff !important; }
-.nova-settings-tab[data-state="active"] { border-color: #414141 !important; background: #333 !important; color: #fff !important; box-shadow: none !important; }
-.nova-settings-tab > span[aria-hidden="true"] { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; background: #383838; color: #ddd; font-size: 14px; }
-.nova-settings-tab > span:last-child { display: flex; flex-direction: column; gap: 2px; }
-.nova-settings-tab strong { color: inherit; font-size: 11px; font-weight: 550; }
-.nova-settings-tab small { color: #999; font-size: 9px; font-weight: 400; }
-.nova-settings-panel { flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: #191919; }
-.nova-settings-tab-content {
-  display: flex;
-  min-height: 0;
-  height: 100%;
-  flex-direction: column;
-  overflow: hidden;
-}
-.nova-settings-tab-content > [data-slot="scroll-area"] {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-.nova-settings-tab-scroll { height: 100%; padding: 24px 30px 34px; }
-.nova-settings-section-intro { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid #333; }
-.nova-settings-section-intro > span { color: #999; font-size: 9px; font-weight: 600; letter-spacing: .08em; }
-.nova-settings-section-intro h2 { margin: 6px 0 4px; color: #f1f1f1; font-size: 21px; font-weight: 600; letter-spacing: -.03em; }
-.nova-settings-section-intro p { margin: 0; color: #999; font-size: 11px; line-height: 1.55; }
-.nova-settings-footer { min-height: 60px; padding: 11px 20px !important; border-top: 1px solid #333; background: #202020 !important; }
-.nova-settings-footer button { min-height: 34px; font-size: 11px; }
-.nova-settings-dialog [data-slot="scroll-area-viewport"] { max-height: 100%; }
-@media (max-width: 900px) {
-  .nova-shell-v2 .nova-sidebar { width: 220px; flex-basis: 220px; }
-  .nova-chat-mode > * { max-width: none; }
-}
-@media (max-width: 700px) {
-  .nova-shell-v2 .nova-sidebar { width: 66px; flex-basis: 66px; align-items: center; padding: 10px 7px; }
-  .nova-sidebar-tools { flex-direction: column; padding: 0 0 13px; }
-  .nova-sidebar-search, .nova-project-nav-heading > button:first-child, .nova-project-nav-list, .nova-settings-link span { display: none !important; }
-  .nova-project-nav { flex: 1; }
-  .nova-project-nav-heading { justify-content: center; padding: 0; }
-  .nova-sidebar-bottom { width: 100%; }
-  .nova-shell-v2 .nova-settings-link { justify-content: center; padding: 0; }
-  .nova-shell-v2 .nova-page-scroll { padding: 18px 14px 28px; }
-  .nova-shell-v2 .nova-project-toolbar { flex-wrap: wrap; }
-  .nova-shell-v2 .nova-search-field { flex-basis: 100%; }
-  .nova-chat-title { font-size: 11px; }
-  .nova-mode-switch button { min-width: 58px; padding: 0 8px; }
-  .nova-settings-dialog { width: calc(100vw - 12px) !important; max-width: calc(100vw - 12px) !important; height: calc(100dvh - 12px) !important; max-height: calc(100dvh - 12px) !important; }
-  .nova-settings-layout { flex-direction: column !important; }
-  .nova-settings-side { width: 100%; flex: 0 0 auto; padding: 7px 8px; border-right: 0; border-bottom: 1px solid #333; }
-  .nova-settings-nav-label { display: none; }
-  .nova-settings-nav { flex-direction: row !important; flex-wrap: wrap; gap: 4px !important; }
-  .nova-settings-tab { width: auto; min-height: 35px; flex: 1; justify-content: center !important; padding: 5px !important; }
-  .nova-settings-tab > span[aria-hidden="true"], .nova-settings-tab small { display: none !important; }
-  .nova-settings-tab > span:last-child { display: block; }
-  .nova-settings-tab strong { font-size: 9px; }
-  .nova-settings-tab-scroll { padding: 15px 14px 22px; }
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  Activity, BookOpen, ChevronDown, Code2, Folder, Home, Plus, Search, Settings2, ShieldCheck, Wrench, X, Zap,
+} from "lucide-react";
+import type { Conversation } from "../types";
+import { useMemoryStore } from "../store/memory";
+import "./studio-shell.css";
+
+type StudioPage = "home" | "workspace" | "projects" | "knowledge" | "tools";
+type WorkspaceView = "chat" | "work";
+type ProjectCategory = "apps" | "games" | "work" | "creative" | "research" | "documents" | "other";
+
+const CATEGORY_LABELS: Record<ProjectCategory, string> = {
+  apps: "Приложения", games: "Игры", work: "Работа", creative: "Творчество",
+  research: "Исследования", documents: "Документы", other: "Другое",
+};
+const CATEGORY_KEYS = Object.keys(CATEGORY_LABELS) as ProjectCategory[];
+const CATEGORY_STORAGE_KEY = "nova.project-categories.v1";
+
+interface StudioShellProps {
+  activeId: string | null;
+  conversations: Record<string, Conversation>;
+  onCreateProject: () => string;
+  onOpenProject: (id: string) => void;
+  onOpenSettings: () => void;
+  chat: ReactNode;
+  work: ReactNode;
 }
 
-.nova-advanced-api-settings, .nova-saved-connections { margin: 2px 0 15px; border: 1px solid #383838; border-radius: 9px; background: #202020; }
-.nova-advanced-api-settings > summary, .nova-saved-connections > summary {
-  display: flex; align-items: center; min-height: 39px; padding: 0 12px; color: #c9c9c9;
-  font-size: 11px; font-weight: 550; cursor: pointer; list-style: none;
-}
-.nova-advanced-api-settings > summary::-webkit-details-marker, .nova-saved-connections > summary::-webkit-details-marker { display: none; }
-.nova-advanced-api-settings > summary::after, .nova-saved-connections > summary::after { content: "+"; margin-left: auto; color: #999; font-size: 16px; }
-.nova-advanced-api-settings[open] > summary::after, .nova-saved-connections[open] > summary::after { content: "−"; }
-.nova-advanced-api-settings-content, .nova-saved-connections-content { display: grid; gap: 14px; padding: 13px; border-top: 1px solid #383838; }
-.nova-model-test-row { margin-top: 9px; }
-.nova-model-test-result, .nova-model-test-error {
-  display: flex; align-items: flex-start; gap: 7px; padding: 9px 10px; border-radius: 8px;
-  font-size: 11px; line-height: 1.5; overflow-wrap: anywhere;
-}
-.nova-model-test-result { border: 1px solid #365543; background: #1d2b22; color: #b6dfc3; }
-.nova-model-test-result svg { flex: 0 0 auto; margin-top: 1px; }
-.nova-model-test-error { border: 1px solid #604040; background: #302020; color: #e6b2b2; }
-
-.nova-diagnostics { display: grid; gap: 13px; }
-.nova-diagnostic-grid { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 9px; }
-.nova-diagnostic-metric {
-  min-width: 0; padding: 13px; border: 1px solid #373737; border-radius: 10px; background: #202020;
-}
-.nova-diagnostic-metric-heading { display: flex; align-items: center; gap: 7px; color: #999; font-size: 10px; }
-.nova-diagnostic-metric-heading svg { color: #aaa; }
-.nova-diagnostic-metric > strong { display: block; margin-top: 11px; color: #eee; font-size: 18px; font-weight: 600; letter-spacing: -.03em; }
-.nova-diagnostic-metric > small { display: block; margin-top: 4px; color: #858585; font-size: 9px; line-height: 1.45; }
-.nova-diagnostic-metric.is-success > strong { color: #d3ebd9; }
-.nova-diagnostic-metric.is-warning > strong { color: #d9c7a6; }
-.nova-diagnostic-model-status {
-  display: flex; align-items: flex-start; gap: 10px; padding: 12px 13px;
-  border: 1px solid #383838; border-radius: 9px; background: #202020;
-}
-.nova-diagnostic-status-dot { width: 7px; height: 7px; flex: 0 0 7px; margin-top: 5px; border-radius: 50%; background: #9c9c9c; }
-.nova-diagnostic-model-status.is-success .nova-diagnostic-status-dot { background: #77bd8c; }
-.nova-diagnostic-model-status.is-error .nova-diagnostic-status-dot { background: #c77979; }
-.nova-diagnostic-model-status strong { color: #e7e7e7; font-size: 11px; font-weight: 600; }
-.nova-diagnostic-model-status p { margin: 3px 0 0; color: #939393; font-size: 10px; line-height: 1.5; }
-.nova-diagnostics-details { border: 1px solid #383838; border-radius: 9px; background: #202020; }
-.nova-diagnostics-details > summary { padding: 11px 13px; color: #c4c4c4; font-size: 11px; font-weight: 550; cursor: pointer; list-style: none; }
-.nova-diagnostics-details > summary::-webkit-details-marker { display:none; }
-.nova-diagnostics-details > summary::after { content: "+"; float: right; color:#999; font-size:15px; }
-.nova-diagnostics-details[open] > summary::after { content: "−"; }
-.nova-diagnostics-details-content { display: grid; gap: 16px; padding: 14px; border-top: 1px solid #383838; }
-.nova-diagnostics-details-content h3 { margin: 0 0 8px; color: #ddd; font-size: 11px; font-weight: 600; }
-.nova-diagnostics-details-content .text-sm { font-size: 11px; }
-.nova-diagnostics-details-content .text-xs { font-size: 10px; }
-.nova-diagnostics-refresh {
-  display: inline-flex; align-items: center; justify-self: start; gap: 8px; min-height: 34px;
-  padding: 0 11px; border: 1px solid #3d3d3d; border-radius: 8px; background: #252525;
-  color: #c7c7c7; font-size: 10px; cursor: pointer;
-}
-.nova-diagnostics-refresh:hover { background:#303030; color:#fff; }
-.nova-diagnostics-refresh:disabled { opacity:.55; cursor:wait; }
-@media (max-width: 650px) {
-  .nova-diagnostic-grid { grid-template-columns: 1fr 1fr; gap: 6px; }
-  .nova-diagnostic-metric { padding: 10px; }
-  .nova-diagnostic-metric > strong { font-size: 15px; }
+function readCategories(): Record<string, ProjectCategory> {
+  try {
+    const raw = localStorage.getItem(CATEGORY_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    return Object.fromEntries(Object.entries(parsed).filter(
+      ([, value]) => typeof value === "string" && value in CATEGORY_LABELS,
+    )) as Record<string, ProjectCategory>;
+  } catch {
+    return {};
+  }
 }
 
-.nova-knowledge-nav {
-  display: flex; align-items: center; gap: 10px; min-height: 36px; width: 100%;
-  margin: 0 0 18px; padding: 0 10px; border: 0; border-radius: 8px;
-  background: transparent; color: #bdbdbd; font-size: 12px; text-align: left; cursor: pointer;
-}
-.nova-knowledge-nav:hover, .nova-knowledge-nav.is-active { background: #2b2b2b; color: #fff; }
-.nova-knowledge-nav svg { color: #aaa; }
-@media (max-width: 700px) {
-  .nova-knowledge-nav { width: 36px; min-height: 36px; justify-content: center; margin: 0 0 10px; padding: 0; }
-  .nova-knowledge-nav span { display: none; }
-}
-.nova-tools-page { max-width: 1000px; }
-.nova-tools-page .nova-page-intro { margin-bottom: 20px; }
-.nova-tools-page .nova-tool-grid { gap: 10px; }
-.nova-tools-page .nova-tool-card {
-  border-color: #373737;
-  border-radius: 11px;
-  background: linear-gradient(120deg, #222, #1d1d1d);
-}
-.nova-tools-page .nova-tool-card h2 { color: #eee; font-size: 12px; }
-.nova-tools-page .nova-tool-card p { color: #aaa; font-size: 10px; }
-.nova-tools-page .nova-tool-card button { color: #d3e6c6; }
-.nova-tools-page .nova-tool-icon { border-color: #414141; background: #303030; color: #ddd; }
-.nova-tools-page .nova-tool-state { border-color: #454545; background: #2b2b2b; color: #c8c8c8; }
-.nova-tools-page .nova-tool-state.is-ready { border-color: #405344; background: #253128; color: #c2dec9; }
-.nova-tools-page .nova-tool-state.is-planned { border-color: #414141; background: #292929; color: #aaa; }
-.nova-tools-page .nova-tool-note { color: #999; }
-@media (max-width: 700px) {
-  .nova-tools-page .nova-tool-card { grid-template-columns: 35px minmax(0,1fr); }
-  .nova-tools-page .nova-tool-state { grid-column: 2; justify-self: start; }
+function projectTitle(project: Conversation): string {
+  return project.title && project.title !== "__new_app__" ? project.title : "Новый проект";
 }
 
-
-.nova-home-page { max-width: 1160px !important; }
-.nova-home-page .nova-home-hero {
-  border-color: #3b4b37; border-radius: 15px;
-  background: linear-gradient(112deg, #1d271e 0%, #202326 52%, #1c1c1c 100%);
-}
-.nova-home-page .nova-home-hero h1 { color: #f1f1f1; }
-.nova-home-page .nova-home-hero h1 em { color: #b7dc9f; }
-.nova-home-page .nova-home-hero > p { color: #b3b3b3; }
-.nova-home-page .nova-eyebrow { color: #a7bf96; }
-.nova-home-page .nova-primary-button { border-color: #b5d4a0; border-radius: 8px; background: #badb9f; color: #192015; }
-.nova-home-page .nova-hero-core { border-color: #66765a; background: #2b3828; color: #cadfbb; }
-.nova-home-page .nova-metric { border-color: #363636; background: #202020; }
-.nova-home-page .nova-metric > span { color: #999; }
-.nova-home-page .nova-metric > strong { color: #eee; }
-.nova-home-page .nova-metric > small { color: #888; }
-.nova-home-page .nova-section-heading h2 { color: #eee; }
-.nova-home-page .nova-text-link { color: #c6d9bb; }
-@media (max-width: 700px) {
-  .nova-home-page .nova-home-hero { min-height: 270px; padding: 26px 22px; }
-  .nova-home-page .nova-home-hero h1 { font-size: 34px; }
-  .nova-home-page .nova-metrics-row { grid-template-columns: repeat(2, minmax(0,1fr)); }
-  .nova-home-page .nova-metric:last-child { grid-column: 1 / -1; }
+function projectSummary(project: Conversation): string {
+  const firstUserMessage = project.messages.find((message) => message.role === "user");
+  const content = firstUserMessage?.content;
+  const summary = typeof content === "string"
+    ? content
+    : Array.isArray(content)
+      ? content.filter((part) => part.type === "text").map((part) => part.text).join(" ")
+      : "";
+  return summary.trim().replace(/\s+/g, " ").slice(0, 140) ||
+    (Object.keys(project.files).length > 0 ? "Проект с файлами" : "Пока нет сообщений");
 }
 
-.nova-tools-page .nova-page-intro h2 {
-  margin: 6px 0 5px;
-  color: #eee;
-  font-size: 19px;
-  font-weight: 600;
-  letter-spacing: -.025em;
+function projectDate(timestamp: number): string {
+  return new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+  }).format(new Date(timestamp));
 }
-.nova-tools-page .nova-page-intro p { margin: 0; color: #999; font-size: 10px; }
 
-/* NOVA monochrome system: neutral surfaces and selection, without green accent wash. */
-.nova-shell-v2,
-.nova-shell-v2 .nova-main,
-.nova-shell-v2 .nova-sidebar,
-.nova-settings-dialog,
-.nova-settings-header,
-.nova-settings-side,
-.nova-settings-panel,
-.nova-settings-footer {
-  --primary: #ededed;
-  --primary-foreground: #111;
-  --accent: #303030;
-  --accent-foreground: #fff;
-  --ring: #bdbdbd;
-  --muted: #282828;
-  --muted-foreground: #a4a4a4;
-  --border: #3a3a3a;
-  --input: #414141;
+export function StudioShell({
+  activeId, conversations, onCreateProject, onOpenProject, onOpenSettings, chat, work,
+}: StudioShellProps) {
+  const [page, setPage] = useState<StudioPage>(() => activeId && conversations[activeId] ? "workspace" : "home");
+  const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("chat");
+  const [hasVisitedWork, setHasVisitedWork] = useState(false);
+  const [query, setQuery] = useState("");
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [projectSort, setProjectSort] = useState<"recent" | "oldest" | "name">("recent");
+  const [categoryFilter, setCategoryFilter] = useState<ProjectCategory | "all">("all");
+  const [categories, setCategories] = useState<Record<string, ProjectCategory>>(readCategories);
+  const [noteDraft, setNoteDraft] = useState("");
+  const lastOpenedProjectId = useRef<string | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!activeId || !conversations[activeId]) {
+      lastOpenedProjectId.current = null;
+      return;
+    }
+    if (lastOpenedProjectId.current === activeId) return;
+    const previouslyOpenedProject = lastOpenedProjectId.current;
+    lastOpenedProjectId.current = activeId;
+    // Keep the Home dashboard as the first-run landing page. Direct project
+    // selections are already handled by openProject/createProject; this effect
+    // only follows project switches initiated inside ChatInterface.
+    if (previouslyOpenedProject !== null) {
+      setPage("workspace");
+      setWorkspaceView("chat");
+    }
+  }, [activeId, conversations]);
+
+  useEffect(() => {
+    if (searchOpen) searchInputRef.current?.focus();
+  }, [searchOpen]);
+
+  const memories = useMemoryStore((state) => state.memories);
+  const addMemory = useMemoryStore((state) => state.add);
+  const removeMemory = useMemoryStore((state) => state.remove);
+  const projects = useMemo(
+    () => Object.values(conversations).filter((item) => !item.archived)
+      .sort((a, b) => b.updatedAt - a.updatedAt),
+    [conversations],
+  );
+  const activeProject = activeId ? conversations[activeId] : undefined;
+  const sidebarProjects = projects.filter((project) => {
+    if (!query.trim()) return true;
+    const value = query.trim().toLocaleLowerCase("ru");
+    return projectTitle(project).toLocaleLowerCase("ru").includes(value) ||
+      projectSummary(project).toLocaleLowerCase("ru").includes(value);
+  });
+  const filteredProjects = projects
+    .filter((project) => {
+      const title = projectTitle(project).toLocaleLowerCase("ru");
+      const summary = projectSummary(project).toLocaleLowerCase("ru");
+      const value = query.trim().toLocaleLowerCase("ru");
+      const matchesQuery = !value || title.includes(value) || summary.includes(value);
+      const category = categories[project.id] ?? "other";
+      return matchesQuery && (categoryFilter === "all" || category === categoryFilter);
+    })
+    .sort((a, b) => {
+      if (projectSort === "oldest") return a.updatedAt - b.updatedAt;
+      if (projectSort === "name") return projectTitle(a).localeCompare(projectTitle(b), "ru");
+      return b.updatedAt - a.updatedAt;
+    });
+
+  const setProjectCategory = (id: string, category: ProjectCategory) => {
+    setCategories((current) => {
+      const next = { ...current, [id]: category };
+      try { localStorage.setItem(CATEGORY_STORAGE_KEY, JSON.stringify(next)); } catch { /* storage may be unavailable */ }
+      return next;
+    });
+  };
+
+  const createProject = () => {
+    const id = onCreateProject();
+    setProjectCategory(id, "apps");
+    onOpenProject(id);
+    setWorkspaceView("chat");
+    setPage("workspace");
+  };
+
+  const openProject = (id: string) => {
+    onOpenProject(id);
+    setWorkspaceView("chat");
+    setPage("workspace");
+  };
+
+  const currentTitle = activeProject ? projectTitle(activeProject) : "Новый чат";
+
+  return (
+    <div className="nova-shell nova-shell-v2" data-testid="nova-studio-shell">
+      <aside className="nova-sidebar">
+        <div className="nova-sidebar-tools">
+          <button
+            type="button"
+            className={"nova-sidebar-tool" + (searchOpen ? " is-active" : "")}
+            aria-label="Поиск проектов"
+            aria-expanded={searchOpen}
+            onClick={() => { setSearchOpen((value) => !value); if (searchOpen) setQuery(""); }}
+          >
+            {searchOpen ? <X size={18} /> : <Search size={18} />}
+          </button>
+        </div>
+        <button
+          type="button"
+          className={"nova-knowledge-nav" + (page === "home" ? " is-active" : "")}
+          aria-current={page === "home" ? "page" : undefined}
+          onClick={() => setPage("home")}
+        >
+          <Home size={18} /><span>Главная</span>
+        </button>
+        <button
+          type="button"
+          className={"nova-knowledge-nav" + (page === "knowledge" ? " is-active" : "")}
+          aria-current={page === "knowledge" ? "page" : undefined}
+          onClick={() => setPage("knowledge")}
+        >
+          <BookOpen size={18} /><span>Библиотека знаний</span>
+        </button>
+        <button
+          type="button"
+          className={"nova-knowledge-nav" + (page === "tools" ? " is-active" : "")}
+          aria-current={page === "tools" ? "page" : undefined}
+          onClick={() => setPage("tools")}
+        >
+          <Wrench size={18} /><span>Инструменты</span>
+        </button>
+
+        {searchOpen && (
+          <div className="nova-sidebar-search">
+            <Search size={15} aria-hidden="true" />
+            <input
+              ref={searchInputRef}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Поиск проектов"
+              aria-label="Фильтр проектов"
+            />
+            {query && <button type="button" aria-label="Очистить поиск" onClick={() => setQuery("")}><X size={14} /></button>}
+          </div>
+        )}
+
+        <section className="nova-project-nav" aria-label="Проекты">
+          <div className="nova-project-nav-heading">
+            <button type="button" onClick={() => setPage("projects")} aria-current={page === "projects" ? "page" : undefined}>Проекты</button>
+            <button type="button" className="nova-add-project" onClick={createProject} aria-label="Новый проект" title="Новый проект">
+              <Plus size={17} />
+            </button>
+          </div>
+          <nav className="nova-project-nav-list" aria-label="Список проектов">
+            {sidebarProjects.map((project) => (
+              <button
+                key={project.id}
+                type="button"
+                onClick={() => openProject(project.id)}
+                className={"nova-project-nav-item" + (activeId === project.id && page === "workspace" ? " is-active" : "")}
+                title={projectTitle(project)}
+              >
+                <span className="nova-project-nav-dot" />
+                <span>{projectTitle(project)}</span>
+              </button>
+            ))}
+            {sidebarProjects.length === 0 && (
+              <p className="nova-sidebar-empty">{query ? "Ничего не найдено" : "Создай первый проект"}</p>
+            )}
+          </nav>
+        </section>
+
+        <div className="nova-sidebar-bottom">
+          <button type="button" className="nova-settings-link" title="Настройки" onClick={onOpenSettings}>
+            <Settings2 size={18} /><span>Настройки</span>
+          </button>
+        </div>
+      </aside>
+
+      <main className="nova-main">
+        <div
+          className="nova-workspace"
+          style={{ display: page === "workspace" ? "flex" : "none" }}
+          aria-hidden={page !== "workspace"}
+          data-testid="nova-workspace-screen"
+        >
+          <header className="nova-topbar nova-chat-topbar">
+            <div className="nova-chat-title" title={currentTitle}>{currentTitle}</div>
+            <div className="nova-mode-switch" role="group" aria-label="Режим работы NOVA">
+              <button
+                type="button"
+                className={workspaceView === "chat" ? "is-active" : ""}
+                aria-pressed={workspaceView === "chat"}
+                onClick={() => setWorkspaceView("chat")}
+              >
+                Чат
+              </button>
+              <button
+                type="button"
+                className={workspaceView === "work" ? "is-active" : ""}
+                aria-pressed={workspaceView === "work"}
+                onClick={() => {
+                  setHasVisitedWork(true);
+                  setWorkspaceView("work");
+                }}
+              >
+                <Code2 size={14} /> Работа
+              </button>
+            </div>
+            <div className="nova-topbar-spacer" aria-hidden="true" />
+          </header>
+          <div className="nova-workspace-content">
+            <div
+              className="nova-chat-mode"
+              data-testid="nova-chat-mode"
+              style={{ display: workspaceView === "chat" ? "flex" : "none" }}
+              aria-hidden={workspaceView !== "chat"}
+            >
+              {chat}
+            </div>
+            {hasVisitedWork && (
+              <div
+                className="nova-work-mode"
+                data-testid="nova-work-mode"
+                style={{ display: workspaceView === "work" ? "block" : "none" }}
+                aria-hidden={workspaceView !== "work"}
+              >
+                {work}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {page === "projects" && (
+          <div className="nova-page-screen">
+            <header className="nova-topbar nova-page-topbar"><h1>Проекты</h1></header>
+            <div className="nova-page-scroll nova-projects-page">
+              <div className="nova-project-toolbar">
+                <div className="nova-search-field">
+                  <Search size={16} />
+                  <input value={query} onChange={(event) => { setQuery(event.target.value); setSearchOpen(true); }} placeholder="Поиск проектов" aria-label="Поиск проектов" />
+                </div>
+                <select aria-label="Категория проекта" value={categoryFilter} onChange={(event) => setCategoryFilter(event.target.value as ProjectCategory | "all")}>
+                  <option value="all">Все категории</option>
+                  {CATEGORY_KEYS.map((key) => <option key={key} value={key}>{CATEGORY_LABELS[key]}</option>)}
+                </select>
+                <select aria-label="Сортировка проектов" value={projectSort} onChange={(event) => setProjectSort(event.target.value as typeof projectSort)}>
+                  <option value="recent">Сначала новые</option><option value="oldest">Сначала старые</option><option value="name">По названию</option>
+                </select>
+              </div>
+              <div className="nova-project-list">
+                {filteredProjects.map((project) => (
+                  <article key={project.id} className="nova-project-card-wrap">
+                    <button type="button" className="nova-project-card" onClick={() => openProject(project.id)}>
+                      <span className="nova-project-card-top"><span className="nova-project-number">ПРОЕКТ</span><span className="nova-project-date">{projectDate(project.updatedAt)}</span></span>
+                      <strong>{projectTitle(project)}</strong>
+                      <p>{projectSummary(project)}</p>
+                      <span className="nova-project-card-bottom"><span>{project.messages.length} сообщений · {Object.keys(project.files).length} файлов</span><span><ChevronDown size={14} /></span></span>
+                    </button>
+                    <select aria-label={"Категория проекта " + projectTitle(project)} value={categories[project.id] ?? "other"} onChange={(event) => setProjectCategory(project.id, event.target.value as ProjectCategory)}>
+                      {CATEGORY_KEYS.map((key) => <option key={key} value={key}>{CATEGORY_LABELS[key]}</option>)}
+                    </select>
+                  </article>
+                ))}
+                {filteredProjects.length === 0 && <div className="nova-empty-state"><strong>Проектов пока нет</strong><p>Нажми «+» рядом с заголовком «Проекты», чтобы начать.</p></div>}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {page === "home" && (
+          <div className="nova-page-screen">
+            <header className="nova-topbar nova-page-topbar"><h1>Главная</h1></header>
+            <div className="nova-page-scroll nova-home-page">
+              <section className="nova-home-hero">
+                <div className="nova-eyebrow"><span className="nova-eyebrow-line" /> PERSONAL AI WORKSPACE</div>
+                <h1>От идеи —<br /><em>к готовому результату.</em></h1>
+                <p>Опиши, что хочешь создать. NOVA поможет организовать работу, выбрать инструменты и сохранить контекст каждого проекта.</p>
+                <button type="button" className="nova-primary-button" aria-label="Создать проект" onClick={createProject}>
+                  <Plus size={16} /> Создать проект <span aria-hidden="true">↗</span>
+                </button>
+                <div className="nova-hero-glow" aria-hidden="true" />
+                <div className="nova-hero-orbit nova-orbit-one" aria-hidden="true" />
+                <div className="nova-hero-orbit nova-orbit-two" aria-hidden="true" />
+                <div className="nova-hero-core" aria-hidden="true"><BookOpen size={25} /></div>
+              </section>
+
+              <section className="nova-metrics-row" aria-label="Сводка рабочего пространства">
+                <div className="nova-metric"><span>ПРОЕКТЫ</span><strong>{String(projects.length).padStart(2, "0")}</strong><small>Сохранены в NOVA</small></div>
+                <div className="nova-metric"><span>ЗАМЕТКИ</span><strong>{String(memories.length).padStart(2, "0")}</strong><small>В библиотеке знаний</small></div>
+                <div className="nova-metric"><span>ФАЙЛЫ И РЕСУРСЫ</span><strong>{String(projects.reduce((sum, project) => sum + Object.keys(project.files).length + Object.keys(project.assets ?? {}).length, 0)).padStart(2, "0")}</strong><small>Во всех проектах</small></div>
+              </section>
+
+              <section className="nova-section">
+                <div className="nova-section-heading">
+                  <div><span className="nova-eyebrow">ТВОЯ РАБОТА</span><h2>Недавние проекты</h2></div>
+                  <button type="button" className="nova-text-link" onClick={() => setPage("projects")}>Все проекты <ChevronDown size={14} /></button>
+                </div>
+                {projects.length > 0 ? (
+                  <div className="nova-project-grid">
+                    {projects.slice(0, 4).map((project, index) => (
+                      <button key={project.id} type="button" className="nova-project-card" onClick={() => openProject(project.id)}>
+                        <span className="nova-project-card-top"><span className="nova-project-number">0{index + 1}</span><span className="nova-category-chip">{CATEGORY_LABELS[categories[project.id] ?? "other"]}</span></span>
+                        <strong>{projectTitle(project)}</strong>
+                        <p>{projectSummary(project)}</p>
+                        <span className="nova-project-card-bottom"><span>{Object.keys(project.files).length} файлов · {project.messages.length} сообщений</span><ChevronDown size={14} /></span>
+                      </button>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="nova-empty-state">
+                    <strong>Здесь начнётся твоя следующая работа</strong>
+                    <p>Создай проект — переписка, файлы и история будут храниться вместе.</p>
+                    <button type="button" onClick={createProject}>Создать первый проект <Plus size={14} /></button>
+                  </div>
+                )}
+              </section>
+            </div>
+          </div>
+        )}
+
+        {page === "tools" && (
+          <div className="nova-page-screen">
+            <header className="nova-topbar nova-page-topbar"><h1>Инструменты</h1></header>
+            <div className="nova-page-scroll nova-tools-page">
+              <div className="nova-page-intro">
+                <div>
+                  <span className="nova-eyebrow">ВОЗМОЖНОСТИ СИСТЕМЫ</span>
+                  <h2>Возможности NOVA</h2>
+                  <p>Что уже работает в NOVA и какие возможности ещё строятся.</p>
+                </div>
+              </div>
+              <div className="nova-tool-grid">
+                <article className="nova-tool-card">
+                  <span className="nova-tool-icon"><Folder size={18} /></span>
+                  <div>
+                    <h2>Файлы и рабочее пространство</h2>
+                    <p>Открывай файлы проекта, редактируй код и проверяй результат в предпросмотре.</p>
+                    <button type="button" onClick={() => { setHasVisitedWork(true); setWorkspaceView("work"); setPage("workspace"); }}>
+                      Открыть режим «Работа» <ChevronDown size={14} />
+                    </button>
+                  </div>
+                  <span className="nova-tool-state is-ready">Встроено</span>
+                </article>
+                <article className="nova-tool-card">
+                  <span className="nova-tool-icon"><Plus size={18} /></span>
+                  <div>
+                    <h2>Новый проект</h2>
+                    <p>Отдельное пространство для задач, файлов, обсуждений и истории.</p>
+                    <button type="button" onClick={() => { onCreateProject(); setPage("workspace"); setWorkspaceView("chat"); }}>
+                      Создать проект <ChevronDown size={14} />
+                    </button>
+                  </div>
+                  <span className="nova-tool-state is-ready">Доступно</span>
+                </article>
+                <article className="nova-tool-card">
+                  <span className="nova-tool-icon"><ShieldCheck size={18} /></span>
+                  <div>
+                    <h2>MCP и навыки</h2>
+                    <p>Расширение инструментов через MCP и навыки зависит от среды запуска и настроенных подключений.</p>
+                    <span className="nova-tool-note">Доступность зависит от настольной или браузерной версии.</span>
+                  </div>
+                  <span className="nova-tool-state">Зависит от среды</span>
+                </article>
+                <article className="nova-tool-card">
+                  <span className="nova-tool-icon"><BookOpen size={18} /></span>
+                  <div>
+                    <h2>Библиотека знаний</h2>
+                    <p>Правила, решения и информация, которую NOVA учитывает в следующих задачах.</p>
+                    <button type="button" onClick={() => setPage("knowledge")}>
+                      Открыть библиотеку <ChevronDown size={14} />
+                    </button>
+                  </div>
+                  <span className="nova-tool-state is-ready">Доступно</span>
+                </article>
+                <article className="nova-tool-card">
+                  <span className="nova-tool-icon"><Wrench size={18} /></span>
+                  <div>
+                    <h2>Browser Agent и Computer Use</h2>
+                    <p>Полноценное автономное управление браузером и macOS ещё находится в разработке. Эта версия не имитирует его работу.</p>
+                    <span className="nova-tool-note">Следующий этап разработки</span>
+                  </div>
+                  <span className="nova-tool-state is-planned">В разработке</span>
+                </article>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {page === "knowledge" && (
+          <div className="nova-page-screen">
+            <header className="nova-topbar nova-page-topbar"><h1>Библиотека знаний</h1></header>
+            <div className="nova-page-scroll nova-knowledge-page">
+              <form className="nova-note-composer" onSubmit={(event) => { event.preventDefault(); const value = noteDraft.trim(); if (!value) return; addMemory(value, "fact"); setNoteDraft(""); }}>
+                <label htmlFor="nova-knowledge-note">Новая заметка</label>
+                <textarea id="nova-knowledge-note" value={noteDraft} onChange={(event) => setNoteDraft(event.target.value)} rows={3} placeholder="Сохрани важное правило или информацию..." />
+                <div><span>Сохраняется в библиотеке NOVA.</span><button type="submit" disabled={!noteDraft.trim()}>Сохранить <Plus size={14} /></button></div>
+              </form>
+              <div className="nova-notes-list">
+                {memories.map((item) => (
+                  <article key={item.id} className="nova-note-card">
+                    <span className="nova-note-icon"><BookOpen size={16} /></span>
+                    <p>{item.content}</p>
+                    <button type="button" aria-label="Удалить заметку" onClick={() => removeMemory(item.id)}><X size={15} /></button>
+                  </article>
+                ))}
+                {memories.length === 0 && <div className="nova-empty-state"><strong>Библиотека пока пуста</strong><p>Добавь заметку, чтобы не повторять одну и ту же информацию в каждом проекте.</p></div>}
+              </div>
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
 }
-.nova-shell-v2 .nova-settings-link:hover,
-.nova-shell-v2 .nova-project-nav-item.is-active,
-.nova-settings-tab[data-state="active"] {
-  background: #303030 !important;
-  border-color: #484848 !important;
-  color: #fff !important;
-}
-.nova-settings-tab > span[aria-hidden="true"] { background: #303030 !important; color: #ddd !important; }
-.nova-model-test-result { border-color: #484848 !important; background: #252525 !important; color: #dedede !important; }
-.nova-model-test-error { border-color: #655050 !important; background: #302525 !important; color: #f0caca !important; }
-.nova-diagnostic-metric.is-success > strong,
-.nova-diagnostic-metric.is-warning > strong { color: #eee !important; }
-.nova-home-page .nova-home-hero { border-color:#414141 !important; background:linear-gradient(112deg,#202020 0%,#171717 100%) !important; }
-.nova-home-page .nova-home-hero h1 em,
-.nova-home-page .nova-eyebrow,
-.nova-home-page .nova-text-link { color:#eee !important; }
-.nova-home-page .nova-primary-button { border-color:#555 !important; background:#e8e8e8 !important; color:#151515 !important; }
-.nova-home-page .nova-hero-core { border-color:#555 !important; background:#292929 !important; color:#eee !important; }
-.nova-tools-page .nova-tool-card button { color:#eee !important; }
-.nova-tools-page .nova-tool-icon { background:#303030 !important; color:#eee !important; }
-.nova-tools-page .nova-tool-state.is-ready { border-color:#555 !important; background:#303030 !important; color:#eee !important; }
-.nova-provider-setup { display:grid; gap:17px; }
-.nova-provider-hint { color:#999; font-size:11px; line-height:1.55; }
-.nova-model-mode-section { display:grid; gap:12px; padding:14px; border:1px solid #383838; border-radius:11px; background:#1e1e1e; }
-.nova-model-mode-heading { display:grid; gap:9px; }
-.nova-auto-model-card { display:flex; align-items:center; justify-content:space-between; gap:12px; min-height:74px; padding:13px; border:1px solid #424242; border-radius:9px; background:#262626; color:#eee; }
-.nova-auto-model-card > div { display:grid; gap:5px; min-width:0; }
-.nova-auto-model-caption { color:#a0a0a0; font-size:9px; font-weight:650; letter-spacing:.1em; }
-.nova-auto-model-card strong { overflow-wrap:anywhere; color:#f2f2f2; font-size:13px; font-weight:600; }
-.nova-auto-model-card small { color:#929292; font-size:10px; }
-.nova-provider-feedback { color:#bdbdbd; font-size:11px; }
-@media (min-width:760px) { .nova-model-mode-heading { grid-template-columns:minmax(0,1fr) auto; align-items:center; } }
+
+.nova-search-explainer { padding:13px 14px; border:1px solid #3b3b3b; border-radius:10px; background:#202020; }
+.nova-search-explainer h3 { margin:0 0 5px; color:#eee; font-size:12px; font-weight:600; }
+.nova-search-explainer p { margin:0; color:#aaa; font-size:11px; line-height:1.55; }
+.nova-provider-link { display:inline-flex; align-items:center; gap:4px; color:#ddd; font-size:11px; text-decoration:underline; text-decoration-color:#666; text-underline-offset:3px; }
+.nova-provider-link:hover { color:#fff; }
