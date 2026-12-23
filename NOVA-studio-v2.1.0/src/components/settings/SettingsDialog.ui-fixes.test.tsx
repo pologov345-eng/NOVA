@@ -57,8 +57,9 @@ describe("SettingsDialog UI recovery", () => {
     });
 
     await user.click(screen.getByRole("tab", { name: /Advanced|Дополнительно|Безопасность/i }));
+    await user.click(screen.getByText("Язык и внешний вид"));
     await user.click(
-      within(screen.(await user.click(screen.getByText("Язык и внешний вид")), screen.getByRole("group", { name: "Appearance" }))).getByRole(
+      within(screen.getByRole("group", { name: "Appearance" })).getByRole(
         "button",
         { name: "Dark" },
       ),
