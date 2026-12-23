@@ -3999,7 +3999,7 @@ export function useGenerator({
             modelSelectionMethod === "automatic"
               ? "автовыбор NOVA"
               : modelSelectionMethod === "fallback"
-                ? "резервная модель"
+                ? "модель из настроек"
                 : "ручной режим";
           setSelectedModelSummary(
             `${providerLabel} · ${modelForThisTask} · ${methodLabel}`,
