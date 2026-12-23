@@ -20,6 +20,7 @@ import { DiagnosticsTab } from "./tabs/DiagnosticsTab";
 import { AdvancedTab, validateImageCompressionQualityDraft } from "./tabs/AdvancedTab";
 import { CUSTOM_SYSTEM_PROMPT_MAX_CHARS } from "../../lib/ai/custom-system-prompt";
 import { isApiKeyOptional } from "../../lib/ai/provider-config";
+import { isNativeDesktopHost } from "../../lib/secure-storage";
 
 interface SettingsDialogProps {
   isOpen: boolean;
@@ -50,7 +51,15 @@ export function validateAISettingsDraft(
 ): ModelFieldErrors {
   const errors: ModelFieldErrors = {};
   if (settings.runtime === "localCli") return errors;
-  if (!settings.apiKey.trim() && !isApiKeyOptional(settings.apiType, settings.apiBaseUrl)) {
+  const isKiloOAuthConnection =
+    settings.authMode === "kiloOAuth" &&
+    settings.apiType === "openai-compatible" &&
+    settings.apiBaseUrl.replace(/\/+$/, "") === "https://ai-gateway.kilo.ai/api/v1";
+  if (
+    !settings.apiKey.trim() &&
+    !isApiKeyOptional(settings.apiType, settings.apiBaseUrl) &&
+    !(isKiloOAuthConnection && isNativeDesktopHost())
+  ) {
     errors.apiKey = messages.apiKeyRequired;
   }
   const rawUrl = settings.apiBaseUrl.trim();
@@ -77,6 +86,7 @@ function areAISettingsEqual(left: AISettings, right: AISettings): boolean {
   if (
     left.runtime !== right.runtime || left.apiType !== right.apiType ||
     left.apiKey !== right.apiKey || left.apiBaseUrl !== right.apiBaseUrl ||
+    left.authMode !== right.authMode ||
     left.model !== right.model || left.modelSelectionMode !== right.modelSelectionMode ||
     left.localAgent.provider !== right.localAgent.provider
   ) return false;

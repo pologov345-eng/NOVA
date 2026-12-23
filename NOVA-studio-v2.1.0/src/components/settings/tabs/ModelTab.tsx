@@ -34,8 +34,19 @@ import type { ModelFieldErrors } from "../SettingsDialog";
 import { CapsuleGroup } from "@/components/ui/capsule-group";
 import { LocalAgentSettings } from "./LocalAgentSettings";
 import { isLocalAgentHost } from "../../../lib/local-agent/tauri";
-import { saveActiveApiSecret, useApiSecretStorageStatusStore, isNativeDesktopHost } from "../../../lib/secure-storage";
+import {
+  deleteKiloOAuthSecret,
+  getKiloOAuthSecret,
+  saveActiveApiSecret,
+  saveKiloOAuthSecret,
+  useApiSecretStorageStatusStore,
+  isNativeDesktopHost,
+} from "../../../lib/secure-storage";
 import { connectOpenRouterOAuth } from "../../../lib/ai/openrouter-oauth";
+import {
+  connectKiloOAuth,
+  getKiloOAuthAccessToken,
+} from "../../../lib/ai/kilo-oauth";
 
 const API_ENDPOINTS: Record<ApiType, string> = {
   "openai-compatible": "/chat/completions",
@@ -136,6 +147,17 @@ export function ModelTab({
     (s) => s.ensureLocalCliHostObservation,
   );
 
+  const isKiloOAuthConnection =
+    formData.authMode === "kiloOAuth" &&
+    formData.apiType === "openai-compatible" &&
+    formData.apiBaseUrl.replace(/\/+$/, "") === "https://ai-gateway.kilo.ai/api/v1";
+  const canUseKiloOAuth = isKiloOAuthConnection && isNativeDesktopHost();
+  const canUseProviderCredentials = Boolean(
+    formData.apiKey.trim() ||
+      isApiKeyOptional(formData.apiType, formData.apiBaseUrl) ||
+      canUseKiloOAuth,
+  );
+  const modelCacheApiKey = isKiloOAuthConnection ? "oauth:kilo" : formData.apiKey;
   const canFetchModelCatalog = supportsModelCatalog(
     formData.apiType,
     formData.apiBaseUrl,
@@ -145,7 +167,7 @@ export function ModelTab({
     modelCache &&
     modelCache.apiType === formData.apiType &&
     modelCache.apiBaseUrl === formData.apiBaseUrl &&
-    modelCache.apiKey === formData.apiKey;
+    modelCache.apiKey === modelCacheApiKey;
 
   const [models, setModels] = useState<string[]>(
     cacheHit ? modelCache.models : [],
@@ -161,6 +183,8 @@ export function ModelTab({
   const [isSavingConnection, setIsSavingConnection] = useState(false);
   const [isConnectingOpenRouter, setIsConnectingOpenRouter] = useState(false);
   const [openRouterOAuthStatus, setOpenRouterOAuthStatus] = useState<string | null>(null);
+  const [isConnectingKilo, setIsConnectingKilo] = useState(false);
+  const [kiloOAuthStatus, setKiloOAuthStatus] = useState<string | null>(null);
 
   const [isCheckingLocalCliHost, setIsCheckingLocalCliHost] = useState(
     !localCliHostObservation,
@@ -204,6 +228,7 @@ export function ModelTab({
         apiType: "openai-compatible",
         apiBaseUrl: "https://openrouter.ai/api",
         apiKey: connected.apiKey,
+        authMode: "apiKey",
         model: "",
         modelSelectionMode: "automatic",
       };
@@ -244,6 +269,78 @@ export function ModelTab({
     }
   };
 
+  const handleKiloOAuth = async () => {
+    if (!isNativeDesktopHost() || !onSaveConnection || isConnectingKilo) return;
+
+    setIsConnectingKilo(true);
+    setKiloOAuthStatus(null);
+    const previousKiloSecret = await getKiloOAuthSecret().catch(() => null);
+    const previousActiveKey = formData.apiKey;
+    let activeSecretCleared = false;
+    try {
+      await connectKiloOAuth();
+      // Force one fresh Keychain read and refresh if needed before accepting
+      // the connection as saved in settings.
+      const accessToken = await getKiloOAuthAccessToken();
+      if (!accessToken.trim()) {
+        throw new Error("Kilo не выдал токен для AI-запросов.");
+      }
+
+      await saveActiveApiSecret("");
+      activeSecretCleared = true;
+
+      const nextSettings: AISettings = {
+        ...formData,
+        runtime: "api",
+        apiType: "openai-compatible",
+        apiBaseUrl: "https://ai-gateway.kilo.ai/api/v1",
+        apiKey: "",
+        authMode: "kiloOAuth",
+        model: "",
+        modelSelectionMode: "automatic",
+      };
+
+      let saved = false;
+      try {
+        saved = onSaveConnection(nextSettings);
+      } catch (error) {
+        throw error;
+      }
+      if (!saved) {
+        throw new Error("NOVA не приняла параметры Kilo. Проверь настройки подключения.");
+      }
+
+      setFormData(nextSettings);
+      setModels([]);
+      setFetchFailed(true);
+      setFetchError(null);
+      setConnectionSaveStatus("Kilo подключён. OAuth-токены сохранены и проверены в Связке ключей macOS.");
+      setKiloOAuthStatus("Вход выполнен. NOVA получает временные токены автоматически и обновляет их во время длинных задач.");
+      clearModelCache();
+    } catch (error) {
+      // Restore both credentials if Settings rejected the new connection.
+      try {
+        if (previousKiloSecret) {
+          await saveKiloOAuthSecret(previousKiloSecret);
+        } else {
+          await deleteKiloOAuthSecret();
+        }
+      } catch {
+        // Keep the original error visible; Keychain failure is also shown by storage status.
+      }
+      if (activeSecretCleared) {
+        await saveActiveApiSecret(previousActiveKey).catch(() => undefined);
+      }
+      setKiloOAuthStatus(
+        error instanceof Error
+          ? error.message
+          : "Не удалось подключить Kilo. Попробуй ещё раз.",
+      );
+    } finally {
+      setIsConnectingKilo(false);
+    }
+  };
+
   const fetchModels = useCallback(async () => {
     // A changed profile or a manual refresh supersedes the previous request.
     modelRequestControllerRef.current?.abort();
@@ -258,10 +355,7 @@ export function ModelTab({
       return;
     }
 
-    if (
-      !formData.apiBaseUrl ||
-      (!formData.apiKey.trim() && !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))
-    ) {
+    if (!formData.apiBaseUrl || !canUseProviderCredentials) {
       setModels([]);
       setFetchFailed(true);
       setFetchError(null);
@@ -276,10 +370,14 @@ export function ModelTab({
     setIsLoading(true);
     setIsRefreshing(true);
     try {
+      const apiKeyForRequest = isKiloOAuthConnection
+        ? await getKiloOAuthAccessToken()
+        : formData.apiKey;
+      if (controller.signal.aborted) return;
       const ids = await fetchModelList(
         formData.apiType,
         formData.apiBaseUrl,
-        formData.apiKey,
+        apiKeyForRequest,
         controller.signal,
       );
       if (controller.signal.aborted) return;
@@ -298,7 +396,7 @@ export function ModelTab({
         models: ids,
         apiType: formData.apiType,
         apiBaseUrl: formData.apiBaseUrl,
-        apiKey: formData.apiKey,
+        apiKey: modelCacheApiKey,
       });
     } catch (error) {
       if (controller.signal.aborted) return;
@@ -320,6 +418,10 @@ export function ModelTab({
     formData.apiType,
     formData.apiBaseUrl,
     formData.apiKey,
+    formData.authMode,
+    canUseProviderCredentials,
+    isKiloOAuthConnection,
+    modelCacheApiKey,
     setModelCache,
     clearModelCache,
     canFetchModelCatalog,
@@ -345,10 +447,7 @@ export function ModelTab({
       setIsRefreshing(false);
       return;
     }
-    if (
-      !formData.apiBaseUrl ||
-      (!formData.apiKey.trim() && !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))
-    ) {
+    if (!formData.apiBaseUrl || !canUseProviderCredentials) {
       setModels([]);
       setFetchFailed(true);
       setFetchError(null);
@@ -361,7 +460,7 @@ export function ModelTab({
       cached &&
       cached.apiType === formData.apiType &&
       cached.apiBaseUrl === formData.apiBaseUrl &&
-      cached.apiKey === formData.apiKey
+      cached.apiKey === modelCacheApiKey
     ) {
       setModels(cached.models);
       setFetchFailed(false);
@@ -389,8 +488,12 @@ export function ModelTab({
     formData.apiType,
     formData.apiBaseUrl,
     formData.apiKey,
+    formData.authMode,
     formData.model,
     formData.modelSelectionMode,
+    canUseProviderCredentials,
+    isKiloOAuthConnection,
+    modelCacheApiKey,
     setFormData,
     fetchModels,
     canFetchModelCatalog,
@@ -401,8 +504,11 @@ export function ModelTab({
     setModelTestResult(null);
     setModelTestError(null);
     try {
+      const apiKeyForRequest = isKiloOAuthConnection
+        ? await getKiloOAuthAccessToken()
+        : formData.apiKey;
       const result = await testModelConnection(
-        formData.apiType, formData.apiBaseUrl, formData.apiKey, formData.model,
+        formData.apiType, formData.apiBaseUrl, apiKeyForRequest, formData.model,
       );
       setModelTestResult(result);
       persistModelTestRecord({
@@ -452,6 +558,7 @@ export function ModelTab({
         apiType: "openai-compatible",
         apiBaseUrl: "",
         apiKey: "",
+        authMode: "apiKey",
         model: "",
         modelSelectionMode: "automatic",
       });
@@ -470,6 +577,7 @@ export function ModelTab({
       apiBaseUrl: preset.baseUrl,
       // Never send one provider's secret to a different provider.
       apiKey: "",
+      authMode: "apiKey",
       model: preset.defaultModel ?? "",
       modelSelectionMode: "automatic",
     });
@@ -486,6 +594,7 @@ export function ModelTab({
       ...formData,
       apiType,
       apiBaseUrl: DEFAULT_BASE_URLS[apiType],
+      authMode: "apiKey",
       model: defaultModelForApiType(apiType),
     });
     setModels([]);
@@ -627,7 +736,7 @@ export function ModelTab({
             ) : null}
           </div>
 
-          {!isLocalProvider ? (
+          {!isLocalProvider && !isKiloOAuthConnection ? (
             <details className="nova-manual-key-details">
               <summary className="cursor-pointer text-sm text-muted-foreground">
                 <Key size={14} className="mr-2 inline" />
@@ -646,7 +755,7 @@ export function ModelTab({
                     setConnectionSaveStatus(null);
                     setModelTestResult(null);
                     setModelTestError(null);
-                    setFormData({ ...formData, apiKey: event.target.value });
+                    setFormData({ ...formData, apiKey: event.target.value, authMode: "apiKey" });
                   }}
                   placeholder="Ключ провайдера"
                 />
@@ -662,6 +771,35 @@ export function ModelTab({
                 {errors.apiKey && <p id="apiKey-error" role="alert" className="text-xs text-destructive">{errors.apiKey}</p>}
               </div>
             </details>
+          ) : null}
+
+          {selectedProviderId === "kilo" ? (
+            <div className="nova-provider-hint space-y-2" data-testid="kilo-oauth">
+              <div className="font-medium">Подключить Kilo без API-ключа</div>
+              <p>
+                Войди в Kilo в браузере и подтверди доступ только к выполнению AI-запросов.
+                NOVA не получает пароль и хранит обновляемые токены в Связке ключей macOS.
+              </p>
+              {isNativeDesktopHost() ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void handleKiloOAuth()}
+                  disabled={isConnectingKilo || !onSaveConnection}
+                >
+                  {isConnectingKilo ? "Подключаю Kilo…" : isKiloOAuthConnection ? "Переподключить Kilo" : "Войти через Kilo"}
+                </Button>
+              ) : (
+                <p>
+                  Автоматический вход доступен в настольной NOVA. В браузерной версии
+                  OAuth отключён: токены не будут сохраняться в браузерном хранилище.
+                </p>
+              )}
+              {kiloOAuthStatus ? (
+                <p role="status" className="nova-provider-feedback">{kiloOAuthStatus}</p>
+              ) : null}
+            </div>
           ) : null}
 
           {selectedProviderId === "openrouter" ? (
@@ -766,11 +904,11 @@ export function ModelTab({
             )}
 
             <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => void fetchModels()} disabled={isLoading || !canFetchModelCatalog || !formData.apiBaseUrl.trim() || (!formData.apiKey.trim() && !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))}>
+              <Button type="button" variant="outline" size="sm" onClick={() => void fetchModels()} disabled={isLoading || !canFetchModelCatalog || !formData.apiBaseUrl.trim() || !canUseProviderCredentials}>
                 <RefreshCw size={14} className={cn("mr-2", isRefreshing && "animate-spin")} />
                 {isLoading ? "Обновляю список…" : "Обновить модели"}
               </Button>
-              <Button type="button" variant="outline" size="sm" onClick={() => void runModelTest()} disabled={isTestingModel || !formData.apiBaseUrl.trim() || !formData.model.trim() || (!formData.apiKey.trim() && !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))}>
+              <Button type="button" variant="outline" size="sm" onClick={() => void runModelTest()} disabled={isTestingModel || !formData.apiBaseUrl.trim() || !formData.model.trim() || !canUseProviderCredentials}>
                 <FlaskConical size={14} className={cn("mr-2", isTestingModel && "animate-pulse")} />
                 {isTestingModel ? "Проверяю…" : "Проверить модель"}
               </Button>
@@ -796,7 +934,7 @@ export function ModelTab({
                     setIsSavingConnection(false);
                   }
                 }}
-                disabled={isSavingConnection || !onSaveConnection || !formData.apiBaseUrl.trim() || (!formData.apiKey.trim() && !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))}
+                disabled={isSavingConnection || !onSaveConnection || isKiloOAuthConnection || !formData.apiBaseUrl.trim() || (!formData.apiKey.trim() && !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))}
               >
                 <Key size={14} className="mr-2" /> {isSavingConnection ? "Сохраняю и проверяю…" : "Сохранить ключ и подключение"}
               </Button>
@@ -883,6 +1021,7 @@ export function ModelTab({
                       apiBaseUrl: profile.apiBaseUrl,
                       model: profile.model,
                       apiKey: profile.apiKey ?? "",
+                      authMode: profile.authMode ?? "apiKey",
                       // Loading a connection should not silently disable NOVA's
                       // automatic model routing; preserve an explicit manual choice.
                       modelSelectionMode: formData.modelSelectionMode ?? "automatic",
@@ -912,6 +1051,7 @@ export function ModelTab({
                       apiBaseUrl: formData.apiBaseUrl,
                       model: formData.model,
                       apiKey: formData.apiKey,
+                      authMode: formData.authMode ?? "apiKey",
                     };
                     setFormData({
                       ...formData,

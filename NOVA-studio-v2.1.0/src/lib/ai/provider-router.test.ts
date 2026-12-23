@@ -40,6 +40,40 @@ describe("provider task router", () => {
     clearProviderConnectionHealth();
   });
 
+  it("resolves a Kilo OAuth credential before routing without an API key in settings", async () => {
+    const settings = createSettings({
+      apiType: "openai-compatible",
+      apiBaseUrl: "https://ai-gateway.kilo.ai/api/v1",
+      apiKey: "",
+      model: "",
+      authMode: "kiloOAuth",
+      apiProfiles: [],
+    });
+    const resolveKiloOAuthAccessToken = vi.fn(async () => "kilo-access-token-for-tests");
+    const route = await selectProviderForTask({
+      settings,
+      prompt: "Сделай код компонента",
+      resolveKiloOAuthAccessToken,
+      fetchModels: vi.fn(async (apiType: ApiType, baseUrl: string, key: string) => {
+        expect(apiType).toBe("openai-compatible");
+        expect(baseUrl).toBe("https://ai-gateway.kilo.ai/api/v1");
+        expect(key).toBe("kilo-access-token-for-tests");
+        return ["qwen3-coder-480b"];
+      }),
+    });
+
+    expect(route).toMatchObject({
+      connection: {
+        id: "active",
+        authMode: "kiloOAuth",
+        apiKey: "kilo-access-token-for-tests",
+      },
+      model: "qwen3-coder-480b",
+      method: "automatic",
+    });
+    expect(resolveKiloOAuthAccessToken).toHaveBeenCalledOnce();
+  });
+
   it("chooses a stronger coding model from another saved provider", async () => {
     const fetchModels = vi.fn(async (_apiType: ApiType, baseUrl: string) =>
       baseUrl.includes("openai")
