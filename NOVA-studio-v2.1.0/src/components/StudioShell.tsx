@@ -4,6 +4,8 @@ import {
 } from "lucide-react";
 import type { Conversation } from "../types";
 import { useMemoryStore } from "../store/memory";
+import { McpPanel } from "./mcp/McpPanel";
+import { SkillsPanel } from "./skills/SkillsPanel";
 import "./studio-shell.css";
 
 type StudioPage = "home" | "workspace" | "projects" | "knowledge" | "tools";
@@ -75,6 +77,8 @@ export function StudioShell({
   const [categoryFilter, setCategoryFilter] = useState<ProjectCategory | "all">("all");
   const [categories, setCategories] = useState<Record<string, ProjectCategory>>(readCategories);
   const [noteDraft, setNoteDraft] = useState("");
+  const [mcpPanelOpen, setMcpPanelOpen] = useState(false);
+  const [skillsPanelOpen, setSkillsPanelOpen] = useState(false);
   const lastOpenedProjectId = useRef<string | null>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
 
@@ -418,11 +422,24 @@ export function StudioShell({
                 <article className="nova-tool-card">
                   <span className="nova-tool-icon"><ShieldCheck size={18} /></span>
                   <div>
-                    <h2>MCP и навыки</h2>
-                    <p>Расширение инструментов через MCP и навыки зависит от среды запуска и настроенных подключений.</p>
-                    <span className="nova-tool-note">Доступность зависит от настольной или браузерной версии.</span>
+                    <h2>Подключения MCP</h2>
+                    <p>Добавляй внешние инструменты и серверы, проверяй подключение, проходи авторизацию и отдельно одобряй доступные действия.</p>
+                    <button type="button" onClick={() => setMcpPanelOpen(true)}>
+                      Настроить подключения <ChevronDown size={14} />
+                    </button>
                   </div>
-                  <span className="nova-tool-state">Зависит от среды</span>
+                  <span className="nova-tool-state">Управление доступно</span>
+                </article>
+                <article className="nova-tool-card">
+                  <span className="nova-tool-icon"><Code2 size={18} /></span>
+                  <div>
+                    <h2>Навыки NOVA</h2>
+                    <p>Добавляй инструкции и готовые рабочие процессы, включай автоматический подбор навыков для подходящих задач.</p>
+                    <button type="button" onClick={() => setSkillsPanelOpen(true)}>
+                      Управлять навыками <ChevronDown size={14} />
+                    </button>
+                  </div>
+                  <span className="nova-tool-state">Управление доступно</span>
                 </article>
                 <article className="nova-tool-card">
                   <span className="nova-tool-icon"><BookOpen size={18} /></span>
@@ -472,6 +489,30 @@ export function StudioShell({
           </div>
         )}
       </main>
+      <McpPanel
+        open={mcpPanelOpen}
+        onClose={() => setMcpPanelOpen(false)}
+        onTestServer={async (serverId) => {
+          const { getMcpConnectionManager } = await import("../lib/mcp/connection-manager");
+          await getMcpConnectionManager().testServer(serverId);
+        }}
+        onReconnectServer={async (serverId) => {
+          const { getMcpConnectionManager } = await import("../lib/mcp/connection-manager");
+          await getMcpConnectionManager().reconnectServer(serverId);
+        }}
+        onAuthorizeServer={async (serverId) => {
+          const { getMcpConnectionManager } = await import("../lib/mcp/connection-manager");
+          await getMcpConnectionManager().authorizeServer(serverId);
+        }}
+        onReviewServer={async (serverId) => {
+          const { getMcpConnectionManager } = await import("../lib/mcp/connection-manager");
+          await getMcpConnectionManager().approveServer(serverId);
+        }}
+      />
+      <SkillsPanel
+        open={skillsPanelOpen}
+        onClose={() => setSkillsPanelOpen(false)}
+      />
     </div>
   );
 }

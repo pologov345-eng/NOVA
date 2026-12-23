@@ -6,6 +6,15 @@ import { useEffect, type ReactNode } from "react";
 import type { Conversation } from "../types";
 import { StudioShell } from "./StudioShell";
 
+vi.mock("./mcp/McpPanel", () => ({
+  McpPanel: ({ open }: { open: boolean }) =>
+    open ? <div data-testid="mcp-management-panel">MCP management</div> : null,
+}));
+vi.mock("./skills/SkillsPanel", () => ({
+  SkillsPanel: ({ open }: { open: boolean }) =>
+    open ? <div data-testid="skills-management-panel">Skills management</div> : null,
+}));
+
 const savedProject = {
   id: "saved-project",
   title: "Сохранённый проект",
@@ -102,6 +111,17 @@ describe("StudioShell chat-first workspace", () => {
     expect(onUnmount).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Поиск проектов" }));
     expect(onUnmount).not.toHaveBeenCalled();
+  });
+
+  it("opens real MCP and Skills management from the Tools page", () => {
+    renderShell(null, {});
+    fireEvent.click(screen.getByRole("button", { name: "Инструменты" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Настроить подключения" }));
+    expect(screen.getByTestId("mcp-management-panel")).toBeVisible();
+
+    fireEvent.click(screen.getByRole("button", { name: "Управлять навыками" }));
+    expect(screen.getByTestId("skills-management-panel")).toBeVisible();
   });
 
   it("keeps a single settings entry in the left navigation", () => {
