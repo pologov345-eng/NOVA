@@ -217,7 +217,7 @@ function providerCatalogFailureKind(
       ? candidate.statusCode
       : typeof candidate?.status === "number"
         ? candidate.status
-        : Number(message.match(/\\bHTTP\\s+(\\d{3})\\b/i)?.[1]) || undefined;
+        : Number(message.match(/\bHTTP\s+(\d{3})\b/i)?.[1]) || undefined;
 
   if (
     status === 401 ||
