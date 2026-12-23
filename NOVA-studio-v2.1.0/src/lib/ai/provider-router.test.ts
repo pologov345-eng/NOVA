@@ -115,6 +115,8 @@ describe("provider task router", () => {
       connection: { id: "active", apiType: "openai" },
       model: "gpt-4.1",
       method: "manual",
+      selectionReason: "manual",
+      excludedProviders: [],
     });
     expect(fetchModels).not.toHaveBeenCalled();
   });
