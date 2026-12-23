@@ -10,8 +10,9 @@ on:
       - "NOVA-studio-v2.1.0/**"
       - ".github/workflows/nova-native-checks.yml"
   push:
+    # Keep the legacy integration branch buildable. PRs targeting main
+    # already cover nova/personal-ai-studio-phase-1 without duplicate runs.
     branches:
-      - nova/personal-ai-studio-phase-1
       - nova/russian-browser-api
     paths:
       - "NOVA-studio-v2.1.0/**"
