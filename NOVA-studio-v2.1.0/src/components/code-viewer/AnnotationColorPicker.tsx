@@ -8,14 +8,11 @@ import { Input } from "../ui/input";
 import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 
 const COLORS = [
-  ["red", "#ef4444"],
-  ["orange", "#f97316"],
-  ["yellow", "#eab308"],
-  ["green", "#22c55e"],
-  ["blue", "#3b82f6"],
-  ["purple", "#a855f7"],
-  ["black", "#171717"],
   ["white", "#ffffff"],
+  ["lightGray", "#d4d4d4"],
+  ["gray", "#737373"],
+  ["darkGray", "#404040"],
+  ["black", "#171717"],
 ] as const;
 
 export function AnnotationColorPicker({
@@ -101,7 +98,7 @@ export function AnnotationColorPicker({
                     <Check
                       aria-hidden="true"
                       className={
-                        name === "yellow" || name === "white"
+                        name === "white" || name === "lightGray"
                           ? "text-black"
                           : "text-white"
                       }

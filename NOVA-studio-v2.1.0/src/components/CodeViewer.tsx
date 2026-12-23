@@ -3128,6 +3128,20 @@ export function CodeViewer({
                     }
                     onTokens={() => setDesignTokensOpen(true)}
                     onReview={onDesignReview ? openDesignReview : undefined}
+                    onAnnotate={(scope) => {
+                      deactivateDesignSelection();
+                      toast.dismiss(desktopActionToastId);
+                      setAnnotationScope(scope);
+                    }}
+                    annotationUnavailableReason={
+                      !bridgeInjection.supported
+                        ? t.annotation.unavailable
+                        : !annotationIntake.available
+                          ? t.chat.attachmentErrors.unavailable
+                          : annotationIntake.busy
+                            ? t.chat.attachmentErrors.busy
+                            : undefined
+                    }
                     onExport={
                       desktopMode
                         ? () => void handleExportDirectory()

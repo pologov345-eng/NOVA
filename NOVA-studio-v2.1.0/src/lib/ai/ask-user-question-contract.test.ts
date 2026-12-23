@@ -33,6 +33,10 @@ describe("ask_user_question contract", () => {
     "observable success criteria",
     "unacceptable failure boundaries",
     "Do not begin implementation before the interview is complete",
+    "Maintain a short decision ledger for the current task",
+    "Never repeat an answered question",
+    "Ask about observable outcomes, content, audience, tone, priorities, and constraints",
+    "Inspect project files and infer technical decisions yourself",
   ])("requires %s", (requirement) => {
     expect(ASK_USER_QUESTION_CONTRACT).toContain(requirement);
   });

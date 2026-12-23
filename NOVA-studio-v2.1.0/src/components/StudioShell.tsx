@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  Activity, BookOpen, ChevronDown, Code2, Folder, Home, Plus, Search, Settings2, ShieldCheck, Wrench, X, Zap,
+  BookOpen, ChevronDown, Code2, Folder, Home, Plus, Search, Settings2, ShieldCheck, Wrench, X,
 } from "lucide-react";
 import type { Conversation } from "../types";
 import { useMemoryStore } from "../store/memory";
