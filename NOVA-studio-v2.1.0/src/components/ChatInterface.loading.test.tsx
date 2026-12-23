@@ -99,6 +99,33 @@ describe("ChatInterface generation loading", () => {
     expect(getLoadingIndicator()).toBeInTheDocument();
   });
 
+  it("shows which provider and model NOVA selected for the active task", () => {
+    render(
+      <ChatInterface
+        {...baseProps}
+        selectedModelSummary="OpenRouter · anthropic/claude-sonnet-4.5 · автовыбор NOVA"
+      />,
+    );
+
+    expect(screen.getByTestId("active-model-selection")).toHaveTextContent(
+      "Модель: OpenRouter · anthropic/claude-sonnet-4.5 · автовыбор NOVA",
+    );
+  });
+
+  it("keeps the last selected model visible after generation completes", () => {
+    render(
+      <ChatInterface
+        {...baseProps}
+        isGenerating={false}
+        selectedModelSummary="OpenRouter · anthropic/claude-sonnet-4.5 · автовыбор NOVA"
+      />,
+    );
+
+    expect(screen.getByTestId("last-model-selection")).toHaveTextContent(
+      "Последняя модель: OpenRouter · anthropic/claude-sonnet-4.5 · автовыбор NOVA",
+    );
+  });
+
   it("keeps model configuration warnings separate from Local CLI status", async () => {
     const user = userEvent.setup();
     const onOpenSettings = vi.fn();
