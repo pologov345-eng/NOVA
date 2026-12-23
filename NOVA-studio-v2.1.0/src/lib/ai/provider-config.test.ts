@@ -208,8 +208,13 @@ describe("provider config helpers", () => {
       "reasoning",
     )).toBe("openai/o3");
     expect(recommendModel(
-      ["anthropic/claude-sonnet-4-5", "anthropic/claude-3-5-haiku", "google/gemini-2.5-flash"],
+      ["anthropic/claude-sonnet-4-5", "anthropic/claude-3-5-haiku", "google/gemini-2.5-flash", "openai/gpt-4.1-mini"],
       "openai-compatible",
+      "fast",
+    )).toBe("openai/gpt-4.1-mini");
+    expect(recommendModel(
+      ["google/gemini-2.5-pro", "google/gemini-2.5-flash"],
+      "google",
       "fast",
     )).toBe("google/gemini-2.5-flash");
   });

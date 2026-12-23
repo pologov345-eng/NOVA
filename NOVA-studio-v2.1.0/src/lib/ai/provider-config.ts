@@ -149,7 +149,7 @@ const OPUS_MODEL_RE = /(?:^|[/._-])opus(?:$|[/._-])/i;
 const CODING_MODEL_RE =
   /(?:coder|codestral|devstral|codegemma|starcoder|codeqwen|code-?stral)/i;
 const FLAGSHIP_MODEL_RE =
-  /claude-(?:opus|sonnet)|(?:^|[/._-])(?:opus|sonnet|pro|plus|large|ultra|max)(?:$|[/._-])|(?:^|[/._-])gpt-[45](?:[.-]|$)|gemini-(?:2\.5|3)(?:[-.]|$)|deepseek-v[23]|(?:^|[/._-])(?:70b|72b|405b)(?:$|[/._-])|grok-[34](?:[.-]|$)|mistral-large/i;
+  /claude-(?:opus|sonnet)|(?:^|[/._-])(?:opus|sonnet|pro|plus|large|ultra|max)(?:$|[/._-])|(?:^|[/._-])gpt-[45](?:[.-]|$)|gemini-(?:2\.5|3)(?:-(?:pro|ultra)|$)|deepseek-v[23]|(?:^|[/._-])(?:70b|72b|405b)(?:$|[/._-])|grok-[34](?:[.-]|$)|mistral-large/i;
 
 function modelPreferenceScore(model: string, apiType: ApiType, task: ModelTask): number {
   const id = model.toLowerCase();
@@ -163,7 +163,7 @@ function modelPreferenceScore(model: string, apiType: ApiType, task: ModelTask):
   let score = 0;
 
   // Prefer capable general-purpose models, regardless of provider-specific ID prefixes.
-  if (isFlagship) score += task === "fast" ? -18 : 38;
+  if (isFlagship) score += task === "fast" ? isLightweight ? 0 : -18 : 38;
   if (isReasoning) {
     score += task === "reasoning"
       ? isReasoningSpecialist ? 92 : 48
