@@ -461,6 +461,7 @@ export async function selectProviderForTask(input: {
       // as an automatic destination. The active connection may still use its
       // explicitly configured model when the catalogue endpoint itself is
       // unavailable (for example, an unsupported /models route).
+      if (catalogRequestFailed && connection.source === "profile") return null;
 
       const recommended = catalogAvailable
         ? recommendModel(models, connection.apiType, task)
