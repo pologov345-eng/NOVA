@@ -15,6 +15,8 @@ import {
   parseAnthropicModelCatalog,
   isAnthropicBaseUrl,
   fetchCloudflareWorkersAIModelCatalog,
+  fetchOllamaModelCatalog,
+  parseOllamaModelCapabilities,
   supportsModelCapabilityCatalog,
   fetchOpenRouterKeyLimits,
   parseOpenRouterKeyLimits,
@@ -560,6 +562,98 @@ describe("provider config helpers", () => {
       "http://localhost:11434/v1/models",
       "http://localhost:11434/api/tags",
     ]);
+  });
+
+  it("parses only explicit Ollama model capabilities and context length", () => {
+    expect(parseOllamaModelCapabilities("gemma4:latest", {
+      capabilities: ["completion", "vision", "tools", "thinking"],
+      model_info: { "gemma4.context_length": 131072 },
+    })).toEqual({
+      id: "gemma4:latest",
+      inputModalities: ["text", "image"],
+      supportedParameters: ["tools", "reasoning"],
+      contextLength: 131072,
+    });
+
+    expect(parseOllamaModelCapabilities("llama3.2:latest", {
+      capabilities: ["completion"],
+      model_info: { "llama.context_length": 32768 },
+    })).toEqual({
+      id: "llama3.2:latest",
+      contextLength: 32768,
+    });
+
+    expect(parseOllamaModelCapabilities("unknown:latest", {})).toEqual({
+      id: "unknown:latest",
+    });
+  });
+
+  it("discovers local Ollama per-model capabilities with bounded parallel requests", async () => {
+    const requests: Array<{ url: string; init?: RequestInit }> = [];
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      requests.push({ url, init });
+      if (url.endsWith("/api/tags")) {
+        return Response.json({
+          models: [{ name: "vision-model:latest" }, { name: "text-model:latest" }],
+        });
+      }
+      const payload = JSON.parse(String(init?.body)) as { model: string };
+      return Response.json(payload.model === "vision-model:latest"
+        ? {
+            capabilities: ["completion", "vision", "tools", "thinking"],
+            model_info: { "qwen.context_length": 65536 },
+          }
+        : {
+            capabilities: ["completion"],
+            model_info: { "llama.context_length": 32768 },
+          });
+    }));
+
+    expect(supportsModelCapabilityCatalog(
+      "openai-compatible",
+      "http://localhost:11434/v1",
+    )).toBe(true);
+    expect(supportsModelCapabilityCatalog(
+      "openai-compatible",
+      "https://example.com:11434/v1",
+    )).toBe(false);
+
+    await expect(fetchOllamaModelCatalog(
+      "openai-compatible",
+      "http://localhost:11434/v1",
+      "",
+    )).resolves.toEqual([
+      {
+        id: "text-model:latest",
+        contextLength: 32768,
+      },
+      {
+        id: "vision-model:latest",
+        inputModalities: ["text", "image"],
+        supportedParameters: ["tools", "reasoning"],
+        contextLength: 65536,
+      },
+    ]);
+    expect(requests[0]?.url).toBe("http://localhost:11434/api/tags");
+    const detailRequests = requests.filter((request) => request.url.endsWith("/api/show"));
+    expect(detailRequests).toHaveLength(2);
+    expect(detailRequests[0]?.init?.method).toBe("POST");
+    expect(detailRequests.map((request) => JSON.parse(String(request.init?.body)).model).sort())
+      .toEqual(["text-model:latest", "vision-model:latest"]);
+    expect(detailRequests.every((request) => !new Headers(request.init?.headers).has("authorization")))
+      .toBe(true);
+  });
+
+  it("does not query Ollama native APIs for remote endpoints", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(fetchOllamaModelCatalog(
+      "openai-compatible",
+      "https://remote.example.com:11434/v1",
+      "",
+    )).resolves.toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("preserves API versions embedded before provider-specific path suffixes", () => {

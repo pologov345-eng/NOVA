@@ -118,3 +118,12 @@ Rust tests, подписание и создание macOS DMG пока не в�
 - Маршрутизатор допускает image/tools/reasoning-модель только при явном описании возможности в каталоге. При отсутствии полей поддержка остаётся неизвестной; шаблон Account ID и сторонние домены не проходят проверку.
 - Запрос ограничен 100 текстовыми моделями, экспериментальные модели скрыты; токен передаётся только в Authorization header. Добавлены тесты парсинга, allowlist и выбора модели для изображения + tools.
 - Источники: https://developers.cloudflare.com/api/ai/models/methods/list/ и https://developers.cloudflare.com/api/ai-gateway/models/workers-ai/methods/get/.
+
+
+## Дополнение 25 декабря 2026 — локальный Ollama capability adapter
+
+- Добавлено получение списка локальных моделей через /api/tags и подробных возможностей каждой модели через native POST /api/show.
+- NOVA учитывает только явные vision, tools и thinking из массива capabilities; thinking нормализуется в reasoning, а context length извлекается из ключа *.context_length в model_info.
+- Обнаружение ограничено loopback Ollama endpoint, максимум 64 модели и 4 параллельных запроса. Для каждой модели, у которой /api/show не ответил, capabilities остаются неизвестными; одна ошибка не отменяет каталог остальных моделей.
+- Добавлены тесты парсинга, loopback allowlist и выбора vision+tools модели; реальные smoke-тесты на установленном сервере Ollama остаются отдельным пунктом.
+- Источники: https://docs.ollama.com/api/show и https://docs.ollama.com/capabilities/thinking.

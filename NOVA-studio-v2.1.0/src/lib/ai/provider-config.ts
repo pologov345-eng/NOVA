@@ -498,7 +498,10 @@ export function isAnthropicBaseUrl(apiType: ApiType, apiBaseUrl: string): boolea
 export function supportsModelCapabilityCatalog(apiType: ApiType, apiBaseUrl: string): boolean {
   return isOpenRouterBaseUrl(apiType, apiBaseUrl) ||
     isAnthropicBaseUrl(apiType, apiBaseUrl) ||
-    (apiType === "openai-compatible" && Boolean(getCloudflareWorkersAIAccountId(apiBaseUrl)));
+    (apiType === "openai-compatible" && (
+      Boolean(getCloudflareWorkersAIAccountId(apiBaseUrl)) ||
+      isOllamaEndpoint(apiBaseUrl)
+    ));
 }
 
 function isOllamaEndpoint(apiBaseUrl: string): boolean {
@@ -812,6 +815,98 @@ export async function fetchAnthropicModelCatalog(
   return parseAnthropicModelCatalog(payload);
 }
 
+const OLLAMA_CAPABILITY_DISCOVERY = {
+  maxModels: 64,
+  concurrency: 4,
+} as const;
+
+/** Parse only explicit capabilities returned by Ollama's native /api/show endpoint. */
+export function parseOllamaModelCapabilities(
+  modelId: string,
+  payload: unknown,
+): ApiModelMetadata | null {
+  const id = normalizeModelId(modelId);
+  if (!id || !payload || typeof payload !== "object" || Array.isArray(payload)) return null;
+  const record = payload as Record<string, unknown>;
+  const capabilities = Array.isArray(record.capabilities)
+    ? new Set(record.capabilities.filter((value): value is string => typeof value === "string")
+      .map((value) => value.trim().toLowerCase()))
+    : new Set<string>();
+
+  const inputModalities = capabilities.has("vision") ? ["text", "image"] : undefined;
+  const supportedParameters: string[] = [];
+  if (capabilities.has("tools")) supportedParameters.push("tools");
+  if (capabilities.has("thinking")) supportedParameters.push("reasoning");
+
+  const modelInfo =
+    record.model_info && typeof record.model_info === "object" && !Array.isArray(record.model_info)
+      ? record.model_info as Record<string, unknown>
+      : {};
+  const contextEntry = Object.entries(modelInfo).find(([key, value]) =>
+    key.toLowerCase().endsWith(".context_length") &&
+    typeof value === "number" &&
+    Number.isSafeInteger(value) &&
+    value > 0 &&
+    value <= 100_000_000,
+  );
+  const contextLength = contextEntry?.[1] as number | undefined;
+
+  return {
+    id,
+    ...(inputModalities ? { inputModalities } : {}),
+    ...(supportedParameters.length > 0 ? { supportedParameters } : {}),
+    ...(contextLength !== undefined ? { contextLength } : {}),
+  };
+}
+
+/** Discover local Ollama capabilities through its native tags and per-model show endpoints. */
+export async function fetchOllamaModelCatalog(
+  apiType: ApiType,
+  apiBaseUrl: string,
+  _apiKey: string,
+  signal?: AbortSignal,
+): Promise<ApiModelMetadata[]> {
+  if (apiType !== "openai-compatible" || !isOllamaEndpoint(apiBaseUrl)) return [];
+  const nativeBase = new URL(apiBaseUrl).origin;
+  const tags = await fetchJsonWithTimeout(`${nativeBase}/api/tags`, {}, signal);
+  const modelIds = finalizeModelIds(
+    readModelArray(tags, "models").map((model) => readModelId(model, "name")),
+  ).slice(0, OLLAMA_CAPABILITY_DISCOVERY.maxModels);
+  if (modelIds.length === 0) return [];
+
+  const results: ApiModelMetadata[] = [];
+  let nextIndex = 0;
+  const worker = async (): Promise<void> => {
+    while (nextIndex < modelIds.length) {
+      if (signal?.aborted) throw new DOMException("The operation was aborted.", "AbortError");
+      const modelId = modelIds[nextIndex++];
+      try {
+        const payload = await fetchJsonWithTimeout(
+          `${nativeBase}/api/show`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ model: modelId, verbose: true }),
+          },
+          signal,
+        );
+        const metadata = parseOllamaModelCapabilities(modelId, payload);
+        if (metadata) results.push(metadata);
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        // A single unavailable model must not hide capabilities of other local models.
+      }
+    }
+  };
+
+  const workers = Array.from(
+    { length: Math.min(OLLAMA_CAPABILITY_DISCOVERY.concurrency, modelIds.length) },
+    () => worker(),
+  );
+  await Promise.all(workers);
+  return results.sort((left, right) => left.id.localeCompare(right.id));
+}
+
 /** Fetch Workers AI model capabilities using Cloudflare's documented OpenRouter marketplace response format. */
 export async function fetchCloudflareWorkersAIModelCatalog(
   apiType: ApiType,
@@ -848,6 +943,9 @@ export async function fetchProviderModelCapabilities(
   }
   if (apiType === "openai-compatible" && getCloudflareWorkersAIAccountId(apiBaseUrl)) {
     return fetchCloudflareWorkersAIModelCatalog(apiType, apiBaseUrl, apiKey, signal);
+  }
+  if (apiType === "openai-compatible" && isOllamaEndpoint(apiBaseUrl)) {
+    return fetchOllamaModelCatalog(apiType, apiBaseUrl, apiKey, signal);
   }
   return [];
 }

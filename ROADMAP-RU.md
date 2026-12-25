@@ -22,7 +22,7 @@
 - [x] Сохраняемые профили нескольких провайдеров без переноса ключа при переключении.
 - [x] Автоматический выбор доступного провайдера и переключение при сбое; ограничение пула до 12 подключений.
 - [x] Kilo API Personal Access Token и desktop OAuth; Cloudflare Account ID и распознавание индивидуального URL.
-- [x] Capability discovery по официальным каталогам OpenRouter, Anthropic и Cloudflare Workers AI: vision, PDF там где явно подтверждён, tools, structured outputs, reasoning и input context. Неизвестные capability не считаются поддержкой.
+- [x] Capability discovery по OpenRouter, Anthropic, Cloudflare Workers AI и локальному Ollama: vision, PDF там где явно подтверждён, tools, structured outputs, reasoning и context length. Для Ollama используются per-model flags из /api/show; неизвестные capability не считаются поддержкой.
 - [ ] Добавить metadata adapters для других провайдеров, а также проверку streaming и JSON mode; не выводить поддержку из одного только названия модели.
 - [ ] Добавить управляемые лимиты расходов/запросов и экран диагностики состояния профилей.
 - [ ] Проверить поведение при истечении/отзыве ключа, квотах, rate limit и недоступности каталога у каждого провайдера.
@@ -63,7 +63,7 @@
 - Каждая завершённая задача должна иметь коммит, тесты и краткое описание ограничений.
 
 
-- OpenRouter, Anthropic и Cloudflare Workers AI: capability-aware routing по официальным каталогам; остальные провайдеры пока требуют отдельных metadata adapters.
+- OpenRouter, Anthropic, Cloudflare Workers AI и локальный Ollama: capability-aware routing по официальным каталогам/API; остальные провайдеры пока требуют отдельных metadata adapters.
 
 
 - OpenRouter: ручной просмотр usage, per-key limit и effective budget из официального `GET /api/v1/key`.

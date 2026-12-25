@@ -59,6 +59,48 @@ describe("provider task router", () => {
     expect(connections[0]?.name).toBe("Cloudflare Workers AI");
   });
 
+  it("routes local Ollama image requests only to models with explicit vision and tool capabilities", async () => {
+    const settings = createSettings({
+      apiType: "openai-compatible",
+      apiBaseUrl: "http://localhost:11434/v1",
+      apiKey: "",
+      model: "text-model:latest",
+      apiProfiles: [],
+    });
+    const fetchModels = vi.fn();
+    const fetchModelCapabilities = vi.fn(async (): Promise<ApiModelMetadata[]> => [
+      {
+        id: "text-model:latest",
+        contextLength: 32768,
+      },
+      {
+        id: "vision-model:latest",
+        inputModalities: ["text", "image"],
+        supportedParameters: ["tools", "reasoning"],
+        contextLength: 65536,
+      },
+    ]);
+
+    const route = await selectProviderForTask({
+      settings,
+      prompt: "Посмотри на скриншот",
+      requirements: {
+        inputModalities: ["image"],
+        requiredParameters: ["tools"],
+      },
+      fetchModels,
+      fetchModelCapabilities,
+    });
+
+    expect(route).toMatchObject({
+      connection: { id: "active", apiType: "openai-compatible" },
+      model: "vision-model:latest",
+      method: "automatic",
+    });
+    expect(fetchModelCapabilities).toHaveBeenCalledOnce();
+    expect(fetchModels).not.toHaveBeenCalled();
+  });
+
   it("routes Cloudflare Workers AI image requests only to a model with catalogued image and tool support", async () => {
     const accountId = "023e105f4ecef8ad9ca31a8372d0c353";
     const settings = createSettings({
