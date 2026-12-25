@@ -89,3 +89,12 @@ Rust tests, подписание и создание macOS DMG пока не в�
 - Для последнего подтверждённого commit `c5bc0ac` browser CI прошёл успешно. Более поздние изменения объединены в commit `b209efb`; проверки этого HEAD ожидают выполнения. Native ARM64 artifact пока не подтверждён.
 
 Ссылки на первичные спецификации: [Kilo Gateway authentication](https://kilo.ai/docs/getting-started/setup-authentication), [DeepInfra OpenAI-compatible API](https://docs.deepinfra.com/chat/overview), [Together AI quickstart](https://docs.together.ai/docs/quickstart), [Fireworks quickstart](https://docs.fireworks.ai/getting-started/quickstart).
+
+
+## Дополнение 25 декабря 2026 — проверка возможностей моделей OpenRouter
+
+- Каталог OpenRouter для выбора моделей запрашивается через авторизованный `/api/v1/models/user`, чтобы учитывать доступность моделей для конкретного API-ключа и ограничения аккаунта.
+- NOVA извлекает только опубликованные поля модели: входные/выходные модальности, поддерживаемые параметры, размер контекста и тарифы. Отсутствующие поля остаются неизвестными, а не трактуются как подтверждённая поддержка.
+- При запросе с вложенным изображением/PDF и при вызове инструментов OpenRouter-кандидат допускается к автоматическому выбору только при явном соответствии каталогу. Когда активен такой capability-aware маршрут, NOVA не переключается на профиль с непроверенными возможностями.
+- Метаданные каталога кэшируются в памяти на 3 минуты; API-ключи не записываются в журнал и не входят в диагностические данные.
+- Источник контракта каталога: https://openrouter.ai/docs/api_reference/models

@@ -108,17 +108,21 @@ describe("provider task router", () => {
       apiBaseUrl: "https://openrouter.ai/api",
       apiKey: "openrouter-secret",
       model: "openrouter/auto",
-      apiProfiles: [],
     });
 
+    const fetchModels = vi.fn(async () => ["qwen-plus"]);
     await expect(selectProviderForTask({
       settings,
       prompt: "Обработай приложенное изображение",
       requirements: { inputModalities: ["image"] },
+      fetchModels,
       fetchModelCapabilities: vi.fn(async (): Promise<ApiModelMetadata[]> => [
         { id: "vendor/model-with-undocumented-capabilities" },
       ]),
     })).rejects.toThrow("could not find an available connected provider");
+    // A non-OpenRouter profile with unknown capability metadata must not become
+    // an unverified fallback when the request uses capability-aware routing.
+    expect(fetchModels).not.toHaveBeenCalled();
   });
 
   it("resolves a Kilo OAuth credential before routing without an API key in settings", async () => {
