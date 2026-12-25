@@ -119,7 +119,9 @@ describe("provider task router", () => {
       fetchModelCapabilities: vi.fn(async (): Promise<ApiModelMetadata[]> => [
         { id: "vendor/model-with-undocumented-capabilities" },
       ]),
-    })).rejects.toThrow("could not find an available connected provider");
+    })).rejects.toThrow(
+      "could not verify an OpenRouter model that supports the required input modality and tools",
+    );
     // A non-OpenRouter profile with unknown capability metadata must not become
     // an unverified fallback when the request uses capability-aware routing.
     expect(fetchModels).not.toHaveBeenCalled();

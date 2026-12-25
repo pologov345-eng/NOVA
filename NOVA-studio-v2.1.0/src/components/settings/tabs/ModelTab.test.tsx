@@ -697,9 +697,13 @@ describe("ModelTab local-agent capability", () => {
     const limitsPayload = {
       data: {
         usage: 1.25,
+        usage_daily: 0.25,
+        usage_weekly: 0.75,
+        usage_monthly: 1.25,
         limit: 10,
         limit_reset: "monthly",
         limit_remaining: 8.75,
+        free_model_daily_requests: { used: 4, limit: 50, remaining: 46 },
         effective_budget: {
           scope: "key_limit",
           limit_usd: 10,
@@ -745,6 +749,11 @@ describe("ModelTab local-agent capability", () => {
     await user.click(checkButton);
     expect(await screen.findByText(/Расход по этому ключу за всё время/)).toBeVisible();
     expect(screen.getByText(/Это лимиты и расход API-ключа, а не баланс аккаунта/)).toBeVisible();
+    expect(screen.getByText(/Сегодня \(UTC\):/)).toBeVisible();
+    expect(screen.getByText(/Эта неделя \(UTC, с понедельника\):/)).toBeVisible();
+    expect(screen.getByText(/Этот месяц \(UTC\):/)).toBeVisible();
+    expect(screen.getByText(/Период: ежемесячно/)).toBeVisible();
+    expect(screen.getByText(/Бесплатные модели сегодня \(UTC\): осталось 46 из 50 запросов/)).toBeVisible();
     expect(fetchMock).toHaveBeenCalledWith(
       "https://openrouter.ai/api/v1/key",
       expect.objectContaining({

@@ -688,9 +688,17 @@ export async function selectProviderForTask(input: {
     return excluded ? [excluded] : [];
   });
   if (!best && connections.length > 0) {
+    const capabilityCheckUnavailable =
+      capabilityRoutingActive &&
+      excludedProviders.some((provider) =>
+        provider.reason === "no_compatible_model" ||
+        provider.reason === "catalogue_unavailable",
+      );
     throw Object.assign(
       new Error(
-        "NOVA could not find an available connected provider with a usable model. Check the saved provider connections and retry.",
+        capabilityCheckUnavailable
+          ? "NOVA could not verify an OpenRouter model that supports the required input modality and tools. Refresh the OpenRouter model catalogue or choose a compatible model manually."
+          : "NOVA could not find an available connected provider with a usable model. Check the saved provider connections and retry.",
       ),
       { statusCode: 503, retryable: true },
     );

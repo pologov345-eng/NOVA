@@ -61,6 +61,23 @@ function normalizedProfileUrl(value: string): string {
   return value.trim().replace(/\/+$/, "");
 }
 
+function formatOpenRouterUsd(value: number): string {
+  return new Intl.NumberFormat("ru-RU", {
+    style: "currency",
+    currency: "USD",
+    maximumFractionDigits: 4,
+  }).format(value);
+}
+
+function formatOpenRouterResetPeriod(value: string): string {
+  switch (value) {
+    case "daily": return "ежедневно";
+    case "weekly": return "еженедельно";
+    case "monthly": return "ежемесячно";
+    default: return value;
+  }
+}
+
 function createApiProfileId(): string {
   return typeof crypto !== "undefined" && "randomUUID" in crypto
     ? crypto.randomUUID()
@@ -270,6 +287,13 @@ export function ModelTab({
   const [isConnectingKilo, setIsConnectingKilo] = useState(false);
   const [kiloOAuthStatus, setKiloOAuthStatus] = useState<string | null>(null);
   const [isDisconnectingKilo, setIsDisconnectingKilo] = useState(false);
+  const openRouterFreeRequests = openRouterKeyLimits?.freeModelDailyRequests;
+  const openRouterFreeRemaining = openRouterFreeRequests
+    ? openRouterFreeRequests.remaining ??
+      (typeof openRouterFreeRequests.used === "number" && typeof openRouterFreeRequests.limit === "number"
+        ? Math.max(0, openRouterFreeRequests.limit - openRouterFreeRequests.used)
+        : undefined)
+    : undefined;
 
   const [isCheckingLocalCliHost, setIsCheckingLocalCliHost] = useState(
     !localCliHostObservation,
@@ -1301,25 +1325,46 @@ export function ModelTab({
             {openRouterKeyLimits && (
               <div role="status" className="nova-provider-feedback space-y-1">
                 {typeof openRouterKeyLimits.usage === "number" ? (
-                  <p>Расход по этому ключу за всё время: {new Intl.NumberFormat("ru-RU", { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(openRouterKeyLimits.usage)}.</p>
+                  <p>Расход по этому ключу за всё время: {formatOpenRouterUsd(openRouterKeyLimits.usage)}.</p>
+                ) : null}
+                {typeof openRouterKeyLimits.usageDaily === "number" ? (
+                  <p>Сегодня (UTC): {formatOpenRouterUsd(openRouterKeyLimits.usageDaily)}.</p>
+                ) : null}
+                {typeof openRouterKeyLimits.usageWeekly === "number" ? (
+                  <p>Эта неделя (UTC, с понедельника): {formatOpenRouterUsd(openRouterKeyLimits.usageWeekly)}.</p>
+                ) : null}
+                {typeof openRouterKeyLimits.usageMonthly === "number" ? (
+                  <p>Этот месяц (UTC): {formatOpenRouterUsd(openRouterKeyLimits.usageMonthly)}.</p>
                 ) : null}
                 {typeof openRouterKeyLimits.limit === "number" ? (
                   <p>
-                    Лимит ключа: {new Intl.NumberFormat("ru-RU", { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(openRouterKeyLimits.limit)}
+                    Лимит ключа: {formatOpenRouterUsd(openRouterKeyLimits.limit)}
                     {openRouterKeyLimits.limitRemaining !== undefined && openRouterKeyLimits.limitRemaining !== null
-                      ? `; осталось ${new Intl.NumberFormat("ru-RU", { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(openRouterKeyLimits.limitRemaining)}`
+                      ? `; осталось ${formatOpenRouterUsd(openRouterKeyLimits.limitRemaining)}`
                       : ""}.
-                    {openRouterKeyLimits.limitReset ? ` Период: ${openRouterKeyLimits.limitReset}.` : ""}
+                    {typeof openRouterKeyLimits.limitReset === "string"
+                      ? ` Период: ${formatOpenRouterResetPeriod(openRouterKeyLimits.limitReset)}.`
+                      : openRouterKeyLimits.limitReset === null
+                        ? " Период: без сброса."
+                        : ""}
                   </p>
                 ) : openRouterKeyLimits.limit === null ? (
                   <p>Для ключа не задан лимит расходов. Это не означает, что баланс всего аккаунта не ограничен.</p>
                 ) : null}
                 {typeof openRouterKeyLimits.effectiveBudget?.remainingUsd === "number" ? (
                   <p>
-                    Остаток действующего бюджета: {new Intl.NumberFormat("ru-RU", { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(openRouterKeyLimits.effectiveBudget.remainingUsd)}.
+                    Остаток действующего бюджета: {formatOpenRouterUsd(openRouterKeyLimits.effectiveBudget.remainingUsd)}.
                     {openRouterKeyLimits.effectiveBudget.resetsAt
                       ? ` Сброс: ${new Date(openRouterKeyLimits.effectiveBudget.resetsAt).toLocaleString("ru-RU")}.`
                       : ""}
+                  </p>
+                ) : null}
+                {typeof openRouterFreeRemaining === "number" ? (
+                  <p>
+                    Бесплатные модели сегодня (UTC): осталось {openRouterFreeRemaining}
+                    {typeof openRouterFreeRequests?.limit === "number"
+                      ? ` из ${openRouterFreeRequests.limit}`
+                      : ""} запросов.
                   </p>
                 ) : null}
                 <p className="text-xs">
