@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   API_PROVIDER_PRESETS,
+  CLOUDFLARE_WORKERS_AI_BASE_URL_TEMPLATE,
   defaultModelForApiType,
   inferModelTaskFromPrompt,
   recommendModel,
