@@ -163,6 +163,19 @@ const DEFAULT_VERSION_PATHS: Record<ApiType, string> = {
   google: "/v1beta",
 };
 
+export interface ApiModelMetadata {
+  id: string;
+  inputModalities?: readonly string[];
+  outputModalities?: readonly string[];
+  supportedParameters?: readonly string[];
+  contextLength?: number;
+  pricing?: {
+    prompt?: string;
+    completion?: string;
+    request?: string;
+  };
+}
+
 export type ModelTask = "general" | "coding" | "reasoning" | "fast";
 
 export function inferModelTaskFromPrompt(prompt: string): ModelTask {
@@ -424,6 +437,22 @@ export function resolveBaseURL(url: string, apiType: ApiType): string {
   return cleaned + DEFAULT_VERSION_PATHS[apiType];
 }
 
+/** True only for the official OpenRouter API hosts and API path. */
+export function isOpenRouterBaseUrl(apiType: ApiType, apiBaseUrl: string): boolean {
+  if (apiType !== "openai-compatible") return false;
+  try {
+    const url = new URL(resolveBaseURL(apiBaseUrl, apiType));
+    const pathname = url.pathname.endsWith("/") ? url.pathname.slice(0, -1) : url.pathname;
+    return (
+      url.protocol === "https:" &&
+      ["openrouter.ai", "eu.openrouter.ai", "us.openrouter.ai"].includes(url.hostname.toLowerCase()) &&
+      pathname === "/api/v1"
+    );
+  } catch {
+    return false;
+  }
+}
+
 function isOllamaEndpoint(apiBaseUrl: string): boolean {
   try {
     const url = new URL(apiBaseUrl);
@@ -436,6 +465,124 @@ function isOllamaEndpoint(apiBaseUrl: string): boolean {
   }
 }
 
+function readBoundedStringArray(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const items = new Set<string>();
+  for (const candidate of value) {
+    if (typeof candidate !== "string") continue;
+    const normalized = candidate.trim().toLowerCase();
+    if (!normalized || normalized.length > 64) continue;
+    items.add(normalized);
+    if (items.size >= 64) break;
+  }
+  return [...items];
+}
+
+function readModalities(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  if (value.length === 0 || value.every((candidate) => typeof candidate === "string")) {
+    return readBoundedStringArray(value);
+  }
+  const items = new Set<string>();
+  for (const candidate of value) {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) continue;
+    const type = (candidate as Record<string, unknown>).type;
+    if (typeof type !== "string") continue;
+    const normalized = type.trim().toLowerCase();
+    if (normalized && normalized.length <= 32) items.add(normalized);
+    if (items.size >= 16) break;
+  }
+  return [...items];
+}
+
+function readParameterNames(value: unknown): string[] | undefined {
+  const direct = readBoundedStringArray(value);
+  if (direct) return direct;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  return Object.keys(value).map((key) => key.trim().toLowerCase())
+    .filter((key) => key.length > 0 && key.length <= 64).slice(0, 64);
+}
+
+function readDecimalString(value: unknown): string | undefined {
+  if (typeof value !== "string" && typeof value !== "number") return undefined;
+  const serialized = String(value).trim();
+  return serialized.length <= 32 && /^-?(?:\d+(?:\.\d*)?|\.\d+)$/.test(serialized)
+    ? serialized
+    : undefined;
+}
+
+/** Parse only documented OpenRouter model metadata; missing fields remain unknown. */
+export function parseOpenRouterModelCatalog(payload: unknown): ApiModelMetadata[] {
+  const result: ApiModelMetadata[] = [];
+  const seen = new Set<string>();
+  for (const item of readModelArray(payload, "data")) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const record = item as Record<string, unknown>;
+    const id = normalizeModelId(record.id);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+
+    const architecture =
+      record.architecture && typeof record.architecture === "object" && !Array.isArray(record.architecture)
+        ? record.architecture as Record<string, unknown>
+        : {};
+    const inputModalities =
+      readModalities(architecture.input_modalities) ?? readModalities(record.input_modalities);
+    const outputModalities =
+      readModalities(architecture.output_modalities) ?? readModalities(record.output_modalities);
+    const supportedParameters = readParameterNames(record.supported_parameters);
+    const contextLength =
+      typeof record.context_length === "number" &&
+      Number.isSafeInteger(record.context_length) &&
+      record.context_length > 0 &&
+      record.context_length <= 100_000_000
+        ? record.context_length
+        : undefined;
+    const rawPricing =
+      record.pricing && typeof record.pricing === "object" && !Array.isArray(record.pricing)
+        ? record.pricing as Record<string, unknown>
+        : {};
+    const prompt = readDecimalString(rawPricing.prompt);
+    const completion = readDecimalString(rawPricing.completion);
+    const request = readDecimalString(rawPricing.request);
+    const pricing = prompt !== undefined || completion !== undefined || request !== undefined
+      ? {
+          ...(prompt !== undefined ? { prompt } : {}),
+          ...(completion !== undefined ? { completion } : {}),
+          ...(request !== undefined ? { request } : {}),
+        }
+      : undefined;
+
+    result.push({
+      id,
+      ...(inputModalities !== undefined ? { inputModalities } : {}),
+      ...(outputModalities !== undefined ? { outputModalities } : {}),
+      ...(supportedParameters !== undefined ? { supportedParameters } : {}),
+      ...(contextLength !== undefined ? { contextLength } : {}),
+      ...(pricing ? { pricing } : {}),
+    });
+    if (result.length >= MODEL_LIST_LIMITS.maxModels) break;
+  }
+  return result;
+}
+
+export async function fetchOpenRouterModelCatalog(
+  apiType: ApiType,
+  apiBaseUrl: string,
+  apiKey: string,
+  signal?: AbortSignal,
+): Promise<ApiModelMetadata[]> {
+  if (!isOpenRouterBaseUrl(apiType, apiBaseUrl)) return [];
+  if (!apiKey.trim()) throw new Error("OpenRouter requires an API key to read the account model catalogue.");
+  const baseURL = resolveBaseURL(apiBaseUrl, apiType);
+  const payload = await fetchJsonWithTimeout(
+    baseURL + "/models/user",
+    { headers: { Authorization: "Bearer " + apiKey } },
+    signal,
+  );
+  return parseOpenRouterModelCatalog(payload);
+}
+
 export async function fetchModelList(
   apiType: ApiType,
   apiBaseUrl: string,
@@ -443,6 +590,10 @@ export async function fetchModelList(
   signal?: AbortSignal,
 ): Promise<string[]> {
   const baseURL = resolveBaseURL(apiBaseUrl, apiType);
+
+  if (isOpenRouterBaseUrl(apiType, apiBaseUrl)) {
+    return (await fetchOpenRouterModelCatalog(apiType, apiBaseUrl, apiKey, signal)).map((model) => model.id);
+  }
 
   if (apiType === "openai-compatible" && isCloudflareWorkersAIBaseUrl(apiBaseUrl)) {
     const accountId = getCloudflareWorkersAIAccountId(apiBaseUrl);

@@ -1,6 +1,8 @@
 import {
   API_PROVIDER_PRESETS,
   fetchModelList,
+  fetchOpenRouterModelCatalog,
+  isOpenRouterBaseUrl,
   inferModelTaskFromPrompt,
   isApiKeyOptional,
   recommendModel,
@@ -159,6 +161,20 @@ type FetchModels = (
   signal?: AbortSignal,
 ) => Promise<string[]>;
 
+type FetchModelCapabilities = (
+  apiType: ApiType,
+  apiBaseUrl: string,
+  apiKey: string,
+  signal?: AbortSignal,
+) => Promise<ApiModelMetadata[]>;
+
+export interface ProviderRouteRequirements {
+  /** Input modalities that must be explicitly present in the provider catalogue. */
+  inputModalities?: readonly string[];
+  /** Request parameters (for example, tools) that must be explicitly advertised. */
+  requiredParameters?: readonly string[];
+}
+
 const MODEL_CATALOG_TTL_MS = 3 * 60 * 1000;
 const MAX_CACHED_CATALOGS = 64;
 const MAX_ROUTABLE_CONNECTIONS = 12;
@@ -194,6 +210,7 @@ async function mapWithConcurrency<T, R>(
 // The catalogue cache is memory-only. API secrets are part of the cache key,
 // but are never written to settings, localStorage, logs, or diagnostics.
 const modelCatalogCache = new Map<string, { models: string[]; expiresAt: number }>();
+const modelCapabilitiesCache = new Map<string, { models: ApiModelMetadata[]; expiresAt: number }>();
 
 function normalizedBaseUrl(value: string): string {
   return value.trim().replace(/\/+$/, "").toLowerCase();
@@ -362,6 +379,53 @@ export function getRoutableProviderConnections(
   return result;
 }
 
+async function readModelCapabilities(
+  connection: ApiProviderConnection,
+  fetchCapabilities: FetchModelCapabilities,
+  now: number,
+  signal?: AbortSignal,
+): Promise<ApiModelMetadata[]> {
+  const key = connectionCacheKey(connection);
+  const cached = modelCapabilitiesCache.get(key);
+  if (cached && cached.expiresAt > now) return cached.models;
+
+  const models = await fetchCapabilities(
+    connection.apiType,
+    connection.apiBaseUrl,
+    connection.apiKey,
+    signal,
+  );
+  if (signal?.aborted) {
+    throw new DOMException("The operation was aborted.", "AbortError");
+  }
+
+  modelCapabilitiesCache.set(key, {
+    models: [...models],
+    expiresAt: now + MODEL_CATALOG_TTL_MS,
+  });
+  while (modelCapabilitiesCache.size > MAX_CACHED_CATALOGS) {
+    const oldestKey = modelCapabilitiesCache.keys().next().value;
+    if (!oldestKey) break;
+    modelCapabilitiesCache.delete(oldestKey);
+  }
+  return models;
+}
+
+function modelMeetsRequirements(
+  model: ApiModelMetadata,
+  requirements: ProviderRouteRequirements,
+): boolean {
+  const requiredInputs = requirements.inputModalities ?? [];
+  const requiredParameters = requirements.requiredParameters ?? [];
+  if (requiredInputs.some((modality) => !model.inputModalities?.includes(modality))) {
+    return false;
+  }
+  if (requiredParameters.some((parameter) => !model.supportedParameters?.includes(parameter))) {
+    return false;
+  }
+  return true;
+}
+
 async function readModelCatalog(
   connection: ApiProviderConnection,
   fetchModels: FetchModels,
@@ -403,10 +467,17 @@ export async function selectProviderForTask(input: {
   prompt: string;
   signal?: AbortSignal;
   fetchModels?: FetchModels;
+  fetchModelCapabilities?: FetchModelCapabilities;
+  requirements?: ProviderRouteRequirements;
   resolveKiloOAuthAccessToken?: () => Promise<string>;
   now?: () => number;
 }): Promise<ProviderRouteSelection | null> {
   const { settings, prompt, signal } = input;
+  const requirements = input.requirements;
+  const hasRequirements = Boolean(
+    (requirements?.inputModalities?.length ?? 0) > 0 ||
+    (requirements?.requiredParameters?.length ?? 0) > 0,
+  );
   const task = inferModelTaskFromPrompt(prompt);
   const connections = getRoutableProviderConnections(settings);
   const active = connections.find((connection) => connection.source === "active");
@@ -510,8 +581,31 @@ export async function selectProviderForTask(input: {
       let catalogAvailable = false;
       let catalogRequestFailed = false;
       let catalogFailureKind: ProviderConnectionFailureKind | null = null;
+      const capabilityCatalogRequired =
+        hasRequirements && isOpenRouterBaseUrl(resolvedConnection.apiType, resolvedConnection.apiBaseUrl);
 
-      if (supportsModelCatalog(resolvedConnection.apiType, resolvedConnection.apiBaseUrl)) {
+      if (capabilityCatalogRequired) {
+        try {
+          const fetchCapabilities = input.fetchModelCapabilities ?? fetchOpenRouterModelCatalog;
+          const metadata = await readModelCapabilities(resolvedConnection, fetchCapabilities, now, signal);
+          models = metadata.filter((model) => modelMeetsRequirements(model, requirements ?? {})).map((model) => model.id);
+          catalogAvailable = models.length > 0;
+          if (!catalogAvailable) {
+            // An absent capability field is unknown, not proof of support.
+            excludeProvider(connection, "no_compatible_model");
+            return null;
+          }
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          catalogFailureKind = providerCatalogFailureKind(error);
+          if (catalogFailureKind === "auth") {
+            recordProviderConnectionFailure(connection, "auth", now);
+            excludeProvider(connection, "authentication", "auth");
+            return null;
+          }
+          catalogRequestFailed = true;
+        }
+      } else if (supportsModelCatalog(resolvedConnection.apiType, resolvedConnection.apiBaseUrl)) {
         try {
           models = await readModelCatalog(resolvedConnection, fetchModels, now, signal);
           catalogAvailable = models.length > 0;
@@ -535,7 +629,7 @@ export async function selectProviderForTask(input: {
       // as an automatic destination. The active connection may still use its
       // explicitly configured model when the catalogue endpoint itself is
       // unavailable (for example, an unsupported /models route).
-      if (catalogRequestFailed && connection.source === "profile") {
+      if (catalogRequestFailed && (connection.source === "profile" || capabilityCatalogRequired)) {
         excludeProvider(
           connection,
           "catalogue_unavailable",
@@ -609,4 +703,5 @@ export async function selectProviderForTask(input: {
 /** Clears the in-memory catalogue cache (used by tests and explicit reset flows). */
 export function clearProviderModelCatalogCache(): void {
   modelCatalogCache.clear();
+  modelCapabilitiesCache.clear();
 }

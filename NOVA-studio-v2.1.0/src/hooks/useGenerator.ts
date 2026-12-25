@@ -4267,6 +4267,20 @@ export function useGenerator({
             ? await selectProviderForTask({
                 settings: currentAISettings,
                 prompt: content,
+                requirements: {
+                  inputModalities: Array.from(new Set(
+                    resolvedAttachments.flatMap((attachment) =>
+                      attachment.type === "image"
+                        ? ["image"]
+                        : attachment.mimeType.toLowerCase() === "application/pdf"
+                          ? ["file"]
+                          : [],
+                    ),
+                  )),
+                  // NOVA is an agent runtime: OpenRouter routes must explicitly
+                  // advertise the function/tool parameter before being selected.
+                  requiredParameters: ["tools"],
+                },
                 signal: providerSelectionController.signal,
               })
             : null;

@@ -8,7 +8,7 @@ import {
   selectProviderForTask,
 } from "./provider-router";
 import type { ProviderRouterSettings } from "./provider-router";
-import type { ApiType } from "./provider-config";
+import type { ApiModelMetadata, ApiType } from "./provider-config";
 
 function createSettings(
   overrides: Partial<ProviderRouterSettings> = {},
@@ -57,6 +57,68 @@ describe("provider task router", () => {
     }));
 
     expect(connections[0]?.name).toBe("Cloudflare Workers AI");
+  });
+
+  it("requires OpenRouter to explicitly advertise image and tool support before routing", async () => {
+    const settings = createSettings({
+      apiType: "openai-compatible",
+      apiBaseUrl: "https://openrouter.ai/api",
+      apiKey: "openrouter-secret",
+      model: "openrouter/auto",
+      apiProfiles: [],
+    });
+    const fetchModels = vi.fn(async () => ["should-not-be-requested"]);
+    const fetchModelCapabilities = vi.fn(async (): Promise<ApiModelMetadata[]> => [
+      {
+        id: "meta-llama/llama-3.3-70b",
+        inputModalities: ["text"],
+        supportedParameters: ["tools"],
+      },
+      {
+        id: "anthropic/claude-sonnet-4",
+        inputModalities: ["text", "image"],
+        supportedParameters: [],
+      },
+      {
+        id: "openai/gpt-4.1-mini",
+        inputModalities: ["text", "image"],
+        supportedParameters: ["tools"],
+      },
+    ]);
+
+    const route = await selectProviderForTask({
+      settings,
+      prompt: "Посмотри на скриншот и исправь интерфейс",
+      requirements: {
+        inputModalities: ["image"],
+        requiredParameters: ["tools"],
+      },
+      fetchModels,
+      fetchModelCapabilities,
+    });
+
+    expect(route?.model).toBe("openai/gpt-4.1-mini");
+    expect(fetchModelCapabilities).toHaveBeenCalledOnce();
+    expect(fetchModels).not.toHaveBeenCalled();
+  });
+
+  it("does not treat missing OpenRouter capability metadata as support", async () => {
+    const settings = createSettings({
+      apiType: "openai-compatible",
+      apiBaseUrl: "https://openrouter.ai/api",
+      apiKey: "openrouter-secret",
+      model: "openrouter/auto",
+      apiProfiles: [],
+    });
+
+    await expect(selectProviderForTask({
+      settings,
+      prompt: "Обработай приложенное изображение",
+      requirements: { inputModalities: ["image"] },
+      fetchModelCapabilities: vi.fn(async (): Promise<ApiModelMetadata[]> => [
+        { id: "vendor/model-with-undocumented-capabilities" },
+      ]),
+    })).rejects.toThrow("could not find an available connected provider");
   });
 
   it("resolves a Kilo OAuth credential before routing without an API key in settings", async () => {

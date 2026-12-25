@@ -10,6 +10,8 @@ import {
   testModelConnection,
   DEFAULT_OPENAI_MODEL,
   fetchModelList,
+  fetchOpenRouterModelCatalog,
+  isOpenRouterBaseUrl,
   isApiKeyOptional,
   MODEL_LIST_LIMITS,
   resolveBaseURL,
@@ -145,6 +147,81 @@ describe("provider config helpers", () => {
     expect(supportsModelCatalog("openai-compatible", CLOUDFLARE_WORKERS_AI_BASE_URL_TEMPLATE)).toBe(false);
     expect(supportsModelCatalog("openai-compatible", baseUrl)).toBe(true);
     expect(buildCloudflareWorkersAIBaseUrl("not-an-account-id")).toBe(CLOUDFLARE_WORKERS_AI_BASE_URL_TEMPLATE);
+  });
+
+  it("uses OpenRouter's authenticated user catalogue and parses verified model capabilities", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+      data: [
+        {
+          id: "openai/gpt-4.1",
+          architecture: { input_modalities: ["text", "image"], output_modalities: ["text"] },
+          supported_parameters: ["tools", "reasoning"],
+          context_length: 1047576,
+          pricing: { prompt: "0.000002", completion: "0.000008" },
+        },
+        {
+          id: "openrouter/auto",
+          architecture: { input_modalities: ["text"] },
+          supported_parameters: ["tools"],
+          pricing: { prompt: "-1", completion: "-1" },
+        },
+        { id: "vendor/unknown-capabilities" },
+        { id: "openai/gpt-4.1", architecture: { input_modalities: ["text"] } },
+      ],
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    expect(isOpenRouterBaseUrl("openai-compatible", "https://openrouter.ai/api")).toBe(true);
+    expect(isOpenRouterBaseUrl("openai-compatible", "https://eu.openrouter.ai/api/v1/")).toBe(true);
+    expect(isOpenRouterBaseUrl("openai-compatible", "https://openrouter.ai.evil.example/api")).toBe(false);
+    expect(isOpenRouterBaseUrl("openai", "https://openrouter.ai/api")).toBe(false);
+
+    await expect(fetchOpenRouterModelCatalog(
+      "openai-compatible",
+      "https://openrouter.ai/api",
+      "openrouter-user-token",
+    )).resolves.toEqual([
+      {
+        id: "openai/gpt-4.1",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        supportedParameters: ["tools", "reasoning"],
+        contextLength: 1047576,
+        pricing: { prompt: "0.000002", completion: "0.000008" },
+      },
+      {
+        id: "openrouter/auto",
+        inputModalities: ["text"],
+        supportedParameters: ["tools"],
+        pricing: { prompt: "-1", completion: "-1" },
+      },
+      { id: "vendor/unknown-capabilities" },
+    ]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://openrouter.ai/api/v1/models/user",
+      expect.objectContaining({
+        headers: { Authorization: "Bearer openrouter-user-token" },
+        signal: expect.any(AbortSignal),
+      }),
+    );
+  });
+
+  it("uses the OpenRouter account-scoped model list for the normal model picker", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+      data: [{ id: "openai/gpt-4.1", architecture: { input_modalities: ["text"] } }],
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(fetchModelList(
+      "openai-compatible",
+      "https://openrouter.ai/api",
+      "openrouter-user-token",
+    )).resolves.toEqual(["openai/gpt-4.1"]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://openrouter.ai/api/v1/models/user",
+      expect.objectContaining({
+        headers: { Authorization: "Bearer openrouter-user-token" },
+      }),
+    );
   });
 
   it("discovers Cloudflare Workers AI text-generation model slugs, not internal UUIDs", async () => {
