@@ -4,7 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useEffect, type ReactNode } from "react";
 import type { Conversation } from "../types";
-import { useTaskJournalStore, waitForTaskJournalHydration } from "../store/task-journal";
+import { useTaskJournalStore, waitForTaskJournalHydration, type JournalTask } from "../store/task-journal";
 import { StudioShell } from "./StudioShell";
 
 vi.mock("./mcp/McpPanel", () => ({
@@ -34,6 +34,7 @@ function renderShell(
   chat: ReactNode = <div>Полноэкранный чат</div>,
   onStartWorkTask: (prompt: string) => Promise<void> = vi.fn().mockResolvedValue(undefined),
   isGenerating = false,
+  onContinueTask?: (task: JournalTask) => Promise<void>,
 ) {
   return render(
     <StudioShell
@@ -43,6 +44,7 @@ function renderShell(
       onOpenProject={vi.fn()}
       onOpenSettings={vi.fn()}
       onStartWorkTask={onStartWorkTask}
+      onContinueTask={onContinueTask}
       isGenerating={isGenerating}
       chat={chat}
       work={<div>Рабочее пространство проекта</div>}
@@ -247,6 +249,42 @@ describe("StudioShell chat-first workspace", () => {
     expect(screen.getByTestId("nova-task-entry-task-agent")).toHaveTextContent("Агент · code-explorer");
     expect(screen.getByTestId("nova-task-entry-task-agent")).toHaveTextContent("Завершена");
     expect(screen.getByTestId("nova-task-entry-task-interrupted")).toHaveTextContent("Прервана");
+  });
+
+  it("offers safe continuation only for interrupted root tasks", () => {
+    const journal = useTaskJournalStore.getState();
+    journal.startTask({
+      id: "task-interrupted",
+      conversationId: savedProject.id,
+      kind: "conversation",
+    });
+    journal.finishTask("task-interrupted", "interrupted");
+    journal.startTask({
+      id: "task-child",
+      conversationId: savedProject.id,
+      kind: "subagent",
+      label: "code-explorer",
+    });
+    journal.finishTask("task-child", "interrupted");
+    journal.startTask({
+      id: "task-done",
+      conversationId: savedProject.id,
+      kind: "conversation",
+    });
+    journal.finishTask("task-done", "completed");
+
+    const onContinueTask = vi.fn().mockResolvedValue(undefined);
+    renderShell(null, { [savedProject.id]: savedProject }, undefined, undefined, false, onContinueTask);
+
+    const resumeButton = screen.getByTestId("nova-task-resume-task-interrupted");
+    expect(resumeButton).toHaveTextContent("Продолжить");
+    expect(screen.queryByTestId("nova-task-resume-task-child")).toBeNull();
+    expect(screen.queryByTestId("nova-task-resume-task-done")).toBeNull();
+
+    fireEvent.click(resumeButton);
+    expect(onContinueTask).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "task-interrupted", conversationId: savedProject.id }),
+    );
   });
 
   it("explains the task history when no tasks have been recorded", () => {

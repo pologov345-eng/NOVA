@@ -388,6 +388,7 @@ interface GenerateRunOptions {
   automaticDesignOriginalRequest?: string;
   automaticDesignReviewActivityId?: string;
   skipAutomaticDesignReview?: boolean;
+  continuedFromTaskId?: string;
   messageOrigin?: NonNullable<Message["metadata"]>["origin"];
   /** Internal currentness binding for a background repair promoted into the
    * foreground. Message/activity updates preserve this source-only token. */
@@ -3455,13 +3456,42 @@ export function useGenerator({
           metadata: { origin: "auto_qa" },
         },
       ]);
+      const recordVerificationFailure = () => {
+        if (!journalTaskId) return;
+        useTaskJournalStore.getState().recordEvent(journalTaskId, {
+          kind: "verification_failed",
+          success: false,
+        });
+        useTaskJournalStore.getState().finishTask(journalTaskId, "needs_attention");
+      };
       try {
-        await generator.generate(AUTO_QA_PROMPT, undefined, {
+        const qaResult = await generator.generate(AUTO_QA_PROMPT, undefined, {
           currentMessageIndex,
         });
+        if (!isCurrentRun()) return false;
+        if (qaResult.aborted) {
+          if (journalTaskId) {
+            useTaskJournalStore.getState().finishTask(journalTaskId, "aborted");
+          }
+          return false;
+        }
+        if (qaResult.maxIterationsReached) {
+          recordVerificationFailure();
+          appendGenerationError(
+            new Error("Automatic QA reached its iteration limit before completing."),
+            { retryable: false },
+          );
+          return false;
+        }
+        if (journalTaskId) {
+          useTaskJournalStore.getState().recordEvent(journalTaskId, {
+            kind: "verification_completed",
+          });
+        }
       } catch (err: any) {
         if (err?.name === "AbortError") throw err;
-        if (!isCurrentRun()) return;
+        if (!isCurrentRun()) return false;
+        recordVerificationFailure();
         console.error("Automatic QA failed:", err);
         appendGenerationError(
           new Error(`Automatic QA failed: ${err?.message || "Unknown error"}`),
@@ -4132,6 +4162,9 @@ export function useGenerator({
         id: logicalRunIdRef.current!,
         conversationId: runConversationId,
         kind: "conversation",
+        ...(options.continuedFromTaskId
+          ? { continuedFromTaskId: options.continuedFromTaskId }
+          : {}),
       });
 
       useInteractiveStore.getState().rejectAllPending("new generation started");
@@ -5382,7 +5415,7 @@ export function useGenerator({
     [settings.apiType, settings.localAgent, settings.model, settings.runtime],
   );
 
-  const continueTask = useCallback(async () => {
+  const continueTask = useCallback(async (continuedFromTaskId?: string) => {
     if (runConversationIdRef.current !== null || recoveryCheckingRef.current)
       return;
     if (
@@ -5434,6 +5467,7 @@ export function useGenerator({
       id: logicalRunIdRef.current!,
       conversationId: runConversationId,
       kind: "conversation",
+      ...(continuedFromTaskId ? { continuedFromTaskId } : {}),
     });
     setRuntimeWaitMessage(null);
     setRunState("preparing");

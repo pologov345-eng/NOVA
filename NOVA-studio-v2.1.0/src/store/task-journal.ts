@@ -13,7 +13,7 @@ export type JournalTaskPhase =
 export type JournalEventKind =
   | "started" | "resumed" | "phase_changed" | "model_selected"
   | "tool_started" | "tool_completed" | "project_changed"
-  | "verification_started" | "verification_passed" | "verification_failed"
+  | "verification_started" | "verification_completed" | "verification_passed" | "verification_failed"
   | "snapshot_saved" | "retry" | "completed" | "failed" | "aborted" | "interrupted" | "needs_attention";
 
 export interface JournalTaskEvent {
@@ -33,6 +33,7 @@ export interface JournalTask {
   label?: string;
   parentTaskId?: string;
   externalId?: string;
+  continuedFromTaskId?: string;
   status: JournalTaskStatus;
   phase: JournalTaskPhase;
   currentTool?: string;
@@ -50,6 +51,7 @@ export interface StartJournalTaskInput {
   label?: string;
   parentTaskId?: string;
   externalId?: string;
+  continuedFromTaskId?: string;
 }
 
 type TaskEventInput = Omit<JournalTaskEvent, "id" | "at">;
@@ -67,7 +69,7 @@ const JOURNAL_PHASES = new Set<JournalTaskPhase>([
 ]);
 const JOURNAL_EVENT_KINDS = new Set<JournalEventKind>([
   "started", "resumed", "phase_changed", "model_selected", "tool_started",
-  "tool_completed", "project_changed", "snapshot_saved", "verification_started", "verification_passed",
+  "tool_completed", "project_changed", "snapshot_saved", "verification_started", "verification_completed", "verification_passed",
   "verification_failed", "retry", "completed", "failed", "aborted",
   "interrupted", "needs_attention",
 ]);
@@ -224,6 +226,7 @@ export function sanitizePersistedTasks(value: unknown): Record<string, JournalTa
     const label = sanitizeTaskLabel(raw.label);
     const parentTaskId = safeStoredIdentifier(raw.parentTaskId);
     const externalId = safeStoredIdentifier(raw.externalId);
+    const continuedFromTaskId = safeStoredIdentifier(raw.continuedFromTaskId);
     const currentTool = sanitizeToolName(raw.currentTool);
     const lastSnapshotId = safeStoredIdentifier(raw.lastSnapshotId);
     const finishedAt = raw.finishedAt === undefined
@@ -237,6 +240,7 @@ export function sanitizePersistedTasks(value: unknown): Record<string, JournalTa
       ...(label ? { label } : {}),
       ...(parentTaskId ? { parentTaskId } : {}),
       ...(externalId ? { externalId } : {}),
+      ...(continuedFromTaskId ? { continuedFromTaskId } : {}),
       status: raw.status as JournalTaskStatus,
       phase: raw.phase as JournalTaskPhase,
       ...(currentTool ? { currentTool } : {}),
@@ -281,6 +285,9 @@ export const useTaskJournalStore = create<TaskJournalState>()(
           ...(label ? { label } : {}),
           ...(input.parentTaskId ? { parentTaskId: input.parentTaskId } : {}),
           ...(input.externalId ? { externalId: input.externalId } : {}),
+          ...(safeStoredIdentifier(input.continuedFromTaskId)
+            ? { continuedFromTaskId: safeStoredIdentifier(input.continuedFromTaskId)! }
+            : {}),
           status: "running",
           phase: "preparing",
           startedAt: now,
@@ -303,6 +310,9 @@ export const useTaskJournalStore = create<TaskJournalState>()(
         const label = sanitizeTaskLabel(input.label) ?? sanitizeTaskLabel(existing.label);
         const parentTaskId = input.parentTaskId ?? existing.parentTaskId;
         const externalId = input.externalId ?? existing.externalId;
+        const continuedFromTaskId =
+          safeStoredIdentifier(input.continuedFromTaskId) ??
+          safeStoredIdentifier(existing.continuedFromTaskId);
         const resumed: JournalTask = {
           id: existing.id,
           conversationId: input.conversationId,
@@ -310,6 +320,7 @@ export const useTaskJournalStore = create<TaskJournalState>()(
           ...(label ? { label } : {}),
           ...(parentTaskId ? { parentTaskId } : {}),
           ...(externalId ? { externalId } : {}),
+          ...(continuedFromTaskId ? { continuedFromTaskId } : {}),
           ...(safeStoredIdentifier(existing.lastSnapshotId)
             ? { lastSnapshotId: safeStoredIdentifier(existing.lastSnapshotId)! }
             : {}),

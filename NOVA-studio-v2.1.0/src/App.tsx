@@ -16,6 +16,9 @@ import { useTheme } from "./hooks/useTheme";
 import { useGlobalShortcuts } from "./hooks/useGlobalShortcuts";
 import { useCommandPaletteActions } from "./hooks/useCommandPaletteActions";
 import { useConversationStore } from "./store/conversation";
+import { useSnapshotStore } from "./store/snapshot";
+import { useTaskJournalStore, waitForTaskJournalHydration, type JournalTask } from "./store/task-journal";
+import { buildTaskContinuationPrompt } from "./lib/ai/task-continuation";
 import { useSettingsStore } from "./store/settings";
 import { useProjectTemplateLibraryUi } from "./store/project-template-library-ui";
 import { useT } from "./i18n";
@@ -436,6 +439,7 @@ export default function App() {
       options?: {
         forcedSkillIds?: string[];
         designSelection?: DesignSelectionContext;
+        continuedFromTaskId?: string;
       },
     ) => {
       const state = useConversationStore.getState();
@@ -594,6 +598,53 @@ export default function App() {
       await generate(prompt, attachments, runOptions);
     },
     [commitDesignSystemForConversation, generate, generateUtilityText],
+  );
+
+  const handleContinueTask = useCallback(
+    async (task: JournalTask) => {
+      if (isGenerating || task.kind !== "conversation") return;
+      await waitForTaskJournalHydration();
+      const savedTask = useTaskJournalStore.getState().tasks[task.id];
+      if (
+        !savedTask ||
+        savedTask.kind !== "conversation" ||
+        !["interrupted", "needs_attention", "failed", "aborted"].includes(savedTask.status)
+      ) return;
+
+      const project = useConversationStore.getState().conversations[savedTask.conversationId];
+      if (!project || project.archived) return;
+
+      switchConversation(savedTask.conversationId);
+      if (project.workspaceMode === "design") {
+        await continueTask(savedTask.id);
+        return;
+      }
+
+      const snapshotStore = useSnapshotStore.getState();
+      if (!snapshotStore._hasHydrated) {
+        await useSnapshotStore.persist.rehydrate();
+      }
+      const latestTask = useTaskJournalStore.getState().tasks[savedTask.id];
+      if (
+        !latestTask ||
+        latestTask.updatedAt !== savedTask.updatedAt ||
+        !["interrupted", "needs_attention", "failed", "aborted"].includes(latestTask.status)
+      ) return;
+      const latestProject = useConversationStore.getState().conversations[latestTask.conversationId];
+      if (!latestProject || latestProject.archived) return;
+
+      const snapshotAvailable = Boolean(
+        latestTask.lastSnapshotId &&
+        useSnapshotStore.getState()
+          .getSnapshots(latestTask.conversationId)
+          .some((snapshot) => snapshot.id === latestTask.lastSnapshotId),
+      );
+      const continuationPrompt = buildTaskContinuationPrompt(latestTask, snapshotAvailable);
+      await handleGenerate(continuationPrompt, undefined, {
+        continuedFromTaskId: savedTask.id,
+      });
+    },
+    [continueTask, handleGenerate, isGenerating, switchConversation],
   );
 
   const handleCompileDesignSystem = useCallback(
@@ -770,6 +821,7 @@ export default function App() {
         onOpenProject={switchConversation}
         onOpenSettings={() => setIsSettingsOpen(true)}
         onStartWorkTask={(prompt) => handleGenerate(prompt)}
+        onContinueTask={handleContinueTask}
         isGenerating={isGenerating}
         chat={chatInterface}
         work={projectWorkspace}

@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_TITLE, useConversationStore } from "../store/conversation";
 import { useSnapshotStore } from "../store/snapshot";
 import { useInteractiveStore } from "../store/interactive";
+import { useTaskJournalStore, waitForTaskJournalHydration } from "../store/task-journal";
 import { useSettingsStore } from "../store/settings";
 import { createSkillActiveContext } from "../lib/skills/active-context";
 import type { Message, ProjectFiles, GenerateResult } from "../lib/ai/generator-types";
@@ -14,6 +15,7 @@ import { useGenerator } from "./useGenerator";
 
 const generateSmartTitle = vi.hoisted(() => vi.fn());
 const createOpenAIGeneratorMock = vi.hoisted(() => vi.fn());
+const generateBackendMock = vi.hoisted(() => vi.fn());
 const isSkillsAvailableMock = vi.hoisted(() => vi.fn(() => true));
 const prepareForcedSkillsMock = vi.hoisted(() => vi.fn(async (_ids: string[]) => []));
 const getSkillRegistryMock = vi.hoisted(() => vi.fn(async () => ({
@@ -91,7 +93,7 @@ function createLifecycleTestBackend(initialFiles: ProjectFiles = {}) {
     setCustomTools: (_tools: ToolSet) => {},
     abort: () => {},
     retry: async () => result(),
-    generate: async () => result(),
+    generate: async (prompt?: string) => generateBackendMock(prompt, result()),
   };
 }
 
@@ -104,7 +106,11 @@ function deferred() {
 }
 
 describe("useGenerator optimistic request lifecycle", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await waitForTaskJournalHydration();
+    useTaskJournalStore.setState({ tasks: {}, _hasHydrated: true });
+    generateBackendMock.mockReset();
+    generateBackendMock.mockImplementation((_prompt: string | undefined, defaultResult: GenerateResult) => defaultResult);
     generateSmartTitle.mockReset();
     generateSmartTitle.mockResolvedValue("First request title");
     isSkillsAvailableMock.mockReturnValue(true);
@@ -129,6 +135,10 @@ describe("useGenerator optimistic request lifecycle", () => {
         apiBaseUrl: "https://api.openai.com",
         model: "gpt-4.1",
         modelSelectionMode: "manual",
+      },
+      system: {
+        ...useSettingsStore.getState().system,
+        autoQaEnabled: false,
       },
     });
     useConversationStore.setState({
@@ -159,6 +169,101 @@ describe("useGenerator optimistic request lifecycle", () => {
       return { ...generator, isGenerating };
     });
   }
+
+  it("marks the task as needing attention when automatic QA fails", async () => {
+    const state = useConversationStore.getState();
+    const conversationId = state.createConversation();
+    state.setFiles({ "src/App.tsx": "export default function App() { return null; }" });
+    useSettingsStore.setState({
+      system: { ...useSettingsStore.getState().system, autoQaEnabled: true },
+    });
+    generateBackendMock.mockImplementation((prompt: string | undefined, defaultResult: GenerateResult) => {
+      if (prompt?.startsWith("Automatic QA round:")) {
+        throw new Error("QA service unavailable");
+      }
+      return defaultResult;
+    });
+
+    const hook = renderGenerator();
+    await act(async () => {
+      await hook.result.current.generate("Build the project");
+    });
+
+    const task = useTaskJournalStore.getState().getTasksForConversation(conversationId)[0];
+    expect(task.status).toBe("needs_attention");
+    expect(task.phase).toBe("verifying");
+    expect(task.events.map((event) => event.kind)).toContain("verification_started");
+    expect(task.events.map((event) => event.kind)).toContain("verification_failed");
+  });
+
+  it("keeps the task requiring attention when automatic QA reaches its iteration limit", async () => {
+    const state = useConversationStore.getState();
+    const conversationId = state.createConversation();
+    state.setFiles({ "src/App.tsx": "export default function App() { return null; }" });
+    useSettingsStore.setState({
+      system: { ...useSettingsStore.getState().system, autoQaEnabled: true },
+    });
+    generateBackendMock.mockImplementation((prompt: string | undefined, defaultResult: GenerateResult) => {
+      if (prompt?.startsWith("Automatic QA round:")) {
+        return { ...defaultResult, maxIterationsReached: true };
+      }
+      return defaultResult;
+    });
+
+    const hook = renderGenerator();
+    await act(async () => {
+      await hook.result.current.generate("Build the project");
+    });
+
+    const task = useTaskJournalStore.getState().getTasksForConversation(conversationId)[0];
+    expect(task.status).toBe("needs_attention");
+    expect(task.events.map((event) => event.kind)).toContain("verification_failed");
+  });
+
+  it("records automatic QA completion without claiming every check passed", async () => {
+    const state = useConversationStore.getState();
+    const conversationId = state.createConversation();
+    state.setFiles({ "src/App.tsx": "export default function App() { return null; }" });
+    useSettingsStore.setState({
+      system: { ...useSettingsStore.getState().system, autoQaEnabled: true },
+    });
+
+    const hook = renderGenerator();
+    await act(async () => {
+      await hook.result.current.generate("Build the project");
+    });
+
+    const task = useTaskJournalStore.getState().getTasksForConversation(conversationId)[0];
+    expect(task.status).toBe("completed");
+    expect(task.events.map((event) => event.kind)).toContain("verification_completed");
+    expect(task.events.map((event) => event.kind)).not.toContain("verification_passed");
+  });
+
+  it("starts a fresh task linked to the interrupted attempt instead of reusing its identity", async () => {
+    const conversationId = useConversationStore.getState().createConversation();
+    const previousTaskId = "previous-attempt";
+    useTaskJournalStore.getState().startTask({
+      id: previousTaskId,
+      conversationId,
+      kind: "conversation",
+    });
+    useTaskJournalStore.getState().finishTask(previousTaskId, "interrupted");
+
+    const hook = renderGenerator();
+    await act(async () => {
+      await hook.result.current.generate(
+        "Continue the interrupted project safely.",
+        undefined,
+        { continuedFromTaskId: previousTaskId },
+      );
+    });
+
+    const tasks = useTaskJournalStore.getState().getTasksForConversation(conversationId);
+    const continued = tasks.find((task) => task.continuedFromTaskId === previousTaskId);
+    expect(continued).toBeDefined();
+    expect(continued?.id).not.toBe(previousTaskId);
+    expect(continued?.status).toBe("completed");
+  });
 
   it("discards request preparation after a checkout within the same project", async () => {
     const state = useConversationStore.getState();

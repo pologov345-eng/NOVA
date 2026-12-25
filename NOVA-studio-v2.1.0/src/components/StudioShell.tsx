@@ -9,7 +9,7 @@ import {
   formatProjectWorkExecutionPrompt,
 } from "../lib/ai/project-work-context";
 import { useMemoryStore } from "../store/memory";
-import { useTaskJournalStore } from "../store/task-journal";
+import { useTaskJournalStore, type JournalTask } from "../store/task-journal";
 import { McpPanel } from "./mcp/McpPanel";
 import { SkillsPanel } from "./skills/SkillsPanel";
 import "./studio-shell.css";
@@ -51,6 +51,7 @@ interface StudioShellProps {
   onOpenProject: (id: string) => void;
   onOpenSettings: () => void;
   onStartWorkTask: (prompt: string) => Promise<void>;
+  onContinueTask?: (task: JournalTask) => Promise<void>;
   isGenerating: boolean;
   chat: ReactNode;
   work: ReactNode;
@@ -162,6 +163,7 @@ export function StudioShell({
   onOpenProject,
   onOpenSettings,
   onStartWorkTask,
+  onContinueTask,
   isGenerating,
   chat,
   work,
@@ -492,30 +494,48 @@ export function StudioShell({
                       if (!project) return null;
                       const title = task.kind === "subagent"
                         ? `Агент · ${task.label || "Подзадача"}`
-                        : projectTitle(project);
+                        : task.continuedFromTaskId
+                          ? `Продолжение · ${projectTitle(project)}`
+                          : projectTitle(project);
                       const detail = `${TASK_PHASE_LABELS[task.phase]}${task.currentTool ? ` · ${task.currentTool}` : ""}`;
                       const status = TASK_STATUS_LABELS[task.status];
+                      const canContinue =
+                        task.kind === "conversation" &&
+                        ["interrupted", "needs_attention", "failed", "aborted"].includes(task.status);
                       return (
-                        <button
-                          key={task.id}
-                          type="button"
-                          className="nova-task-entry"
-                          data-status={task.status}
-                          data-testid={`nova-task-entry-${task.id}`}
-                          aria-label={`${title} — ${status}`}
-                          onClick={() => openProject(task.conversationId)}
-                        >
-                          <span className="nova-task-icon" aria-hidden="true"><Bot size={16} /></span>
-                          <span className="nova-task-copy">
-                            <strong>{title}</strong>
-                            <small>{detail}</small>
-                          </span>
-                          <span className="nova-task-meta">
-                            <span className="nova-task-status">{status}</span>
-                            <small>{projectDate(task.updatedAt)}</small>
-                          </span>
-                          <ChevronRight className="nova-task-chevron" size={15} aria-hidden="true" />
-                        </button>
+                        <div key={task.id} className="nova-task-entry-wrap">
+                          <button
+                            type="button"
+                            className="nova-task-entry"
+                            data-status={task.status}
+                            data-testid={`nova-task-entry-${task.id}`}
+                            aria-label={`${title} — ${status}`}
+                            onClick={() => openProject(task.conversationId)}
+                          >
+                            <span className="nova-task-icon" aria-hidden="true"><Bot size={16} /></span>
+                            <span className="nova-task-copy">
+                              <strong>{title}</strong>
+                              <small>{detail}</small>
+                            </span>
+                            <span className="nova-task-meta">
+                              <span className="nova-task-status">{status}</span>
+                              <small>{projectDate(task.updatedAt)}</small>
+                            </span>
+                            <ChevronRight className="nova-task-chevron" size={15} aria-hidden="true" />
+                          </button>
+                          {canContinue && onContinueTask && (
+                            <button
+                              type="button"
+                              className="nova-task-resume"
+                              data-testid={`nova-task-resume-${task.id}`}
+                              aria-label={`Продолжить задачу: ${title}`}
+                              disabled={isGenerating}
+                              onClick={() => void onContinueTask(task)}
+                            >
+                              Продолжить
+                            </button>
+                          )}
+                        </div>
                       );
                     })}
                   </div>

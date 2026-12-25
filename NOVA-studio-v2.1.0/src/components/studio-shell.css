@@ -580,3 +580,31 @@
   .nova-task-meta small { display: none; }
   .nova-task-status { font-size: 8px; }
 }
+
+
+.nova-task-entry-wrap {
+  display: flex;
+  align-items: stretch;
+  gap: 7px;
+  min-width: 0;
+}
+.nova-task-entry-wrap .nova-task-entry { flex: 1 1 auto; min-width: 0; }
+.nova-task-resume {
+  flex: 0 0 auto;
+  align-self: stretch;
+  padding: 0 12px;
+  border: 1px solid #485b3f;
+  border-radius: 8px;
+  background: #222820;
+  color: #b7dc9f;
+  font-size: 9px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.nova-task-resume:hover:not(:disabled) { border-color: #789267; background: #293326; }
+.nova-task-resume:focus-visible { outline: 2px solid #b7dc9f; outline-offset: 2px; }
+.nova-task-resume:disabled { opacity: .45; cursor: not-allowed; }
+@media (max-width: 560px) {
+  .nova-task-entry-wrap { gap: 5px; }
+  .nova-task-resume { padding: 0 8px; font-size: 8px; }
+}

@@ -104,6 +104,7 @@ describe("persistent task journal", () => {
         updatedAt: 2,
         finishedAt: 2,
         lastSnapshotId: "snapshot-validated",
+        continuedFromTaskId: "previous-task",
         prompt: "PRIVATE PROMPT",
         apiKey: "PRIVATE KEY",
         events: [{
@@ -130,6 +131,7 @@ describe("persistent task journal", () => {
 
     expect(Object.keys(sanitized)).toEqual(["task-good"]);
     expect(sanitized["task-good"].lastSnapshotId).toBe("snapshot-validated");
+    expect(sanitized["task-good"].continuedFromTaskId).toBe("previous-task");
     expect(sanitized["task-good"].events[0]).toMatchObject({
       kind: "tool_completed",
       toolName: "run_tests",
@@ -148,6 +150,37 @@ describe("persistent task journal", () => {
     const task = useTaskJournalStore.getState().tasks["task-bounded"];
     expect(task.events).toHaveLength(120);
     expect(task.events.at(-1)?.kind).toBe("retry");
+  });
+
+  it("records verification completion as a distinct event", () => {
+    const store = useTaskJournalStore.getState();
+    store.startTask({
+      id: "task-verification",
+      conversationId: "conversation-1",
+      kind: "conversation",
+    });
+    store.setPhase("task-verification", "verifying");
+    store.recordEvent("task-verification", { kind: "verification_started" });
+    store.recordEvent("task-verification", { kind: "verification_completed" });
+    store.finishTask("task-verification", "completed");
+
+    const task = useTaskJournalStore.getState().tasks["task-verification"];
+    expect(task.status).toBe("completed");
+    expect(task.events.map((event) => event.kind)).toContain("verification_completed");
+    expect(task.events.map((event) => event.kind)).not.toContain("verification_passed");
+  });
+
+  it("records the parent when a new continuation task is started", () => {
+    const store = useTaskJournalStore.getState();
+    store.startTask({
+      id: "task-child",
+      conversationId: "conversation-1",
+      kind: "conversation",
+      continuedFromTaskId: "task-parent",
+    });
+    const task = useTaskJournalStore.getState().tasks["task-child"];
+    expect(task.continuedFromTaskId).toBe("task-parent");
+    expect(task.id).not.toBe(task.continuedFromTaskId);
   });
 
   it("preserves the latest verified snapshot reference when a task is resumed", () => {
