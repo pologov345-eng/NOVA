@@ -12,6 +12,9 @@ import {
   isApiKeyOptional,
   MODEL_LIST_LIMITS,
   resolveBaseURL,
+  buildCloudflareWorkersAIBaseUrl,
+  getCloudflareWorkersAIAccountId,
+  isCloudflareWorkersAIBaseUrl,
   supportsModelCatalog,
 } from "./provider-config";
 
@@ -96,6 +99,22 @@ describe("provider config helpers", () => {
     });
     expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "fireworks")?.baseUrl).toBe("https://api.fireworks.ai/inference/v1");
     expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "nvidia-nim")?.baseUrl).toBe("https://integrate.api.nvidia.com/v1");
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "arena")).toMatchObject({
+      baseUrl: "https://api.arena.ai/v1",
+      apiKeyUrl: "https://platform.arena.ai/dashboard/keys",
+      defaultModel: "arena-auto",
+    });
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "cerebras")?.baseUrl).toBe("https://api.cerebras.ai/v1");
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "chutes")).toMatchObject({
+      baseUrl: "https://llm.chutes.ai/v1",
+      apiKeyUrl: "https://chutes.ai/account/access/",
+    });
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "cohere")).toMatchObject({
+      baseUrl: "https://api.cohere.ai/compatibility/v1",
+      apiKeyUrl: "https://dashboard.cohere.com/api-keys",
+    });
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "opencode-console")?.baseUrl).toBe("https://opencode.ai/inference/openai/v1");
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "cloudflare-workers-ai")?.baseUrl).toBe(CLOUDFLARE_WORKERS_AI_BASE_URL_TEMPLATE);
     expect(API_PROVIDER_PRESETS.some((preset) => preset.baseUrl.includes("YOUR_ACCOUNT_ID"))).toBe(false);
   });
 
@@ -105,6 +124,58 @@ describe("provider config helpers", () => {
       expect(preset).toBeDefined();
       expect(resolveBaseURL(preset!.baseUrl, "openai-compatible")).toBe(preset!.baseUrl);
     }
+  });
+
+  it("builds and validates the Cloudflare Workers AI account-specific URL", () => {
+    const accountId = "023e105f4ecef8ad9ca31a8372d0c353";
+    const baseUrl = buildCloudflareWorkersAIBaseUrl(accountId);
+    expect(baseUrl).toBe(`https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1`);
+    expect(isCloudflareWorkersAIBaseUrl(CLOUDFLARE_WORKERS_AI_BASE_URL_TEMPLATE)).toBe(true);
+    expect(getCloudflareWorkersAIAccountId(CLOUDFLARE_WORKERS_AI_BASE_URL_TEMPLATE)).toBeNull();
+    expect(getCloudflareWorkersAIAccountId(baseUrl)).toBe(accountId);
+    expect(supportsModelCatalog("openai-compatible", CLOUDFLARE_WORKERS_AI_BASE_URL_TEMPLATE)).toBe(false);
+    expect(supportsModelCatalog("openai-compatible", baseUrl)).toBe(true);
+    expect(buildCloudflareWorkersAIBaseUrl("not-an-account-id")).toBe(CLOUDFLARE_WORKERS_AI_BASE_URL_TEMPLATE);
+  });
+
+  it("discovers Cloudflare Workers AI text-generation model slugs, not internal UUIDs", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+      result: [
+        { id: "internal-uuid", name: "@cf/meta/llama-3.1-8b-instruct", task: { name: "Text Generation" } },
+        { id: "another-uuid", name: "@cf/qwen/qwen3.8-27b", task: { name: "Text Generation" } },
+      ],
+      success: true,
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const accountId = "023e105f4ecef8ad9ca31a8372d0c353";
+    await expect(fetchModelList(
+      "openai-compatible",
+      buildCloudflareWorkersAIBaseUrl(accountId),
+      "cloudflare-token",
+    )).resolves.toEqual(["@cf/meta/llama-3.1-8b-instruct", "@cf/qwen/qwen3.8-27b"]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/models/search?per_page=100&page=1&task=Text%20Generation&hide_experimental=true`,
+      expect.objectContaining({ headers: { Authorization: "Bearer cloudflare-token" } }),
+    );
+  });
+
+  it("discovers Cohere models from its native model catalogue while using the compatibility inference URL", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+      models: [
+        { name: "command-a-plus-05-2026", endpoints: ["chat"] },
+        { name: "command-r7b-12-2024", endpoints: ["chat"] },
+      ],
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(fetchModelList(
+      "openai-compatible",
+      "https://api.cohere.ai/compatibility/v1",
+      "cohere-token",
+    )).resolves.toEqual(["command-a-plus-05-2026", "command-r7b-12-2024"]);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.cohere.ai/v1/models?endpoint=chat&page_size=1000",
+      expect.objectContaining({ headers: { Authorization: "Bearer cohere-token" } }),
+    );
   });
 
   it("uses manual model entry for Alibaba Model Studio endpoints", () => {

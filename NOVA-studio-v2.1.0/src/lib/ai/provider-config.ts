@@ -23,6 +23,8 @@ export interface ApiProviderPreset {
   setupUrl?: string;
   /** Official catalogue where local models can be discovered. */
   modelLibraryUrl?: string;
+  /** A concise provider-specific setup note displayed below the preset. */
+  hint?: string;
 }
 
 /** Provider catalogue shown to people; endpoint details stay in advanced settings. */
@@ -51,9 +53,50 @@ export const API_PROVIDER_PRESETS: readonly ApiProviderPreset[] = [
   { id: "together", label: "Together AI", baseUrl: "https://api.together.ai/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://api.together.ai/settings/projects/~current/api-keys" },
   { id: "fireworks", label: "Fireworks AI", baseUrl: "https://api.fireworks.ai/inference/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://app.fireworks.ai/api-keys" },
   { id: "nvidia-nim", label: "NVIDIA NIM", baseUrl: "https://integrate.api.nvidia.com/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://build.nvidia.com/explore/discover?api-key=true" },
+  { id: "arena", label: "Arena API", baseUrl: "https://api.arena.ai/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://platform.arena.ai/dashboard/keys", defaultModel: "arena-auto", hint: "Arena Auto выбирает модель внутри Arena. Прямые модели и запросы тарифицируются по балансу рабочего пространства." },
+  { id: "cerebras", label: "Cerebras", baseUrl: "https://api.cerebras.ai/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://cloud.cerebras.ai/platform", hint: "NOVA проверит доступные модели и фактический ответ. Пробные лимиты зависят от аккаунта." },
+  { id: "chutes", label: "Chutes", baseUrl: "https://llm.chutes.ai/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://chutes.ai/account/access/", hint: "Для ключа нужен scope на вызов моделей; облачный инференс требует доступных кредитов." },
+  { id: "cohere", label: "Cohere", baseUrl: "https://api.cohere.ai/compatibility/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://dashboard.cohere.com/api-keys", hint: "Используется OpenAI-совместимый endpoint Cohere; каталог моделей запрашивается через официальный /v1/models." },
+  { id: "cloudflare-workers-ai", label: "Cloudflare Workers AI", baseUrl: "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://dash.cloudflare.com/profile/api-tokens", hint: "Кроме API-токена нужен 32-значный Account ID и разрешение Workers AI Read или Workers AI Metadata Read." },
+  { id: "opencode-console", label: "OpenCode Console", baseUrl: "https://opencode.ai/inference/openai/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://opencode.ai/console", hint: "В NOVA доступны модели, разрешённые внешнему API-ключу. Бесплатные модели OpenCode могут быть доступны только внутри самого OpenCode." },
   { id: "ollama", label: "Ollama", baseUrl: "http://localhost:11434", apiType: "openai-compatible", category: "local", setupUrl: "https://ollama.com/download", modelLibraryUrl: "https://ollama.com/library" },
   { id: "lm-studio", label: "LM Studio", baseUrl: "http://localhost:1234/v1", apiType: "openai-compatible", category: "local", setupUrl: "https://lmstudio.ai/download", modelLibraryUrl: "https://lmstudio.ai/models" },
 ];
+
+export const CLOUDFLARE_WORKERS_AI_BASE_URL_TEMPLATE =
+  "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1";
+
+export function buildCloudflareWorkersAIBaseUrl(accountId: string): string {
+  const normalized = accountId.trim();
+  if (!/^[a-f0-9]{32}$/i.test(normalized)) {
+    return CLOUDFLARE_WORKERS_AI_BASE_URL_TEMPLATE;
+  }
+  return `https://api.cloudflare.com/client/v4/accounts/${normalized}/ai/v1`;
+}
+
+export function getCloudflareWorkersAIAccountId(apiBaseUrl: string): string | null {
+  try {
+    const url = new URL(apiBaseUrl);
+    const match = /^\/client\/v4\/accounts\/([a-f0-9]{32})\/ai\/v1\/?$/i.exec(url.pathname);
+    if (url.protocol !== "https:" || url.hostname.toLowerCase() !== "api.cloudflare.com" || !match) {
+      return null;
+    }
+    return match[1];
+  } catch {
+    return null;
+  }
+}
+
+export function isCloudflareWorkersAIBaseUrl(apiBaseUrl: string): boolean {
+  try {
+    const url = new URL(apiBaseUrl);
+    return url.protocol === "https:" &&
+      url.hostname.toLowerCase() === "api.cloudflare.com" &&
+      /^\/client\/v4\/accounts\/(?:\{account_id\}|[a-f0-9]{32})\/ai\/v1\/?$/i.test(url.pathname);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Local OpenAI-compatible servers commonly run without authentication.
@@ -85,6 +128,9 @@ export function supportsModelCatalog(apiType: ApiType, apiBaseUrl: string): bool
   if (apiType !== "openai-compatible") return true;
   try {
     const hostname = new URL(apiBaseUrl).hostname.toLowerCase();
+    if (hostname === "api.cloudflare.com" && isCloudflareWorkersAIBaseUrl(apiBaseUrl)) {
+      return Boolean(getCloudflareWorkersAIAccountId(apiBaseUrl));
+    }
     return !(
       hostname === "dashscope.aliyuncs.com" ||
       hostname === "dashscope-intl.aliyuncs.com" ||
@@ -278,7 +324,7 @@ function finalizeModelIds(values: unknown[]): string[] {
   return Array.from(out).sort();
 }
 
-function readModelArray(payload: unknown, key: "data" | "models"): unknown[] {
+function readModelArray(payload: unknown, key: "data" | "models" | "result"): unknown[] {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     return [];
   }
@@ -394,6 +440,36 @@ export async function fetchModelList(
   signal?: AbortSignal,
 ): Promise<string[]> {
   const baseURL = resolveBaseURL(apiBaseUrl, apiType);
+
+  if (apiType === "openai-compatible" && isCloudflareWorkersAIBaseUrl(apiBaseUrl)) {
+    const accountId = getCloudflareWorkersAIAccountId(apiBaseUrl);
+    if (!accountId) throw new Error("Cloudflare Account ID must be 32 hexadecimal characters.");
+    const json = await fetchJsonWithTimeout(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/models/search?per_page=100&page=1&task=Text%20Generation&hide_experimental=true`,
+      { headers: { Authorization: `Bearer ${apiKey}` } },
+      signal,
+    );
+    return finalizeModelIds(
+      readModelArray(json, "result").map((model) => readModelId(model, "name")),
+    );
+  }
+
+  if (apiType === "openai-compatible") {
+    const url = new URL(baseURL);
+    if (
+      url.hostname.toLowerCase() === "api.cohere.ai" &&
+      /\/compatibility\/v1\/?$/i.test(url.pathname)
+    ) {
+      const json = await fetchJsonWithTimeout(
+        `${url.origin}/v1/models?endpoint=chat&page_size=1000`,
+        { headers: { Authorization: `Bearer ${apiKey}` } },
+        signal,
+      );
+      return finalizeModelIds(
+        readModelArray(json, "models").map((model) => readModelId(model, "name")),
+      );
+    }
+  }
 
   switch (apiType) {
     case "openai-compatible":
