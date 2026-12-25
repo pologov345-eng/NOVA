@@ -77,7 +77,7 @@ describe("provider task router", () => {
     expect(connections[0]?.name).toBe("Cloudflare Workers AI");
   });
 
-  it("routes DeepInfra chat models for agent tasks when the catalogue advertises the chat tag", async () => {
+  it("prefers the compatible DeepInfra chat model with the larger catalogue context", async () => {
     const settings = createSettings({
       apiType: "openai-compatible",
       apiBaseUrl: "https://api.deepinfra.com/v1/openai",
@@ -110,7 +110,7 @@ describe("provider task router", () => {
 
     expect(route).toMatchObject({
       connection: { id: "active", apiType: "openai-compatible" },
-      model: "meta-llama/Meta-Llama-4-Scout-17B-16E-Instruct",
+      model: "deepseek-ai/DeepSeek-V4.1-Flash",
       method: "automatic",
     });
     expect(fetchModelCapabilities).toHaveBeenCalledOnce();
