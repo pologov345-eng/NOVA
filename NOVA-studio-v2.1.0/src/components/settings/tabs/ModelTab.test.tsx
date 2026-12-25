@@ -650,6 +650,23 @@ describe("ModelTab local-agent capability", () => {
     expect(screen.getByText(/Подключение работает:/)).toBeInTheDocument();
   });
 
+  it("offers Kilo personal access token setup as well as desktop OAuth", async () => {
+    const user = userEvent.setup();
+    useSettingsStore.setState({ localCliObservationCache: hostCache("unsupported") });
+    function StatefulModelTab() {
+      const [formData, updateFormData] = useState<AISettings>(aiDefaults);
+      return <ModelTab formData={formData} setFormData={updateFormData} />;
+    }
+    render(<TooltipProvider><StatefulModelTab /></TooltipProvider>);
+
+    await user.click(screen.getByRole("combobox", { name: "Провайдер" }));
+    await user.click(screen.getByRole("option", { name: "Kilo" }));
+
+    expect(screen.getByLabelText("Ключ API")).toBeVisible();
+    expect(screen.getByRole("link", { name: /API-ключ/i })).toHaveAttribute("href", "https://app.kilo.ai/profile");
+    expect(screen.getByTestId("kilo-oauth")).toHaveTextContent("Kilo OAuth");
+  });
+
   it("requires a Cloudflare Account ID and exposes the key input directly", async () => {
     const user = userEvent.setup();
     useSettingsStore.setState({

@@ -102,6 +102,11 @@ describe("provider config helpers", () => {
       apiKeyUrl: "https://api.together.ai/settings/projects/~current/api-keys",
     });
     expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "fireworks")?.baseUrl).toBe("https://api.fireworks.ai/inference/v1");
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "deepinfra")).toMatchObject({
+      baseUrl: "https://api.deepinfra.com/v1/openai",
+      apiKeyUrl: "https://deepinfra.com/dash/keys",
+    });
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "together")?.hint).toMatch(/покупк.*кредитов/i);
     expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "nvidia-nim")?.baseUrl).toBe("https://integrate.api.nvidia.com/v1");
     expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "arena")).toMatchObject({
       baseUrl: "https://api.arena.ai/v1",
@@ -123,7 +128,7 @@ describe("provider config helpers", () => {
   });
 
   it("keeps all hosted provider endpoints intact when resolving the API base URL", () => {
-    for (const id of ["sambanova", "zai", "qwen-model-studio", "kilo", "zro-moonmath", "huggingface", "together", "fireworks", "nvidia-nim"] as const) {
+    for (const id of ["sambanova", "zai", "qwen-model-studio", "kilo", "zro-moonmath", "huggingface", "together", "fireworks", "deepinfra", "nvidia-nim"] as const) {
       const preset = API_PROVIDER_PRESETS.find((item) => item.id === id);
       expect(preset).toBeDefined();
       expect(resolveBaseURL(preset!.baseUrl, "openai-compatible")).toBe(preset!.baseUrl);
