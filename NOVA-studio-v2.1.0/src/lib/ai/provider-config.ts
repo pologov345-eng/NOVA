@@ -480,6 +480,25 @@ export function isOpenRouterBaseUrl(apiType: ApiType, apiBaseUrl: string): boole
   }
 }
 
+/** True only for Anthropic's official public model catalogue endpoint. */
+export function isAnthropicBaseUrl(apiType: ApiType, apiBaseUrl: string): boolean {
+  if (apiType !== "anthropic") return false;
+  try {
+    const url = new URL(resolveBaseURL(apiBaseUrl, apiType));
+    const pathname = url.pathname.endsWith("/") ? url.pathname.slice(0, -1) : url.pathname;
+    return url.protocol === "https:" &&
+      url.hostname.toLowerCase() === "api.anthropic.com" &&
+      pathname === "/v1";
+  } catch {
+    return false;
+  }
+}
+
+/** Providers with an official, per-model capability catalogue we can trust. */
+export function supportsModelCapabilityCatalog(apiType: ApiType, apiBaseUrl: string): boolean {
+  return isOpenRouterBaseUrl(apiType, apiBaseUrl) || isAnthropicBaseUrl(apiType, apiBaseUrl);
+}
+
 function isOllamaEndpoint(apiBaseUrl: string): boolean {
   try {
     const url = new URL(apiBaseUrl);
@@ -700,6 +719,111 @@ export async function fetchOpenRouterModelCatalog(
     signal,
   );
   return parseOpenRouterModelCatalog(payload);
+}
+
+function hasAnthropicModelCapability(
+  capabilities: Record<string, unknown>,
+  name: string,
+): boolean {
+  const value = capabilities[name];
+  return Boolean(
+    value &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    (value as Record<string, unknown>).supported === true,
+  );
+}
+
+/** Parse only documented Anthropic model fields; absent capability flags remain unknown. */
+export function parseAnthropicModelCatalog(payload: unknown): ApiModelMetadata[] {
+  const result: ApiModelMetadata[] = [];
+  const seen = new Set<string>();
+  for (const item of readModelArray(payload, "data")) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const record = item as Record<string, unknown>;
+    if (record.lifecycle === "retired") continue;
+    const id = normalizeModelId(record.id);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+
+    const capabilities =
+      record.capabilities && typeof record.capabilities === "object" && !Array.isArray(record.capabilities)
+        ? record.capabilities as Record<string, unknown>
+        : {};
+    const inputModalities: string[] = [];
+    if (hasAnthropicModelCapability(capabilities, "image_input")) inputModalities.push("image");
+    // The chat attachment pipeline marks PDF documents as "file".
+    if (hasAnthropicModelCapability(capabilities, "pdf_input")) inputModalities.push("file");
+
+    // The Messages API documents client-side tool loops for all Claude models.
+    // This is an API-level guarantee, not an inference from model names.
+    const supportedParameters = ["tools"];
+    if (hasAnthropicModelCapability(capabilities, "structured_outputs")) {
+      supportedParameters.push("structured_outputs");
+    }
+    if (hasAnthropicModelCapability(capabilities, "thinking")) {
+      supportedParameters.push("reasoning");
+    }
+
+    const maxInputTokens = record.max_input_tokens;
+    const contextLength =
+      typeof maxInputTokens === "number" &&
+      Number.isSafeInteger(maxInputTokens) &&
+      maxInputTokens > 0 &&
+      maxInputTokens <= 100_000_000
+        ? maxInputTokens
+        : undefined;
+
+    result.push({
+      id,
+      ...(inputModalities.length > 0 ? { inputModalities } : {}),
+      supportedParameters,
+      ...(contextLength !== undefined ? { contextLength } : {}),
+    });
+    if (result.length >= MODEL_LIST_LIMITS.maxModels) break;
+  }
+  return result;
+}
+
+/** Read the official Anthropic model catalogue and its documented per-model capabilities. */
+export async function fetchAnthropicModelCatalog(
+  apiType: ApiType,
+  apiBaseUrl: string,
+  apiKey: string,
+  signal?: AbortSignal,
+): Promise<ApiModelMetadata[]> {
+  if (!isAnthropicBaseUrl(apiType, apiBaseUrl)) return [];
+  const key = apiKey.trim();
+  if (!key) throw new Error("Anthropic requires an API key to read the model catalogue.");
+  const baseURL = resolveBaseURL(apiBaseUrl, apiType);
+  const payload = await fetchJsonWithTimeout(
+    `${baseURL}/models?limit=${MODEL_LIST_LIMITS.maxModels}`,
+    {
+      headers: {
+        "x-api-key": key,
+        "anthropic-version": "2026-10-21",
+        "anthropic-dangerous-direct-browser-access": "true",
+      },
+    },
+    signal,
+  );
+  return parseAnthropicModelCatalog(payload);
+}
+
+/** Shared capability-catalog entry point used by automatic provider routing. */
+export async function fetchProviderModelCapabilities(
+  apiType: ApiType,
+  apiBaseUrl: string,
+  apiKey: string,
+  signal?: AbortSignal,
+): Promise<ApiModelMetadata[]> {
+  if (isOpenRouterBaseUrl(apiType, apiBaseUrl)) {
+    return fetchOpenRouterModelCatalog(apiType, apiBaseUrl, apiKey, signal);
+  }
+  if (isAnthropicBaseUrl(apiType, apiBaseUrl)) {
+    return fetchAnthropicModelCatalog(apiType, apiBaseUrl, apiKey, signal);
+  }
+  return [];
 }
 
 export async function fetchModelList(

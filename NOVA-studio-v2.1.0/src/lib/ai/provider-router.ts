@@ -1,8 +1,8 @@
 import {
   API_PROVIDER_PRESETS,
   fetchModelList,
-  fetchOpenRouterModelCatalog,
-  isOpenRouterBaseUrl,
+  fetchProviderModelCapabilities,
+  supportsModelCapabilityCatalog,
   inferModelTaskFromPrompt,
   isApiKeyOptional,
   recommendModel,
@@ -553,7 +553,7 @@ export async function selectProviderForTask(input: {
   const connectionsToEvaluate = healthyConnections;
   const capabilityRoutingActive =
     hasRequirements && connections.some((connection) =>
-      isOpenRouterBaseUrl(connection.apiType, connection.apiBaseUrl),
+      supportsModelCapabilityCatalog(connection.apiType, connection.apiBaseUrl),
     );
 
   const evaluated = await mapWithConcurrency(
@@ -562,7 +562,7 @@ export async function selectProviderForTask(input: {
     signal,
     async (connection, index) => {
       const connectionHasCapabilityCatalog =
-        hasRequirements && isOpenRouterBaseUrl(connection.apiType, connection.apiBaseUrl);
+        hasRequirements && supportsModelCapabilityCatalog(connection.apiType, connection.apiBaseUrl);
       if (capabilityRoutingActive && !connectionHasCapabilityCatalog) {
         // Do not bypass an explicit capability requirement by silently routing
         // to a provider whose model metadata cannot verify the requested feature.
@@ -598,7 +598,7 @@ export async function selectProviderForTask(input: {
 
       if (capabilityCatalogRequired) {
         try {
-          const fetchCapabilities = input.fetchModelCapabilities ?? fetchOpenRouterModelCatalog;
+          const fetchCapabilities = input.fetchModelCapabilities ?? fetchProviderModelCapabilities;
           const metadata = await readModelCapabilities(resolvedConnection, fetchCapabilities, now, signal);
           models = metadata.filter((model) => modelMeetsRequirements(model, requirements ?? {})).map((model) => model.id);
           catalogAvailable = models.length > 0;
@@ -697,7 +697,7 @@ export async function selectProviderForTask(input: {
     throw Object.assign(
       new Error(
         capabilityCheckUnavailable
-          ? "NOVA could not verify an OpenRouter model that supports the required input modality and tools. Refresh the OpenRouter model catalogue or choose a compatible model manually."
+          ? "NOVA could not verify a connected model that supports the required input modality and tools. Refresh the provider model catalogue or choose a compatible model manually."
           : "NOVA could not find an available connected provider with a usable model. Check the saved provider connections and retry.",
       ),
       { statusCode: 503, retryable: true },

@@ -11,6 +11,10 @@ import {
   DEFAULT_OPENAI_MODEL,
   fetchModelList,
   fetchOpenRouterModelCatalog,
+  fetchAnthropicModelCatalog,
+  parseAnthropicModelCatalog,
+  isAnthropicBaseUrl,
+  supportsModelCapabilityCatalog,
   fetchOpenRouterKeyLimits,
   parseOpenRouterKeyLimits,
   isOpenRouterBaseUrl,
@@ -534,6 +538,110 @@ describe("provider config helpers", () => {
     expect(capturedHeaders.get("x-api-key")).toBe("secret");
     expect(capturedHeaders.get("anthropic-version")).toBe("2023-06-01");
     expect(capturedHeaders.get("anthropic-dangerous-direct-browser-access")).toBe("true");
+  });
+
+  it("reads explicit Anthropic model capabilities and leaves unsupported fields unknown", () => {
+    const models = parseAnthropicModelCatalog({
+      data: [
+        {
+          id: "claude-opus-5-5",
+          lifecycle: "active",
+          max_input_tokens: 200000,
+          capabilities: {
+            image_input: { supported: true },
+            pdf_input: { supported: true },
+            structured_outputs: { supported: true },
+            thinking: { supported: true },
+          },
+        },
+        {
+          id: "claude-haiku-5",
+          lifecycle: "active",
+          max_input_tokens: 100000,
+          capabilities: {
+            image_input: { supported: false },
+            pdf_input: { supported: false },
+            structured_outputs: { supported: false },
+            thinking: { supported: false },
+          },
+        },
+        {
+          id: "retired-claude",
+          lifecycle: "retired",
+          capabilities: { image_input: { supported: true } },
+        },
+      ],
+    });
+
+    expect(models).toEqual([
+      {
+        id: "claude-opus-5-5",
+        inputModalities: ["image", "file"],
+        supportedParameters: ["tools", "structured_outputs", "reasoning"],
+        contextLength: 200000,
+      },
+      {
+        id: "claude-haiku-5",
+        supportedParameters: ["tools"],
+        contextLength: 100000,
+      },
+    ]);
+  });
+
+  it("fetches Anthropic capabilities only from the official endpoint", async () => {
+    expect(isAnthropicBaseUrl("anthropic", "https://api.anthropic.com")).toBe(true);
+    expect(isAnthropicBaseUrl("anthropic", "https://api.anthropic.com/v1/")).toBe(true);
+    expect(isAnthropicBaseUrl("openai-compatible", "https://api.anthropic.com")).toBe(false);
+    expect(isAnthropicBaseUrl("anthropic", "https://api.anthropic.com.evil.example")).toBe(false);
+    expect(isAnthropicBaseUrl("anthropic", "http://api.anthropic.com")).toBe(false);
+    expect(isAnthropicBaseUrl("anthropic", "https://anthropic.example.com")).toBe(false);
+    expect(supportsModelCapabilityCatalog("anthropic", "https://api.anthropic.com")).toBe(true);
+    expect(supportsModelCapabilityCatalog("anthropic", "https://anthropic.example.com")).toBe(false);
+
+    let capturedUrl = "";
+    let capturedHeaders = new Headers();
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedHeaders = new Headers(init?.headers);
+      return Response.json({
+        data: [{
+          id: "claude-opus-5-5",
+          lifecycle: "active",
+          max_input_tokens: 200000,
+          capabilities: {
+            image_input: { supported: true },
+            pdf_input: { supported: true },
+          },
+        }],
+      });
+    }));
+
+    await expect(fetchAnthropicModelCatalog(
+      "anthropic",
+      "https://api.anthropic.com",
+      "anthropic-private-key",
+    )).resolves.toEqual([{
+      id: "claude-opus-5-5",
+      inputModalities: ["image", "file"],
+      supportedParameters: ["tools"],
+      contextLength: 200000,
+    }]);
+
+    expect(capturedUrl).toBe("https://api.anthropic.com/v1/models?limit=200");
+    expect(capturedHeaders.get("x-api-key")).toBe("anthropic-private-key");
+    expect(capturedHeaders.get("anthropic-version")).toBe("2026-10-21");
+    expect(capturedHeaders.get("anthropic-dangerous-direct-browser-access")).toBe("true");
+  });
+
+  it("does not call non-Anthropic hosts through the capability adapter", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(fetchAnthropicModelCatalog(
+      "anthropic",
+      "https://api.anthropic.com.evil.example",
+      "key",
+    )).resolves.toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("bounds and deduplicates OpenAI-compatible model ids", async () => {

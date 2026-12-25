@@ -102,6 +102,68 @@ describe("provider task router", () => {
     expect(fetchModels).not.toHaveBeenCalled();
   });
 
+  it("routes image and PDF requests to Anthropic when its official catalogue verifies support", async () => {
+    const settings = createSettings({
+      apiType: "anthropic",
+      apiBaseUrl: "https://api.anthropic.com",
+      apiKey: "anthropic-secret",
+      model: "claude-opus-5-5",
+      apiProfiles: [],
+    });
+    const fetchModels = vi.fn();
+    const fetchModelCapabilities = vi.fn(async (): Promise<ApiModelMetadata[]> => [
+      {
+        id: "claude-opus-5-5",
+        inputModalities: ["image", "file"],
+        supportedParameters: ["tools", "reasoning"],
+        contextLength: 200000,
+      },
+    ]);
+
+    const route = await selectProviderForTask({
+      settings,
+      prompt: "Изучи PDF и скриншот, затем исправь проект",
+      requirements: {
+        inputModalities: ["image", "file"],
+        requiredParameters: ["tools"],
+      },
+      fetchModels,
+      fetchModelCapabilities,
+    });
+
+    expect(route).toMatchObject({
+      connection: { id: "active", apiType: "anthropic" },
+      model: "claude-opus-5-5",
+      method: "automatic",
+    });
+    expect(fetchModelCapabilities).toHaveBeenCalledOnce();
+    expect(fetchModelCapabilities).toHaveBeenCalledWith(
+      "anthropic",
+      "https://api.anthropic.com",
+      "anthropic-secret",
+      undefined,
+    );
+    expect(fetchModels).not.toHaveBeenCalled();
+  });
+
+  it("does not route Anthropic models whose catalogue does not confirm image support", async () => {
+    const settings = createSettings({
+      apiType: "anthropic",
+      apiBaseUrl: "https://api.anthropic.com",
+      apiKey: "anthropic-secret",
+      model: "claude-haiku-5",
+      apiProfiles: [],
+    });
+    await expect(selectProviderForTask({
+      settings,
+      prompt: "Посмотри на изображение",
+      requirements: { inputModalities: ["image"], requiredParameters: ["tools"] },
+      fetchModelCapabilities: vi.fn(async (): Promise<ApiModelMetadata[]> => [
+        { id: "claude-haiku-5", supportedParameters: ["tools"] },
+      ]),
+    })).rejects.toThrow("could not verify a connected model");
+  });
+
   it("does not treat missing OpenRouter capability metadata as support", async () => {
     const settings = createSettings({
       apiType: "openai-compatible",
@@ -120,7 +182,7 @@ describe("provider task router", () => {
         { id: "vendor/model-with-undocumented-capabilities" },
       ]),
     })).rejects.toThrow(
-      "could not verify an OpenRouter model that supports the required input modality and tools",
+      "could not verify a connected model that supports the required input modality and tools",
     );
     // A non-OpenRouter profile with unknown capability metadata must not become
     // an unverified fallback when the request uses capability-aware routing.
