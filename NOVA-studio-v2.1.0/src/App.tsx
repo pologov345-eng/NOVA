@@ -769,6 +769,8 @@ export default function App() {
         onCreateProject={createConversation}
         onOpenProject={switchConversation}
         onOpenSettings={() => setIsSettingsOpen(true)}
+        onStartWorkTask={(prompt) => handleGenerate(prompt)}
+        isGenerating={isGenerating}
         chat={chatInterface}
         work={projectWorkspace}
       />

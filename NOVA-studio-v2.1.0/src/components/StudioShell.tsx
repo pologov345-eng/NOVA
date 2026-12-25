@@ -3,7 +3,11 @@ import {
   BookOpen, ChevronDown, Code2, Folder, Home, Plus, Search, Settings2, ShieldCheck, Wrench, X,
 } from "lucide-react";
 import type { Conversation } from "../types";
-import { buildProjectWorkContext, formatProjectWorkContext } from "../lib/ai/project-work-context";
+import {
+  buildProjectWorkContext,
+  formatProjectWorkContext,
+  formatProjectWorkExecutionPrompt,
+} from "../lib/ai/project-work-context";
 import { useMemoryStore } from "../store/memory";
 import { McpPanel } from "./mcp/McpPanel";
 import { SkillsPanel } from "./skills/SkillsPanel";
@@ -26,6 +30,8 @@ interface StudioShellProps {
   onCreateProject: () => string;
   onOpenProject: (id: string) => void;
   onOpenSettings: () => void;
+  onStartWorkTask: (prompt: string) => Promise<void>;
+  isGenerating: boolean;
   chat: ReactNode;
   work: ReactNode;
 }
@@ -67,9 +73,21 @@ function projectDate(timestamp: number): string {
 }
 
 
-function WorkContextHandoff({ context }: { context: ReturnType<typeof buildProjectWorkContext> }) {
+function WorkContextHandoff({
+  context,
+  onStartTask,
+  isGenerating,
+}: {
+  context: ReturnType<typeof buildProjectWorkContext>;
+  onStartTask: (prompt: string) => Promise<void>;
+  isGenerating: boolean;
+}) {
   const [copied, setCopied] = useState(false);
   const formatted = useMemo(() => formatProjectWorkContext(context), [context]);
+  const executionPrompt = useMemo(
+    () => formatProjectWorkExecutionPrompt(context),
+    [context],
+  );
   const copyContext = async () => {
     try {
       await navigator.clipboard.writeText(formatted);
@@ -102,13 +120,31 @@ function WorkContextHandoff({ context }: { context: ReturnType<typeof buildProje
         {context.activeFile && <p><b>Активный файл</b>{context.activeFile}</p>}
         <p><b>Файлы проекта</b>{context.filePaths.length ? context.filePaths.slice(0, 12).join(" · ") : "Файлов пока нет"}</p>
         <small>Передаются текст переписки и имена файлов. Содержимое файлов и ключи доступа в этот блок не включаются.</small>
+        <button
+          type="button"
+          className="nova-work-context-run-button"
+          disabled={!executionPrompt || isGenerating}
+          onClick={() => {
+            if (executionPrompt && !isGenerating) void onStartTask(executionPrompt);
+          }}
+        >
+          {isGenerating ? "NOVA выполняет задачу…" : "Запустить задачу в NOVA"}
+        </button>
       </div>
     </details>
   );
 }
 
 export function StudioShell({
-  activeId, conversations, onCreateProject, onOpenProject, onOpenSettings, chat, work,
+  activeId,
+  conversations,
+  onCreateProject,
+  onOpenProject,
+  onOpenSettings,
+  onStartWorkTask,
+  isGenerating,
+  chat,
+  work,
 }: StudioShellProps) {
   const [page, setPage] = useState<StudioPage>(() => activeId && conversations[activeId] ? "workspace" : "home");
   const [workspaceView, setWorkspaceView] = useState<WorkspaceView>("chat");
@@ -334,7 +370,13 @@ export function StudioShell({
                 style={{ display: workspaceView === "work" ? "block" : "none" }}
                 aria-hidden={workspaceView !== "work"}
               >
-                {workContext && <WorkContextHandoff context={workContext} />}
+                {workContext && (
+                  <WorkContextHandoff
+                    context={workContext}
+                    onStartTask={onStartWorkTask}
+                    isGenerating={isGenerating}
+                  />
+                )}
                 {work}
               </div>
             )}

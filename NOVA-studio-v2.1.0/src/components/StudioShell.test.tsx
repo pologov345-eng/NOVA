@@ -31,6 +31,8 @@ function renderShell(
   activeId: string | null,
   conversations: Record<string, Conversation>,
   chat: ReactNode = <div>Полноэкранный чат</div>,
+  onStartWorkTask: (prompt: string) => Promise<void> = vi.fn().mockResolvedValue(undefined),
+  isGenerating = false,
 ) {
   return render(
     <StudioShell
@@ -39,6 +41,8 @@ function renderShell(
       onCreateProject={() => "new-project"}
       onOpenProject={vi.fn()}
       onOpenSettings={vi.fn()}
+      onStartWorkTask={onStartWorkTask}
+      isGenerating={isGenerating}
       chat={chat}
       work={<div>Рабочее пространство проекта</div>}
     />,
@@ -58,6 +62,8 @@ describe("StudioShell chat-first workspace", () => {
         onCreateProject={() => "new-project"}
         onOpenProject={vi.fn()}
         onOpenSettings={vi.fn()}
+        onStartWorkTask={vi.fn().mockResolvedValue(undefined)}
+        isGenerating={false}
         chat={<div>Полноэкранный чат</div>}
         work={<div>Рабочее пространство проекта</div>}
       />,
@@ -86,6 +92,46 @@ describe("StudioShell chat-first workspace", () => {
     expect(handoff).toHaveTextContent("src/App.tsx");
     expect(handoff).not.toHaveTextContent("secret file contents");
     expect(handoff).toHaveTextContent("Контекст из чата подключён");
+  });
+
+  it("starts the last project task directly from Work mode", () => {
+    const onStartWorkTask = vi.fn().mockResolvedValue(undefined);
+    renderShell(
+      savedProject.id,
+      {
+        [savedProject.id]: {
+          ...savedProject,
+          files: {
+            "src/App.tsx": "secret file contents",
+            "README.md": "# demo",
+          },
+        } as Conversation,
+      },
+      <div>Чат</div>,
+      onStartWorkTask,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Работа" }));
+    fireEvent.click(screen.getByRole("button", { name: "Запустить задачу в NOVA" }));
+
+    expect(onStartWorkTask).toHaveBeenCalledTimes(1);
+    const prompt = onStartWorkTask.mock.calls[0][0];
+    expect(prompt).toContain("Продолжи работу над последним запросом");
+    expect(prompt).toContain("Продолжи разработку проекта");
+    expect(prompt).toContain("src/App.tsx");
+    expect(prompt).not.toContain("secret file contents");
+  });
+
+  it("disables work execution while NOVA is already generating", () => {
+    renderShell(
+      savedProject.id,
+      { [savedProject.id]: savedProject },
+      <div>Чат</div>,
+      vi.fn().mockResolvedValue(undefined),
+      true,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Работа" }));
+    expect(screen.getByRole("button", { name: "NOVA выполняет задачу…" })).toBeDisabled();
   });
 
   it("switches between chat and the actual project workspace", async () => {

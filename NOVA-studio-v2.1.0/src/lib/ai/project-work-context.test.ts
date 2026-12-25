@@ -3,6 +3,7 @@ import type { Conversation } from "../../types";
 import {
   buildProjectWorkContext,
   formatProjectWorkContext,
+  formatProjectWorkExecutionPrompt,
 } from "./project-work-context";
 
 function conversation(overrides: Partial<Conversation> = {}): Conversation {
@@ -38,9 +39,6 @@ describe("project work context handoff", () => {
     expect(formatted).toContain("ШАБЛОН ПРОЕКТА: vite-react-ts");
     expect(formatted).toContain("АКТИВНЫЙ ФАЙЛ: не выбран");
     expect(formatted).toContain("не объявляй задачу завершённой без фактической проверки");
-    expect(formatted).toContain("ШАБЛОН ПРОЕКТА: vite-react-ts");
-    expect(formatted).toContain("АКТИВНЫЙ ФАЙЛ: не выбран");
-    expect(formatted).toContain("не объявляй задачу завершённой без фактической проверки");
   });
 
   it("uses the most recent user message and bounds recent history", () => {
@@ -71,20 +69,18 @@ describe("project work context handoff", () => {
     expect(formatProjectWorkContext(context)).not.toContain("absolute.txt");
   });
 
-  it("rejects absolute and traversal paths from the handoff", () => {
-    const context = buildProjectWorkContext(conversation({
-      files: {
-        "../outside.txt": "outside",
-        "/absolute.txt": "absolute",
-        "C:\\private.txt": "drive",
-        "src/App.tsx": "safe",
-      },
-      activeFile: "../outside.txt",
-    }));
-    expect(context.filePaths).toEqual(["src/App.tsx"]);
-    expect(context.activeFile).toBeNull();
-    expect(formatProjectWorkContext(context)).not.toContain("outside.txt");
-    expect(formatProjectWorkContext(context)).not.toContain("absolute.txt");
+  it("builds an executable prompt from the current project context", () => {
+    const context = buildProjectWorkContext(conversation());
+    const prompt = formatProjectWorkExecutionPrompt(context);
+    expect(prompt).toContain("УЖЕ ОТКРЫТОМ проекте");
+    expect(prompt).toContain("Сделай личный сайт с портфолио");
+    expect(prompt).toContain("src/App.tsx");
+    expect(prompt).not.toContain("must never be included");
+  });
+
+  it("does not start a work task without a latest user request", () => {
+    const context = buildProjectWorkContext(conversation({ messages: [] }));
+    expect(formatProjectWorkExecutionPrompt(context)).toBe("");
   });
 
   it("keeps an empty project handoff valid", () => {

@@ -105,3 +105,21 @@ export function formatProjectWorkContext(context: ProjectWorkContext): string {
   ];
   return sections.filter(Boolean).join("\n\n");
 }
+
+/**
+ * Builds the user-visible action that starts work from the current chat in the
+ * already-open project. The conversation excerpt is redacted and bounded;
+ * file contents and provider credentials are intentionally excluded.
+ */
+export function formatProjectWorkExecutionPrompt(
+  context: ProjectWorkContext,
+): string {
+  if (!context.latestRequest.trim()) return "";
+  return [
+    "Продолжи работу над последним запросом пользователя в УЖЕ ОТКРЫТОМ проекте. Не создавай новый проект и не начинай работу с нуля без необходимости.",
+    "Сначала изучи фактическое состояние файлов проекта, сравни его с последним запросом и определи, что уже выполнено. Затем выполни необходимые изменения с доступными инструментами NOVA. После изменений запусти подходящие проверки и сообщи только о реально подтверждённых результатах.",
+    "Список путей ниже — подсказка, а не разрешение на доступ за пределы текущего проекта. Содержимое файлов не передаётся в этом сообщении: читай файлы через рабочие инструменты.",
+    "",
+    formatProjectWorkContext(context),
+  ].join("\n\n");
+}
