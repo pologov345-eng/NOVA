@@ -647,7 +647,7 @@ describe("ModelTab local-agent capability", () => {
         ],
       }),
     );
-    expect(screen.getByRole("status")).toHaveTextContent("Подключение работает");
+    expect(screen.getByText(/Подключение работает:/)).toBeInTheDocument();
   });
 
   it("requires a Cloudflare Account ID and exposes the key input directly", async () => {
