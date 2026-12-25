@@ -58,9 +58,60 @@ const projectFiles = {
   "tokens.css": initialTokens,
 };
 
+async function capturePreviewDiagnostics(page: import("@playwright/test").Page): Promise<void> {
+  const frames = await Promise.all(page.frames().map(async (frame, index) => ({
+    index,
+    url: frame.url(),
+    title: await frame.title().catch(() => "<unavailable>"),
+    bodyText: await frame.locator("body").innerText({ timeout: 1_500 }).catch((error) =>
+      `<unavailable: ${error instanceof Error ? error.message : String(error)}>`,
+    ),
+    bodyHtml: await frame.locator("body").evaluate((node) => node.innerHTML.slice(0, 2_500)).catch(() => "<unavailable>"),
+  })));
+  const iframeElements = await page.locator("iframe").evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const iframe = node as HTMLIFrameElement;
+      let frameUrl = "<cross-origin or unavailable>";
+      let bodyText = "<cross-origin or unavailable>";
+      try {
+        frameUrl = iframe.contentWindow?.location.href ?? "<no contentWindow>";
+        bodyText = iframe.contentDocument?.body?.innerText.slice(0, 2_000) ?? "<no body>";
+      } catch {
+        // Keep cross-origin frames visible in the diagnostic output without reading them.
+      }
+      const rect = iframe.getBoundingClientRect();
+      return {
+        src: iframe.getAttribute("src"),
+        title: iframe.title,
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+        frameUrl,
+        bodyText,
+      };
+    }),
+  );
+  console.log("[design-preview-diagnostics]", JSON.stringify({ frames, iframeElements }));
+}
+
+async function expectPreviewHeading(
+  page: import("@playwright/test").Page,
+  heading: import("@playwright/test").Locator,
+): Promise<void> {
+  try {
+    await expect(heading).toBeVisible({ timeout: 60_000 });
+  } catch (error) {
+    await capturePreviewDiagnostics(page);
+    throw error;
+  }
+}
+
 async function seedDesignProject(
   page: import("@playwright/test").Page,
 ): Promise<string> {
+  page.on("console", (message) => {
+    if (message.type() === "error") console.log("[browser-console-error]", message.text());
+  });
+  page.on("pageerror", (error) => console.log("[browser-page-error]", error.stack ?? error.message));
   await page.goto("/");
   await waitForAppReady(page);
   // First-run flow lands on Home; explicitly open the persisted project before
@@ -131,7 +182,7 @@ test("point-selects a real Sandpack element, keeps token edits pending until sav
   await seedDesignProject(page);
   const frame = page.frameLocator("iframe").first();
   const heading = frame.locator('[data-ob-id="hero-title"]');
-  await expect(heading).toBeVisible({ timeout: 60_000 });
+  await expectPreviewHeading(page, heading);
 
   await page.evaluate(() => {
     window.dispatchEvent(
@@ -294,7 +345,7 @@ test("keeps the project default separate from a manual override while token and 
   const conversationId = await seedDesignProject(page);
   const frame = page.frameLocator("iframe").first();
   const heading = frame.locator('[data-ob-id="hero-title"]');
-  await expect(heading).toBeVisible({ timeout: 60_000 });
+  await expectPreviewHeading(page, heading);
   await expect(page.getByRole("button", { name: "Web" })).toHaveAttribute(
     "aria-pressed",
     "true",
