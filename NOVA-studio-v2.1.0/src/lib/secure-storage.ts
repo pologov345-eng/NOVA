@@ -158,18 +158,24 @@ function persistApiSecretRecoveryMarker(settingsKey: string, actions: Record<str
 }
 
 function desiredSecretActions(nextAI: PersistedAISettings, previousAI: PersistedAISettings | undefined): Record<string, "set" | "delete"> {
-  const actions: Record<string, "set" | "delete"> = {
-    [ACTIVE_API_SECRET_ACCOUNT]: typeof nextAI.apiKey === "string" && nextAI.apiKey.length > 0 ? "set" : "delete",
-  };
-  const nextIds = new Set(profileIds(nextAI));
-  for (const profile of Array.isArray(nextAI.apiProfiles) ? nextAI.apiProfiles : []) {
-    if (typeof profile.id !== "string" || !profile.id) continue;
-    actions[profileAccount(profile.id)] = typeof profile.apiKey === "string" && profile.apiKey.length > 0 ? "set" : "delete";
+  // Recovery markers may only perform deletions. Secret values are never
+  // copied back into the settings JSON just to retry a Keychain write.
+  const actions: Record<string, "set" | "delete"> = {};
+  if (!(typeof nextAI.apiKey === "string" && nextAI.apiKey.length > 0)) {
+    actions[ACTIVE_API_SECRET_ACCOUNT] = "delete";
   }
+  const nextIds = new Set(profileIds(nextAI));
   for (const id of profileIds(previousAI)) {
     if (!nextIds.has(id)) actions[profileAccount(id)] = "delete";
   }
+  for (const profile of Array.isArray(nextAI.apiProfiles) ? nextAI.apiProfiles : []) {
+    if (typeof profile.id !== "string" || !profile.id) continue;
+    if (!(typeof profile.apiKey === "string" && profile.apiKey.length > 0)) {
+      actions[profileAccount(profile.id)] = "delete";
+    }
+  }
   return actions;
+}
 }
 
 async function recoverPendingApiSecretSync(settingsKey: string, ai: PersistedAISettings): Promise<boolean> {
@@ -408,8 +414,30 @@ export function createApiSecretAwareStorage() {
         });
       } catch {
         setStorageStatus(isNativeDesktopHost() ? "unavailable" : "browser");
-        // Preserve legacy data if migration to the OS store fails, rather than
-        // silently destroying a user's only copy of an existing API key.
+        if (isNativeDesktopHost()) {
+          // Keep the legacy credential in the hydrated app state for this
+          // session, but remove its persisted plaintext copy. If Keychain is
+          // still unavailable after restart, the user will need to reconnect.
+          try {
+            localStorage.setItem(name, JSON.stringify({
+              ...envelope,
+              state: {
+                ...envelope.state,
+                ai: stripApiSecrets(ai),
+              },
+            }));
+          } catch {
+            // Do not hide the original Keychain failure behind a storage error.
+          }
+          if (readApiSecretRecoveryMarker()?.settingsKey === name &&
+              !readApiSecretRecoveryMarker()?.removeSettings) {
+            localStorage.removeItem(API_SECRET_RECOVERY_STORAGE_KEY);
+          }
+          if (readApiSecretRecoveryMarker()?.settingsKey === name &&
+              readApiSecretRecoveryMarker()?.removeSettings) {
+            return null;
+          }
+        }
         return raw;
       }
     },
@@ -427,15 +455,27 @@ export function createApiSecretAwareStorage() {
         await syncApiSecrets(nextAI, previousAI);
         setStorageStatus(isNativeDesktopHost() ? "secure" : "browser");
       } catch {
-        try {
-          persistApiSecretRecoveryMarker(name, desiredSecretActions(nextAI, previousAI));
-        } catch {
-          // Retaining the full settings value below is still the primary recovery copy.
+        const cleanupActions = desiredSecretActions(nextAI, previousAI);
+        if (Object.keys(cleanupActions).length > 0) {
+          try {
+            persistApiSecretRecoveryMarker(name, cleanupActions);
+          } catch {
+            // Keychain items remain protected by the OS even if cleanup cannot be queued.
+          }
+        } else if (readApiSecretRecoveryMarker()?.settingsKey === name) {
+          localStorage.removeItem(API_SECRET_RECOVERY_STORAGE_KEY);
         }
         setStorageStatus(isNativeDesktopHost() ? "unavailable" : "browser");
-        // Keep the user's only remaining copy if the OS keyring is unavailable.
-        // The settings UI reports this fallback so the user can resolve it.
-        localStorage.setItem(name, value);
+        // Never downgrade to plaintext settings storage. The new settings stay
+        // active in memory, while persisted metadata contains no credentials.
+        const safeEnvelope: PersistedSettingsEnvelope = {
+          ...nextEnvelope,
+          state: {
+            ...nextEnvelope.state,
+            ai: stripApiSecrets(nextAI),
+          },
+        };
+        localStorage.setItem(name, JSON.stringify(safeEnvelope));
         return;
       }
 
@@ -482,9 +522,24 @@ export function createApiSecretAwareStorage() {
         try {
           persistApiSecretRecoveryMarker(name, Object.fromEntries(accounts.map((account) => [account, "delete" as const])), true);
         } catch {
-          // Keep the settings intact if even the recovery marker cannot be saved.
+          // Keep non-secret settings only if even the recovery marker cannot be saved.
         }
         setStorageStatus(isNativeDesktopHost() ? "unavailable" : "browser");
+        const currentEnvelope = parseEnvelope(localStorage.getItem(name));
+        const currentAI = currentEnvelope?.state?.ai ?? previousAI;
+        if (currentEnvelope && currentAI) {
+          try {
+            localStorage.setItem(name, JSON.stringify({
+              ...currentEnvelope,
+              state: {
+                ...currentEnvelope.state,
+                ai: stripApiSecrets(currentAI),
+              },
+            }));
+          } catch {
+            // A failed cleanup must not replace the original storage error.
+          }
+        }
         return;
       }
       if (readApiSecretRecoveryMarker()?.settingsKey === name) {

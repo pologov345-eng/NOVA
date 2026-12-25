@@ -86,7 +86,7 @@ describe("API secret-aware settings storage", () => {
     expect(secrets["nova.api.profile.profile-2"]).toBe("profile-key");
   });
 
-  it("preserves API keys in settings if the native keyring is unavailable", async () => {
+  it("does not persist API keys in settings if the native keyring is unavailable", async () => {
     Object.defineProperty(window, "__TAURI_INTERNALS__", { value: {}, configurable: true });
     vi.mocked(invoke).mockRejectedValue(new Error("Keychain unavailable"));
 
@@ -96,7 +96,28 @@ describe("API secret-aware settings storage", () => {
     });
     const storage = createApiSecretAwareStorage();
     await storage.setItem(SETTINGS_KEY, value);
-    expect(localStorage.getItem(SETTINGS_KEY)).toBe(value);
+    const persistedAI = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}").state.ai;
+    expect(persistedAI.apiKey).toBe("");
+    expect(JSON.stringify(persistedAI)).not.toContain("keep-this-key");
+    expect(useApiSecretStorageStatusStore.getState().status).toBe("unavailable");
+  });
+
+  it("keeps a legacy API key in memory but removes its persisted copy when Keychain migration fails", async () => {
+    Object.defineProperty(window, "__TAURI_INTERNALS__", { value: {}, configurable: true });
+    vi.mocked(invoke).mockRejectedValue(new Error("Keychain unavailable"));
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify({
+      state: { ai: { apiKey: "legacy-memory-only-key", apiProfiles: [] } },
+      version: 1,
+    }));
+
+    const storage = createApiSecretAwareStorage();
+    const hydrated = JSON.parse((await storage.getItem(SETTINGS_KEY)) ?? "{}").state.ai;
+    const persistedAI = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}").state.ai;
+
+    expect(hydrated.apiKey).toBe("legacy-memory-only-key");
+    expect(persistedAI.apiKey).toBe("");
+    expect(JSON.stringify(persistedAI)).not.toContain("legacy-memory-only-key");
+    expect(useApiSecretStorageStatusStore.getState().status).toBe("unavailable");
   });
 
   it("does not rewrite an unchanged native API key on every settings update", async () => {
@@ -226,7 +247,7 @@ describe("API secret-aware settings storage", () => {
     expect(keyring.get("nova.api.profile.keep-profile")).toBe("keep-profile-key");
   });
 
-  it("rolls back partial Keychain writes and recovers retained credentials on restart", async () => {
+  it("rolls back partial Keychain writes without retaining plaintext recovery copies", async () => {
     Object.defineProperty(window, "__TAURI_INTERNALS__", { value: {}, configurable: true });
     const keyring = new Map<string, string>();
     let failNextProfileWrite = false;
@@ -278,24 +299,27 @@ describe("API secret-aware settings storage", () => {
     failNextProfileWrite = true;
     await storage.setItem(SETTINGS_KEY, updated);
 
-    // The failed multi-secret update restores the previous Keychain snapshot,
-    // while retaining the complete new settings value as a recovery copy.
+    // The failed multi-secret update restores the previous Keychain snapshot.
+    // The new connection settings are persisted without either API key.
     expect(keyring.get("nova.api.active")).toBe("original-active-key");
     expect(keyring.get("nova.api.profile.transaction-profile")).toBe("original-profile-key");
-    expect(localStorage.getItem(SETTINGS_KEY)).toBe(updated);
+    const persistedAI = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}").state.ai;
+    expect(persistedAI.apiKey).toBe("");
+    expect(persistedAI.apiProfiles[0]).not.toHaveProperty("apiKey");
+    expect(JSON.stringify(persistedAI)).not.toContain("updated-active-key");
+    expect(JSON.stringify(persistedAI)).not.toContain("updated-profile-key");
 
-    // A fresh app session must prefer the retained credentials and retry the
-    // Keychain migration instead of silently restoring stale secrets.
+    // A fresh session recovers only the credentials that were actually
+    // committed to Keychain; it never rehydrates them from plaintext settings.
     vi.resetModules();
     const { createApiSecretAwareStorage: createFreshStorage } = await import("./secure-storage");
     const hydrated = JSON.parse(
       (await createFreshStorage().getItem(SETTINGS_KEY)) ?? "{}",
     ).state.ai;
-    expect(hydrated.apiKey).toBe("updated-active-key");
-    expect(hydrated.apiProfiles[0].apiKey).toBe("updated-profile-key");
-    expect(keyring.get("nova.api.active")).toBe("updated-active-key");
-    expect(keyring.get("nova.api.profile.transaction-profile")).toBe("updated-profile-key");
-    expect(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? "{}").state.ai.apiKey).toBe("");
+    expect(hydrated.apiKey).toBe("original-active-key");
+    expect(hydrated.apiProfiles[0].apiKey).toBe("original-profile-key");
+    expect(keyring.get("nova.api.active")).toBe("original-active-key");
+    expect(keyring.get("nova.api.profile.transaction-profile")).toBe("original-profile-key");
   });
 
   it("finishes a failed settings removal on restart without restoring deleted Keychain secrets", async () => {
