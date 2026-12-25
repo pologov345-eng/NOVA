@@ -163,6 +163,33 @@ const DEFAULT_VERSION_PATHS: Record<ApiType, string> = {
   google: "/v1beta",
 };
 
+export interface OpenRouterBudgetSnapshot {
+  scope?: string;
+  limitUsd?: number;
+  spendUsd?: number;
+  remainingUsd?: number;
+  resetInterval?: string | null;
+  resetsAt?: string | null;
+}
+
+export interface OpenRouterKeyLimits {
+  label?: string;
+  /** null means the key has no per-key spending cap. */
+  limit?: number | null;
+  limitReset?: string | null;
+  limitRemaining?: number | null;
+  usage?: number;
+  usageDaily?: number;
+  usageWeekly?: number;
+  usageMonthly?: number;
+  effectiveBudget?: OpenRouterBudgetSnapshot | null;
+  freeModelDailyRequests?: {
+    used?: number;
+    limit?: number;
+    remaining?: number;
+  };
+}
+
 export interface ApiModelMetadata {
   id: string;
   inputModalities?: readonly string[];
@@ -564,6 +591,98 @@ export function parseOpenRouterModelCatalog(payload: unknown): ApiModelMetadata[
     if (result.length >= MODEL_LIST_LIMITS.maxModels) break;
   }
   return result;
+}
+
+function readFiniteNumber(record: Record<string, unknown>, key: string): number | undefined {
+  const value = record[key];
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function readBudgetSnapshot(value: unknown): OpenRouterBudgetSnapshot | null | undefined {
+  if (value === null) return null;
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  return {
+    ...(typeof record.scope === "string" ? { scope: record.scope } : {}),
+    ...(readFiniteNumber(record, "limit_usd") !== undefined ? { limitUsd: readFiniteNumber(record, "limit_usd") } : {}),
+    ...(readFiniteNumber(record, "spend_usd") !== undefined ? { spendUsd: readFiniteNumber(record, "spend_usd") } : {}),
+    ...(readFiniteNumber(record, "remaining_usd") !== undefined ? { remainingUsd: readFiniteNumber(record, "remaining_usd") } : {}),
+    ...(typeof record.reset_interval === "string" || record.reset_interval === null
+      ? { resetInterval: record.reset_interval as string | null }
+      : {}),
+    ...(typeof record.resets_at === "string" || record.resets_at === null
+      ? { resetsAt: record.resets_at as string | null }
+      : {}),
+  };
+}
+
+/** Parse only documented, key-scoped OpenRouter limit and usage fields. */
+export function parseOpenRouterKeyLimits(payload: unknown): OpenRouterKeyLimits {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    throw new Error("OpenRouter returned an invalid key-limits response.");
+  }
+  const root = payload as Record<string, unknown>;
+  const data = root.data;
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("OpenRouter returned an invalid key-limits response.");
+  }
+  const record = data as Record<string, unknown>;
+  const limit = record.limit === null
+    ? null
+    : readFiniteNumber(record, "limit");
+  const limitRemaining = record.limit_remaining === null
+    ? null
+    : readFiniteNumber(record, "limit_remaining");
+  const effectiveBudget = readBudgetSnapshot(record.effective_budget);
+  const freeRequests =
+    record.free_model_daily_requests &&
+    typeof record.free_model_daily_requests === "object" &&
+    !Array.isArray(record.free_model_daily_requests)
+      ? record.free_model_daily_requests as Record<string, unknown>
+      : null;
+
+  return {
+    ...(typeof record.label === "string" ? { label: record.label.slice(0, 120) } : {}),
+    ...(limit !== undefined || record.limit === null ? { limit } : {}),
+    ...(typeof record.limit_reset === "string" || record.limit_reset === null
+      ? { limitReset: record.limit_reset as string | null }
+      : {}),
+    ...(limitRemaining !== undefined || record.limit_remaining === null
+      ? { limitRemaining }
+      : {}),
+    ...(readFiniteNumber(record, "usage") !== undefined ? { usage: readFiniteNumber(record, "usage") } : {}),
+    ...(readFiniteNumber(record, "usage_daily") !== undefined ? { usageDaily: readFiniteNumber(record, "usage_daily") } : {}),
+    ...(readFiniteNumber(record, "usage_weekly") !== undefined ? { usageWeekly: readFiniteNumber(record, "usage_weekly") } : {}),
+    ...(readFiniteNumber(record, "usage_monthly") !== undefined ? { usageMonthly: readFiniteNumber(record, "usage_monthly") } : {}),
+    ...(effectiveBudget !== undefined ? { effectiveBudget } : {}),
+    ...(freeRequests ? {
+      freeModelDailyRequests: {
+        ...(readFiniteNumber(freeRequests, "used") !== undefined ? { used: readFiniteNumber(freeRequests, "used") } : {}),
+        ...(readFiniteNumber(freeRequests, "limit") !== undefined ? { limit: readFiniteNumber(freeRequests, "limit") } : {}),
+        ...(readFiniteNumber(freeRequests, "remaining") !== undefined ? { remaining: readFiniteNumber(freeRequests, "remaining") } : {}),
+      },
+    } : {}),
+  };
+}
+
+/** Check the configured key's spending cap without exposing the key to other hosts. */
+export async function fetchOpenRouterKeyLimits(
+  apiType: ApiType,
+  apiBaseUrl: string,
+  apiKey: string,
+  signal?: AbortSignal,
+): Promise<OpenRouterKeyLimits> {
+  if (!isOpenRouterBaseUrl(apiType, apiBaseUrl)) {
+    throw new Error("Key-limit checks are available only for official OpenRouter endpoints.");
+  }
+  const key = apiKey.trim();
+  if (!key) throw new Error("Enter an OpenRouter API key to check its spending limits.");
+  const payload = await fetchJsonWithTimeout(
+    "https://openrouter.ai/api/v1/key",
+    { headers: { Authorization: "Bearer " + key } },
+    signal,
+  );
+  return parseOpenRouterKeyLimits(payload);
 }
 
 export async function fetchOpenRouterModelCatalog(

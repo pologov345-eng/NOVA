@@ -18,6 +18,8 @@ import {
 import { cn } from "@/lib/utils";
 import {
   fetchModelList,
+  fetchOpenRouterKeyLimits,
+  isOpenRouterBaseUrl,
   API_PROVIDER_PRESETS,
   defaultModelForApiType,
   DEFAULT_BASE_URLS,
@@ -31,7 +33,7 @@ import {
   getCloudflareWorkersAIAccountId,
   isCloudflareWorkersAIBaseUrl,
 } from "@/lib/ai/provider-config";
-import type { ApiType } from "@/lib/ai/provider-config";
+import type { ApiType, OpenRouterKeyLimits } from "@/lib/ai/provider-config";
 import { useT } from "../../../i18n";
 import type { ModelFieldErrors } from "../SettingsDialog";
 import { CapsuleGroup } from "@/components/ui/capsule-group";
@@ -230,6 +232,7 @@ export function ModelTab({
     formData.apiType === "openai-compatible" &&
     formData.apiBaseUrl.replace(/\/+$/, "") === "https://ai-gateway.kilo.ai/api/v1";
   const canUseKiloOAuth = isKiloOAuthConnection && isNativeDesktopHost();
+  const isOpenRouterConnection = isOpenRouterBaseUrl(formData.apiType, formData.apiBaseUrl);
   const canUseProviderCredentials = Boolean(
     formData.apiKey.trim() ||
       isApiKeyOptional(formData.apiType, formData.apiBaseUrl) ||
@@ -255,6 +258,9 @@ export function ModelTab({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
   const [isTestingModel, setIsTestingModel] = useState(false);
+  const [openRouterKeyLimits, setOpenRouterKeyLimits] = useState<OpenRouterKeyLimits | null>(null);
+  const [openRouterKeyLimitsError, setOpenRouterKeyLimitsError] = useState<string | null>(null);
+  const [isCheckingOpenRouterKeyLimits, setIsCheckingOpenRouterKeyLimits] = useState(false);
   const [modelTestResult, setModelTestResult] = useState<string | null>(null);
   const [modelTestError, setModelTestError] = useState<string | null>(null);
   const [connectionSaveStatus, setConnectionSaveStatus] = useState<string | null>(null);
@@ -470,6 +476,27 @@ export function ModelTab({
       );
     } finally {
       setIsDisconnectingKilo(false);
+    }
+  };
+
+  const checkOpenRouterKeyLimits = async () => {
+    if (!isOpenRouterConnection || !formData.apiKey.trim() || isCheckingOpenRouterKeyLimits) return;
+    setIsCheckingOpenRouterKeyLimits(true);
+    setOpenRouterKeyLimitsError(null);
+    setOpenRouterKeyLimits(null);
+    try {
+      const result = await fetchOpenRouterKeyLimits(
+        formData.apiType,
+        formData.apiBaseUrl,
+        formData.apiKey,
+      );
+      setOpenRouterKeyLimits(result);
+    } catch (error) {
+      setOpenRouterKeyLimitsError(
+        error instanceof Error ? error.message : "Не удалось получить лимиты ключа OpenRouter.",
+      );
+    } finally {
+      setIsCheckingOpenRouterKeyLimits(false);
     }
   };
 
@@ -1046,6 +1073,8 @@ export function ModelTab({
                   setConnectionSaveStatus(null);
                   setModelTestResult(null);
                   setModelTestError(null);
+                  setOpenRouterKeyLimits(null);
+                  setOpenRouterKeyLimitsError(null);
                   setFormData({ ...formData, apiKey: event.target.value, authMode: "apiKey" });
                 }}
                 placeholder="Вставь API-ключ сюда"
@@ -1208,6 +1237,17 @@ export function ModelTab({
             )}
 
             <div className="flex flex-wrap gap-2">
+              {isOpenRouterConnection && !isKiloOAuthConnection ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void checkOpenRouterKeyLimits()}
+                  disabled={!formData.apiKey.trim() || isCheckingOpenRouterKeyLimits}
+                >
+                  {isCheckingOpenRouterKeyLimits ? "Проверяю лимит…" : "Проверить расход и лимит"}
+                </Button>
+              ) : null}
               <Button type="button" variant="outline" size="sm" onClick={() => void fetchModels()} disabled={isLoading || !canFetchModelCatalog || !formData.apiBaseUrl.trim() || !canUseProviderCredentials}>
                 <RefreshCw size={14} className={cn("mr-2", isRefreshing && "animate-spin")} />
                 {isLoading ? "Обновляю список…" : "Обновить модели"}
@@ -1234,6 +1274,43 @@ export function ModelTab({
               </Button>
             </div>
 
+            {openRouterKeyLimitsError && (
+              <p role="alert" className="text-xs text-destructive break-words">
+                Не удалось получить лимиты OpenRouter: {openRouterKeyLimitsError}
+              </p>
+            )}
+            {openRouterKeyLimits && (
+              <div role="status" className="nova-provider-feedback space-y-1">
+                {typeof openRouterKeyLimits.usage === "number" ? (
+                  <p>Расход по этому ключу за всё время: {new Intl.NumberFormat("ru-RU", { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(openRouterKeyLimits.usage)}.</p>
+                ) : null}
+                {typeof openRouterKeyLimits.limit === "number" ? (
+                  <p>
+                    Лимит ключа: {new Intl.NumberFormat("ru-RU", { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(openRouterKeyLimits.limit)}
+                    {openRouterKeyLimits.limitRemaining !== undefined && openRouterKeyLimits.limitRemaining !== null
+                      ? `; осталось ${new Intl.NumberFormat("ru-RU", { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(openRouterKeyLimits.limitRemaining)}`
+                      : ""}.
+                    {openRouterKeyLimits.limitReset ? ` Период: ${openRouterKeyLimits.limitReset}.` : ""}
+                  </p>
+                ) : openRouterKeyLimits.limit === null ? (
+                  <p>Для ключа не задан лимит расходов. Это не означает, что баланс всего аккаунта не ограничен.</p>
+                ) : null}
+                {typeof openRouterKeyLimits.effectiveBudget?.remainingUsd === "number" ? (
+                  <p>
+                    Остаток действующего бюджета: {new Intl.NumberFormat("ru-RU", { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(openRouterKeyLimits.effectiveBudget.remainingUsd)}.
+                    {openRouterKeyLimits.effectiveBudget.resetsAt
+                      ? ` Сброс: ${new Date(openRouterKeyLimits.effectiveBudget.resetsAt).toLocaleString("ru-RU")}.`
+                      : ""}
+                  </p>
+                ) : null}
+                <p className="text-xs">
+                  Это лимиты и расход API-ключа, а не баланс аккаунта. Управление ключом:{" "}
+                  <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer" className="underline">
+                    OpenRouter
+                  </a>.
+                </p>
+              </div>
+            )}
             {connectionSaveStatus && <p role="status" className="nova-provider-feedback">{connectionSaveStatus}</p>}
             {fetchError && (
               <p role="alert" className="text-xs text-destructive break-words">

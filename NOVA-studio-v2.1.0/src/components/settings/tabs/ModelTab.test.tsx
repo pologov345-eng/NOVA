@@ -692,6 +692,62 @@ describe("ModelTab local-agent capability", () => {
     expect(screen.getByRole("button", { name: "Подключить и проверить" })).toBeDisabled();
   });
 
+  it("checks OpenRouter key spending limits only after an explicit click", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+      data: {
+        usage: 1.25,
+        limit: 10,
+        limit_reset: "monthly",
+        limit_remaining: 8.75,
+        effective_budget: {
+          scope: "key_limit",
+          limit_usd: 10,
+          spend_usd: 1.25,
+          remaining_usd: 8.75,
+          reset_interval: "monthly",
+          resets_at: null,
+        },
+      },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    useSettingsStore.setState({
+      localCliObservationCache: hostCache("unsupported"),
+    });
+
+    render(
+      <TooltipProvider>
+        <ModelTab
+          formData={{
+            ...aiDefaults,
+            runtime: "api",
+            apiType: "openai-compatible",
+            apiBaseUrl: "https://openrouter.ai/api",
+            apiKey: "openrouter-test-key",
+            model: "openrouter/auto",
+          }}
+          setFormData={vi.fn()}
+        />
+      </TooltipProvider>,
+    );
+
+    const checkButton = screen.getByRole("button", { name: "Проверить расход и лимит" });
+    expect(fetchMock).not.toHaveBeenCalledWith(
+      "https://openrouter.ai/api/v1/key",
+      expect.anything(),
+    );
+
+    await user.click(checkButton);
+    expect(await screen.findByText(/Расход по этому ключу за всё время/)).toBeVisible();
+    expect(screen.getByText(/баланс всего аккаунта не ограничен/)).toBeVisible();
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://openrouter.ai/api/v1/key",
+      expect.objectContaining({
+        headers: { Authorization: "Bearer openrouter-test-key" },
+      }),
+    );
+  });
+
   it("shows an actionable message when the provider rejects the API key", async () => {
     vi.useFakeTimers();
     vi.stubGlobal(

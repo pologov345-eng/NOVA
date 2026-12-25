@@ -11,6 +11,8 @@ import {
   DEFAULT_OPENAI_MODEL,
   fetchModelList,
   fetchOpenRouterModelCatalog,
+  fetchOpenRouterKeyLimits,
+  parseOpenRouterKeyLimits,
   isOpenRouterBaseUrl,
   isApiKeyOptional,
   MODEL_LIST_LIMITS,
@@ -204,6 +206,79 @@ describe("provider config helpers", () => {
         signal: expect.any(AbortSignal),
       }),
     );
+  });
+
+  it("reads OpenRouter key limits and budgets without confusing them with account balance", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+      data: {
+        label: "NOVA test key",
+        limit: 50,
+        limit_reset: "monthly",
+        limit_remaining: 31.25,
+        usage: 18.75,
+        usage_daily: 2.5,
+        usage_weekly: 6.75,
+        usage_monthly: 18.75,
+        effective_budget: {
+          scope: "key_limit",
+          limit_usd: 50,
+          spend_usd: 18.75,
+          remaining_usd: 31.25,
+          reset_interval: "monthly",
+          resets_at: "2027-01-01T00:00:00.000Z",
+        },
+        free_model_daily_requests: { used: 4, limit: 50, remaining: 46 },
+      },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(fetchOpenRouterKeyLimits(
+      "openai-compatible",
+      "https://openrouter.ai/api",
+      "openrouter-test-key",
+    )).resolves.toMatchObject({
+      label: "NOVA test key",
+      limit: 50,
+      limitReset: "monthly",
+      limitRemaining: 31.25,
+      usage: 18.75,
+      usageDaily: 2.5,
+      effectiveBudget: {
+        scope: "key_limit",
+        limitUsd: 50,
+        spendUsd: 18.75,
+        remainingUsd: 31.25,
+        resetInterval: "monthly",
+        resetsAt: "2027-01-01T00:00:00.000Z",
+      },
+      freeModelDailyRequests: { used: 4, limit: 50, remaining: 46 },
+    });
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://openrouter.ai/api/v1/key",
+      expect.objectContaining({
+        headers: { Authorization: "Bearer openrouter-test-key" },
+      }),
+    );
+  });
+
+  it("recognizes an unlimited OpenRouter key and never sends its token to a lookalike host", async () => {
+    expect(parseOpenRouterKeyLimits({
+      data: { limit: null, limit_remaining: null, usage: 12.5, effective_budget: null },
+    })).toMatchObject({
+      limit: null,
+      limitRemaining: null,
+      usage: 12.5,
+      effectiveBudget: null,
+    });
+
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(fetchOpenRouterKeyLimits(
+      "openai-compatible",
+      "https://openrouter.ai.attacker.example/api",
+      "must-not-leak",
+    )).rejects.toThrow("official OpenRouter");
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("uses the OpenRouter account-scoped model list for the normal model picker", async () => {

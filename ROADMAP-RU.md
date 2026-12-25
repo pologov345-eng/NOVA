@@ -63,3 +63,6 @@
 
 
 - OpenRouter: capability-aware routing по account-scoped model catalog уже добавлен. Для остальных провайдеров требуется отдельная проверка официальных metadata endpoints.
+
+
+- OpenRouter: ручной просмотр usage, per-key limit и effective budget из официального `GET /api/v1/key`.
