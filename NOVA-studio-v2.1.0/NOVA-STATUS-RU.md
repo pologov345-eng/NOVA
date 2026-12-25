@@ -76,3 +76,16 @@ API-ключи не вшиваются в исходники и не могут 
 ## Непроверенные вещи
 
 Rust tests, подписание и создание macOS DMG пока не выполнялись. В одном из предыдущих запусков на macOS Intel runner был сформирован и сохранён Cargo.lock; этот исторический результат не подтверждает текущую ARM64-сборку. `cargo check --lib --target aarch64-apple-darwin --locked` прошёл, то есть Tauri/Rust библиотека и зависимости компилируются для Apple Silicon. Это не создаёт готовый `.app`/DMG и не проверяет фактическое чтение/запись в Keychain при запуске. После успешной компиляции всё равно потребуется реальный запуск на M1. Не заявляется, что готовая macOS-программа уже собрана. Для локального запуска на Mac используйте `ЗАПУСК-В-БРАУЗЕРЕ.md`.
+
+## Обновление рабочей ветки — 25 декабря 2026 года
+
+В текущей ветке после предыдущей редакции документа добавлены и проверяются следующие изменения:
+
+- В каталог добавлены Arena API, Cerebras, Chutes, Cohere, Cloudflare Workers AI и OpenCode Console; дополнительно добавлен DeepInfra с официальным OpenAI-compatible endpoint.
+- Для Together AI в подсказке указаны требования к первой покупке кредитов и положительному балансу; для Kilo указано использование Personal Access Token со scope `kilo-gateway:inference` и предпочтительность PAT перед legacy key.
+- Kilo можно подключить как обычный API-ключ или через desktop OAuth. Официальная документация Kilo рекомендует PAT с ограниченным scope и сроком действия.
+- После реального успешного запроса провайдер автоматически сохраняется в пул маршрутизатора. Cloudflare URL с Account ID теперь получает корректное имя в маршрутизаторе.
+- Для браузерного режима интерфейс явно предупреждает, что ключ хранится в localStorage без шифрования и доступен JavaScript страницы. При недоступности macOS Keychain отдельно сообщается о временном незащищённом резервном хранении.
+- Для последнего подтверждённого commit `c5bc0ac` browser CI прошёл успешно. Более поздние изменения объединены в commit `b209efb`; проверки этого HEAD ожидают выполнения. Native ARM64 artifact пока не подтверждён.
+
+Ссылки на первичные спецификации: [Kilo Gateway authentication](https://kilo.ai/docs/getting-started/setup-authentication), [DeepInfra OpenAI-compatible API](https://docs.deepinfra.com/chat/overview), [Together AI quickstart](https://docs.together.ai/docs/quickstart), [Fireworks quickstart](https://docs.fireworks.ai/getting-started/quickstart).
