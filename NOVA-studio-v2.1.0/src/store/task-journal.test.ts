@@ -1,4 +1,29 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("localforage", () => {
+  const databases = new Map<string, Map<string, unknown>>();
+  return {
+    default: {
+      createInstance: ({ name }: { name: string }) => {
+        let database = databases.get(name);
+        if (!database) {
+          database = new Map<string, unknown>();
+          databases.set(name, database);
+        }
+        return {
+          getItem: async (key: string) => database!.get(key) ?? null,
+          setItem: async (key: string, value: unknown) => {
+            database!.set(key, value);
+            return value;
+          },
+          removeItem: async (key: string) => {
+            database!.delete(key);
+          },
+        };
+      },
+    },
+  };
+});
 import {
   interruptRunningTasks,
   useTaskJournalStore,
