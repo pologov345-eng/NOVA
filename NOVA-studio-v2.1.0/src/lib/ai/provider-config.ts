@@ -47,7 +47,7 @@ export const API_PROVIDER_PRESETS: readonly ApiProviderPreset[] = [
   },
   { id: "sambanova", label: "SambaNova", baseUrl: "https://api.sambanova.ai/v1", apiType: "openai-compatible", category: "cloud" },
   { id: "zai", label: "Z.ai", baseUrl: "https://api.z.ai/api/paas/v4", apiType: "openai-compatible", category: "cloud" },
-  { id: "kilo", label: "Kilo", baseUrl: "https://ai-gateway.kilo.ai/api/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://app.kilo.ai/profile", hint: "Можно подключить API-ключом из профиля или войти через Kilo OAuth в настольной версии NOVA." },
+  { id: "kilo", label: "Kilo", baseUrl: "https://ai-gateway.kilo.ai/api/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://app.kilo.ai/profile", hint: "Создай Personal Access Token со scope kilo-gateway:inference и сроком действия. PAT рекомендован вместо legacy API key; OAuth-вход также доступен в настольной NOVA." },
   { id: "zro-moonmath", label: "ZRO MoonMath", baseUrl: "https://zro.moonmath.ai/v1", apiType: "openai-compatible", category: "cloud" },
   { id: "huggingface", label: "Hugging Face Inference", baseUrl: "https://router.huggingface.co/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://huggingface.co/settings/tokens" },
   { id: "together", label: "Together AI", baseUrl: "https://api.together.ai/v1", apiType: "openai-compatible", category: "cloud", apiKeyUrl: "https://api.together.ai/settings/projects/~current/api-keys", hint: "Для создания API-ключа организации требуется первая покупка кредитов; для запросов нужен положительный баланс." },
