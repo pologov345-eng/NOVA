@@ -52,6 +52,75 @@ import {
   getKiloOAuthAccessToken,
 } from "../../../lib/ai/kilo-oauth";
 
+
+type ApiConnectionProfile = NonNullable<AISettings["apiProfiles"]>[number];
+
+function normalizedProfileUrl(value: string): string {
+  return value.trim().replace(/\\/+$/, "");
+}
+
+function createApiProfileId(): string {
+  return typeof crypto !== "undefined" && "randomUUID" in crypto
+    ? crypto.randomUUID()
+    : `api-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function apiProfileDisplayName(settings: AISettings): string {
+  const preset = API_PROVIDER_PRESETS.find((item) => {
+    if (item.id === "cloudflare-workers-ai") {
+      return settings.apiType === item.apiType && isCloudflareWorkersAIBaseUrl(settings.apiBaseUrl);
+    }
+    return settings.apiType === item.apiType &&
+      normalizedProfileUrl(item.baseUrl) === normalizedProfileUrl(settings.apiBaseUrl);
+  });
+  if (preset) return preset.label;
+  try {
+    return new URL(settings.apiBaseUrl).hostname || "Custom API";
+  } catch {
+    return "Custom API";
+  }
+}
+
+/** Adds or updates a verified connection so the global Model Router can use it. */
+function upsertApiConnectionProfile(
+  profiles: ApiConnectionProfile[],
+  settings: AISettings,
+): ApiConnectionProfile[] {
+  const baseUrl = normalizedProfileUrl(settings.apiBaseUrl);
+  if (!baseUrl) return profiles;
+  const apiKey = settings.apiKey ?? "";
+  const authMode = settings.authMode ?? "apiKey";
+  const existingIndex = profiles.findIndex((profile) =>
+    profile.apiType === settings.apiType &&
+    normalizedProfileUrl(profile.apiBaseUrl) === baseUrl &&
+    (profile.apiKey ?? "") === apiKey &&
+    (profile.authMode ?? "apiKey") === authMode
+  );
+  const existing = existingIndex >= 0 ? profiles[existingIndex] : undefined;
+  const baseName = existing?.name ?? apiProfileDisplayName(settings);
+  const nameTaken = (candidate: string) => profiles.some((profile, index) =>
+    index !== existingIndex && profile.name.toLocaleLowerCase() === candidate.toLocaleLowerCase()
+  );
+  let name = baseName;
+  if (!existing && nameTaken(name)) {
+    let suffix = 2;
+    while (nameTaken(`${baseName} ${suffix}`)) suffix += 1;
+    name = `${baseName} ${suffix}`;
+  }
+  const nextProfile: ApiConnectionProfile = {
+    id: existing?.id ?? createApiProfileId(),
+    name,
+    apiType: settings.apiType,
+    apiBaseUrl: settings.apiBaseUrl,
+    model: settings.model,
+    apiKey,
+    authMode,
+  };
+  return existingIndex >= 0
+    ? profiles.map((profile, index) => index === existingIndex ? nextProfile : profile)
+    : [...profiles, nextProfile];
+}
+
 const API_ENDPOINTS: Record<ApiType, string> = {
   "openai-compatible": "/chat/completions",
   openai: "/responses",
@@ -676,7 +745,14 @@ export function ModelTab({
         selectedModel,
       );
 
-      const nextSettings = { ...formData, model: selectedModel };
+      const nextSettings: AISettings = {
+        ...formData,
+        model: selectedModel,
+        apiProfiles: upsertApiConnectionProfile(formData.apiProfiles ?? [], {
+          ...formData,
+          model: selectedModel,
+        }),
+      };
       const storage = formData.apiKey.trim()
         ? await saveActiveApiSecret(formData.apiKey)
         : null;
@@ -720,9 +796,21 @@ export function ModelTab({
     setConnectionSaveStatus(null);
     setModelTestResult(null);
     setModelTestError(null);
+    const activeConnectionConfigured =
+      formData.runtime === "api" &&
+      Boolean(formData.apiBaseUrl.trim()) &&
+      Boolean(
+        formData.apiKey.trim() ||
+        isApiKeyOptional(formData.apiType, formData.apiBaseUrl) ||
+        formData.authMode === "kiloOAuth"
+      );
+    const preservedProfiles = activeConnectionConfigured
+      ? upsertApiConnectionProfile(formData.apiProfiles ?? [], formData)
+      : (formData.apiProfiles ?? []);
     if (id === "custom") {
       setFormData({
         ...formData,
+        apiProfiles: preservedProfiles,
         runtime: "api",
         apiType: "openai-compatible",
         apiBaseUrl: "",
@@ -741,6 +829,7 @@ export function ModelTab({
     if (!preset) return;
     setFormData({
       ...formData,
+      apiProfiles: preservedProfiles,
       runtime: "api",
       apiType: preset.apiType,
       apiBaseUrl: preset.baseUrl,
@@ -759,8 +848,20 @@ export function ModelTab({
   const handleApiTypeChange = (v: string) => {
     clearModelTestRecord();
     const apiType = v as ApiType;
+    const activeConnectionConfigured =
+      formData.runtime === "api" &&
+      Boolean(formData.apiBaseUrl.trim()) &&
+      Boolean(
+        formData.apiKey.trim() ||
+        isApiKeyOptional(formData.apiType, formData.apiBaseUrl) ||
+        formData.authMode === "kiloOAuth"
+      );
+    const preservedProfiles = activeConnectionConfigured
+      ? upsertApiConnectionProfile(formData.apiProfiles ?? [], formData)
+      : (formData.apiProfiles ?? []);
     setFormData({
       ...formData,
+      apiProfiles: preservedProfiles,
       apiType,
       apiBaseUrl: DEFAULT_BASE_URLS[apiType],
       authMode: "apiKey",

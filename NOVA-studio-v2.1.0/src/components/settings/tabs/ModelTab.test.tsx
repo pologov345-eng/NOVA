@@ -136,6 +136,38 @@ describe("ModelTab local-agent capability", () => {
     expect(screen.getByText("Своё подключение")).toBeVisible();
   });
 
+  it("preserves the previous active provider as a saved profile when selecting another provider", async () => {
+    const user = userEvent.setup();
+    useSettingsStore.setState({
+      localCliObservationCache: hostCache("unsupported"),
+    });
+    function StatefulModelTab() {
+      const [formData, updateFormData] = useState<AISettings>({
+        ...aiDefaults,
+        apiBaseUrl: "https://api.groq.com/openai/v1",
+        apiKey: "groq-existing-key",
+        model: "llama-3.3-70b-versatile",
+      });
+      return (
+        <>
+          <ModelTab formData={formData} setFormData={updateFormData} />
+          <output data-testid="saved-profile-state">{JSON.stringify(formData.apiProfiles ?? [])}</output>
+        </>
+      );
+    }
+    render(
+      <TooltipProvider>
+        <StatefulModelTab />
+      </TooltipProvider>,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "Провайдер" }));
+    await user.click(screen.getByRole("option", { name: "Gemini" }));
+
+    expect(screen.getByTestId("saved-profile-state")).toHaveTextContent("Groq");
+    expect(screen.getByTestId("saved-profile-state")).toHaveTextContent("groq-existing-key");
+  });
+
   it("explains why OpenRouter one-click sign-in is unavailable in browser mode", async () => {
     const user = userEvent.setup();
     useSettingsStore.setState({
@@ -601,7 +633,19 @@ describe("ModelTab local-agent capability", () => {
       }),
     );
     expect(saveConnection).toHaveBeenCalledWith(
-      expect.objectContaining({ ...draft, model: "qwen-plus" }),
+      expect.objectContaining({
+        ...draft,
+        model: "qwen-plus",
+        apiProfiles: [
+          expect.objectContaining({
+            name: "Qwen",
+            apiType: "openai-compatible",
+            apiBaseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+            model: "qwen-plus",
+            apiKey: "test-key",
+          }),
+        ],
+      }),
     );
     expect(screen.getByRole("status")).toHaveTextContent("Подключение работает");
   });
