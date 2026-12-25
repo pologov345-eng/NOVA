@@ -144,3 +144,9 @@ Rust tests, подписание и создание macOS DMG пока не в�
 - Каталог разбирает per-model `completion_chat`, `function_calling`, `vision`, `reasoning` и `max_context_length`. Не-chat и archived модели не попадают в выбор для диалога.
 - Добавлены parser, strict endpoint allowlist, проверка безопасного размещения токена и тест автоматического выбора vision+tools модели.
 - Источники: https://docs.mistral.ai/api/endpoint/models и https://docs.mistral.ai/inference/conversations/vision.
+
+
+## Дополнение 25 декабря 2026 — hardening endpoint allowlists
+
+- Строгие allowlists OpenRouter, Anthropic, Cloudflare Workers AI и Mistral теперь отклоняют нестандартные порты, userinfo, query и fragment в URL до запроса с API credential.
+- Добавлены негативные тесты на каждый из этих случаев; штатные HTTPS endpoint URL сохраняются без изменений.

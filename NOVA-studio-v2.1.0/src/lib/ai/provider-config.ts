@@ -79,7 +79,16 @@ export function getCloudflareWorkersAIAccountId(apiBaseUrl: string): string | nu
   try {
     const url = new URL(apiBaseUrl);
     const match = /^\/client\/v4\/accounts\/([a-f0-9]{32})\/ai\/v1\/?$/i.exec(decodeURIComponent(url.pathname));
-    if (url.protocol !== "https:" || url.hostname.toLowerCase() !== "api.cloudflare.com" || !match) {
+    if (
+      url.protocol !== "https:" ||
+      url.hostname.toLowerCase() !== "api.cloudflare.com" ||
+      url.port ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      !match
+    ) {
       return null;
     }
     return match[1];
@@ -93,6 +102,11 @@ export function isCloudflareWorkersAIBaseUrl(apiBaseUrl: string): boolean {
     const url = new URL(apiBaseUrl);
     return url.protocol === "https:" &&
       url.hostname.toLowerCase() === "api.cloudflare.com" &&
+      !url.port &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
       /^\/client\/v4\/accounts\/(?:\{account_id\}|[a-f0-9]{32})\/ai\/v1\/?$/i.test(decodeURIComponent(url.pathname));
   } catch {
     return false;
@@ -473,6 +487,11 @@ export function isOpenRouterBaseUrl(apiType: ApiType, apiBaseUrl: string): boole
     return (
       url.protocol === "https:" &&
       ["openrouter.ai", "eu.openrouter.ai", "us.openrouter.ai"].includes(url.hostname.toLowerCase()) &&
+      !url.port &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
       pathname === "/api/v1"
     );
   } catch {
@@ -488,6 +507,11 @@ export function isAnthropicBaseUrl(apiType: ApiType, apiBaseUrl: string): boolea
     const pathname = url.pathname.endsWith("/") ? url.pathname.slice(0, -1) : url.pathname;
     return url.protocol === "https:" &&
       url.hostname.toLowerCase() === "api.anthropic.com" &&
+      !url.port &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
       pathname === "/v1";
   } catch {
     return false;

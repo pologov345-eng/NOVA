@@ -158,6 +158,11 @@ describe("provider config helpers", () => {
     expect(isCloudflareWorkersAIBaseUrl(CLOUDFLARE_WORKERS_AI_BASE_URL_TEMPLATE)).toBe(true);
     expect(getCloudflareWorkersAIAccountId(CLOUDFLARE_WORKERS_AI_BASE_URL_TEMPLATE)).toBeNull();
     expect(getCloudflareWorkersAIAccountId(baseUrl)).toBe(accountId);
+    expect(getCloudflareWorkersAIAccountId(baseUrl.replace("https://", "https://user:pass@"))).toBeNull();
+    expect(getCloudflareWorkersAIAccountId(baseUrl.replace("api.cloudflare.com", "api.cloudflare.com:8443"))).toBeNull();
+    expect(getCloudflareWorkersAIAccountId(`${baseUrl}?token=not-allowed`)).toBeNull();
+    expect(getCloudflareWorkersAIAccountId(`${baseUrl}#fragment`)).toBeNull();
+    expect(isCloudflareWorkersAIBaseUrl(`${baseUrl}?debug=1`)).toBe(false);
     expect(supportsModelCatalog("openai-compatible", CLOUDFLARE_WORKERS_AI_BASE_URL_TEMPLATE)).toBe(false);
     expect(supportsModelCatalog("openai-compatible", baseUrl)).toBe(true);
     expect(buildCloudflareWorkersAIBaseUrl("not-an-account-id")).toBe(CLOUDFLARE_WORKERS_AI_BASE_URL_TEMPLATE);
@@ -188,6 +193,10 @@ describe("provider config helpers", () => {
     expect(isOpenRouterBaseUrl("openai-compatible", "https://openrouter.ai/api")).toBe(true);
     expect(isOpenRouterBaseUrl("openai-compatible", "https://eu.openrouter.ai/api/v1/")).toBe(true);
     expect(isOpenRouterBaseUrl("openai-compatible", "https://openrouter.ai.evil.example/api")).toBe(false);
+    expect(isOpenRouterBaseUrl("openai-compatible", "https://openrouter.ai:8443/api")).toBe(false);
+    expect(isOpenRouterBaseUrl("openai-compatible", "https://user:pass@openrouter.ai/api")).toBe(false);
+    expect(isOpenRouterBaseUrl("openai-compatible", "https://openrouter.ai/api?token=not-allowed")).toBe(false);
+    expect(isOpenRouterBaseUrl("openai-compatible", "https://openrouter.ai/api#fragment")).toBe(false);
     expect(isOpenRouterBaseUrl("openai", "https://openrouter.ai/api")).toBe(false);
 
     await expect(fetchOpenRouterModelCatalog(
@@ -980,6 +989,10 @@ describe("provider config helpers", () => {
     expect(isAnthropicBaseUrl("anthropic", "https://api.anthropic.com.evil.example")).toBe(false);
     expect(isAnthropicBaseUrl("anthropic", "http://api.anthropic.com")).toBe(false);
     expect(isAnthropicBaseUrl("anthropic", "https://anthropic.example.com")).toBe(false);
+    expect(isAnthropicBaseUrl("anthropic", "https://api.anthropic.com:8443")).toBe(false);
+    expect(isAnthropicBaseUrl("anthropic", "https://api.anthropic.com?token=not-allowed")).toBe(false);
+    expect(isAnthropicBaseUrl("anthropic", "https://user:pass@api.anthropic.com")).toBe(false);
+    expect(isAnthropicBaseUrl("anthropic", "https://api.anthropic.com#fragment")).toBe(false);
     expect(supportsModelCapabilityCatalog("anthropic", "https://api.anthropic.com")).toBe(true);
     expect(supportsModelCapabilityCatalog("anthropic", "https://anthropic.example.com")).toBe(false);
 
