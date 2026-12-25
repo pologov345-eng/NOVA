@@ -658,6 +658,7 @@ describe("WebAppGenerator streaming failures", () => {
 
   it("keeps provider-executed invalid tool errors fatal", async () => {
     const onError = vi.fn();
+    const onProviderToolCall = vi.fn();
     streamTextMock.mockReturnValueOnce(
       streamParts([
         {
@@ -685,9 +686,13 @@ describe("WebAppGenerator streaming failures", () => {
     );
 
     await expect(
-      createGenerator({}, { onError }).generate("Build it"),
+      createGenerator({}, { onError, onProviderToolCall }).generate("Build it"),
     ).rejects.toThrow("provider tool input failed");
     expect(onError).toHaveBeenCalledOnce();
+    expect(onProviderToolCall).toHaveBeenCalledWith(
+      "ask_user_question",
+      "provider-call",
+    );
     expect(streamTextMock).toHaveBeenCalledOnce();
   });
 

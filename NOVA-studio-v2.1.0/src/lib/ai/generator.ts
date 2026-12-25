@@ -1284,9 +1284,11 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
 
         case "tool-call":
           if (
-            !this.toolRun.providerOwnedNames.has(part.toolName) &&
-            part.providerExecuted !== true
+            this.toolRun.providerOwnedNames.has(part.toolName) ||
+            part.providerExecuted === true
           ) {
+            this.events.onProviderToolCall?.(part.toolName, part.toolCallId);
+          } else {
             toolCallsAccum.push({
               id: part.toolCallId,
               type: "function",
@@ -1305,6 +1307,12 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
           throw normalizeStreamError(part.error, "The model stream failed.");
 
         case "tool-error":
+          if (
+            part.providerExecuted === true ||
+            this.toolRun.providerOwnedNames.has(part.toolName)
+          ) {
+            this.events.onProviderToolCall?.(part.toolName, part.toolCallId);
+          }
           if (
             part.providerExecuted !== true &&
             !this.toolRun.providerOwnedNames.has(part.toolName) &&
