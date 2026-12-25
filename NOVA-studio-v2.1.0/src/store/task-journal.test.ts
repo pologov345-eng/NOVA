@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   interruptRunningTasks,
+  sanitizePersistedTasks,
   useTaskJournalStore,
   waitForTaskJournalHydration,
   type JournalTask,
@@ -67,6 +68,84 @@ describe("persistent task journal", () => {
     expect(recovered.running.currentTool).toBeUndefined();
     expect(recovered.running.events.at(-1)?.kind).toBe("interrupted");
     expect(recovered.completed).toBe(completed);
+  });
+
+  it("stores only allow-listed task metadata and sanitizes labels and tool names", () => {
+    const store = useTaskJournalStore.getState();
+    store.startTask({
+      id: "task-safe",
+      conversationId: "conversation-1",
+      kind: "subagent",
+      label: "  code-explorer\n agent  ",
+      prompt: "PRIVATE PROMPT",
+    } as import("./task-journal").StartJournalTaskInput & { prompt: string });
+    store.recordEvent("task-safe", {
+      kind: "tool_started",
+      toolName: "../private prompt",
+      secret: "PRIVATE SECRET",
+    } as any);
+
+    const task = useTaskJournalStore.getState().tasks["task-safe"];
+    expect(task.label).toBe("code-explorer agent");
+    expect(task.currentTool).toBeUndefined();
+    expect(JSON.stringify(task)).not.toContain("PRIVATE");
+    expect(JSON.stringify(task)).not.toContain("prompt");
+  });
+
+  it("drops unknown fields and malformed entries while hydrating local history", () => {
+    const sanitized = sanitizePersistedTasks({
+      good: {
+        id: "task-good",
+        conversationId: "conversation-1",
+        kind: "conversation",
+        status: "completed",
+        phase: "finalizing",
+        startedAt: 1,
+        updatedAt: 2,
+        finishedAt: 2,
+        prompt: "PRIVATE PROMPT",
+        apiKey: "PRIVATE KEY",
+        events: [{
+          id: "event-good",
+          at: 2,
+          kind: "tool_completed",
+          toolName: "run_tests",
+          success: true,
+          output: "PRIVATE OUTPUT",
+        }],
+      },
+      malformed: {
+        id: "bad",
+        conversationId: "conversation-1",
+        kind: "conversation",
+        status: "invented",
+        phase: "executing",
+        startedAt: 1,
+        updatedAt: 2,
+        events: [],
+      },
+      broken: null,
+    });
+
+    expect(Object.keys(sanitized)).toEqual(["task-good"]);
+    expect(sanitized["task-good"].events[0]).toMatchObject({
+      kind: "tool_completed",
+      toolName: "run_tests",
+      success: true,
+    });
+    expect(JSON.stringify(sanitized)).not.toContain("PRIVATE");
+    expect(JSON.stringify(sanitized)).not.toContain("prompt");
+  });
+
+  it("bounds the event history without losing the latest state", () => {
+    const store = useTaskJournalStore.getState();
+    store.startTask({ id: "task-bounded", conversationId: "conversation-1", kind: "conversation" });
+    for (let index = 0; index < 140; index += 1) {
+      store.recordEvent("task-bounded", { kind: "retry" });
+    }
+    const task = useTaskJournalStore.getState().tasks["task-bounded"];
+    expect(task.events).toHaveLength(120);
+    expect(task.events.at(-1)?.kind).toBe("retry");
   });
 
   it("resumes an interrupted task without discarding previous events", () => {

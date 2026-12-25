@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useEffect, type ReactNode } from "react";
 import type { Conversation } from "../types";
+import { useTaskJournalStore, waitForTaskJournalHydration } from "../store/task-journal";
 import { StudioShell } from "./StudioShell";
 
 vi.mock("./mcp/McpPanel", () => ({
@@ -50,6 +51,11 @@ function renderShell(
 }
 
 describe("StudioShell chat-first workspace", () => {
+  beforeEach(async () => {
+    await waitForTaskJournalHydration();
+    useTaskJournalStore.setState({ tasks: {}, _hasHydrated: true });
+  });
+
   it("opens a restored project in chat mode after conversation hydration", async () => {
     const view = renderShell(null, {});
     expect(screen.getByRole("heading", { name: "Главная" })).toBeVisible();
@@ -183,6 +189,70 @@ describe("StudioShell chat-first workspace", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Управлять навыками" }));
     expect(screen.getByTestId("skills-management-panel")).toBeVisible();
+  });
+
+  it("shows persisted task status and opens the linked project", () => {
+    const journal = useTaskJournalStore.getState();
+    journal.startTask({
+      id: "task-running",
+      conversationId: savedProject.id,
+      kind: "conversation",
+    });
+    journal.setPhase("task-running", "verifying");
+    journal.recordEvent("task-running", { kind: "tool_started", toolName: "run_tests" });
+
+    const onOpenProject = vi.fn();
+    render(
+      <StudioShell
+        activeId={null}
+        conversations={{ [savedProject.id]: savedProject }}
+        onCreateProject={() => "new-project"}
+        onOpenProject={onOpenProject}
+        onOpenSettings={vi.fn()}
+        onStartWorkTask={vi.fn().mockResolvedValue(undefined)}
+        isGenerating={false}
+        chat={<div>Чат</div>}
+        work={<div>Работа</div>}
+      />,
+    );
+
+    const entry = screen.getByTestId("nova-task-entry-task-running");
+    expect(entry).toHaveAttribute("data-status", "running");
+    expect(entry).toHaveTextContent("Выполняется");
+    expect(entry).toHaveTextContent("Проверка");
+    expect(entry).toHaveTextContent("run_tests");
+
+    fireEvent.click(entry);
+    expect(onOpenProject).toHaveBeenCalledWith(savedProject.id);
+  });
+
+  it("labels delegated agents and shows completed and interrupted states honestly", () => {
+    const journal = useTaskJournalStore.getState();
+    journal.startTask({
+      id: "task-agent",
+      conversationId: savedProject.id,
+      kind: "subagent",
+      label: "code-explorer",
+    });
+    journal.finishTask("task-agent", "completed");
+    journal.startTask({
+      id: "task-interrupted",
+      conversationId: savedProject.id,
+      kind: "conversation",
+    });
+    journal.finishTask("task-interrupted", "interrupted");
+
+    renderShell(null, { [savedProject.id]: savedProject });
+
+    expect(screen.getByTestId("nova-task-entry-task-agent")).toHaveTextContent("Агент · code-explorer");
+    expect(screen.getByTestId("nova-task-entry-task-agent")).toHaveTextContent("Завершена");
+    expect(screen.getByTestId("nova-task-entry-task-interrupted")).toHaveTextContent("Прервана");
+  });
+
+  it("explains the task history when no tasks have been recorded", () => {
+    renderShell(null, {});
+    expect(screen.getByTestId("nova-task-journal")).toHaveTextContent("Здесь появятся твои задачи");
+    expect(screen.getByTestId("nova-task-journal")).toHaveTextContent("не попадают");
   });
 
   it("keeps a single settings entry in the left navigation", () => {

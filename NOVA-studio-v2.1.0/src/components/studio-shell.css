@@ -535,3 +535,48 @@
 }
 .nova-work-context-run-button:hover:not(:disabled) { background: #4268ec; }
 .nova-work-context-run-button:disabled { cursor: not-allowed; opacity: .48; }
+
+
+/* Durable task journal on the Home dashboard. */
+.nova-task-section { margin-top: 26px; }
+.nova-task-summary { color: #a7bf96; font-size: 10px; white-space: nowrap; }
+.nova-task-list { display: grid; gap: 7px; }
+.nova-task-entry {
+  display: flex; align-items: center; gap: 12px; width: 100%; min-height: 60px;
+  padding: 10px 12px; border: 1px solid #343434; border-radius: 9px;
+  background: #1d1d1d; color: #ddd; text-align: left; cursor: pointer;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+.nova-task-entry:hover { border-color: #555; background: #242424; }
+.nova-task-entry:focus-visible { outline: 2px solid #b7dc9f; outline-offset: 2px; }
+.nova-task-icon {
+  display: grid; place-items: center; flex: 0 0 34px; width: 34px; height: 34px;
+  border: 1px solid #3e3e3e; border-radius: 8px; background: #292929; color: #bdbdbd;
+}
+.nova-task-entry[data-status="running"] .nova-task-icon { border-color: #56664d; color: #b7dc9f; }
+.nova-task-entry[data-status="failed"] .nova-task-icon,
+.nova-task-entry[data-status="needs_attention"] .nova-task-icon { color: #e0b48d; }
+.nova-task-copy { display: grid; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.nova-task-copy strong {
+  overflow: hidden; color: #e6e6e6; font-size: 11px; font-weight: 600;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.nova-task-copy small { overflow: hidden; color: #858585; font-size: 9px; text-overflow: ellipsis; white-space: nowrap; }
+.nova-task-meta { display: grid; justify-items: end; gap: 4px; flex: 0 0 auto; }
+.nova-task-status { color: #aaa; font-size: 9px; font-weight: 600; white-space: nowrap; }
+.nova-task-entry[data-status="running"] .nova-task-status { color: #b7dc9f; }
+.nova-task-entry[data-status="failed"] .nova-task-status,
+.nova-task-entry[data-status="needs_attention"] .nova-task-status { color: #e0b48d; }
+.nova-task-meta small { color: #777; font-size: 8px; white-space: nowrap; }
+.nova-task-chevron { flex: 0 0 auto; color: #777; }
+.nova-task-empty {
+  padding: 15px 16px; border: 1px dashed #3b3b3b; border-radius: 9px;
+  background: #1b1b1b; color: #9a9a9a; font-size: 10px; line-height: 1.5;
+}
+.nova-task-empty strong { display: block; margin-bottom: 4px; color: #ddd; font-size: 11px; }
+.nova-task-empty p { max-width: 620px; margin: 0; color: #888; font-size: 10px; }
+@media (max-width: 560px) {
+  .nova-task-entry { gap: 8px; padding: 9px; }
+  .nova-task-meta small { display: none; }
+  .nova-task-status { font-size: 8px; }
+}

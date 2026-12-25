@@ -4,6 +4,7 @@ import type { GeneratorEvents, GeneratorOptions } from "../generator-types";
 import { runSubagent, type RunSubagentOpts } from "./runner";
 import * as registry from "./registry";
 import { useSubagentStore } from "../../../store/subagent";
+import { useTaskJournalStore, waitForTaskJournalHydration } from "../../../store/task-journal";
 
 const {
   streamTextMock,
@@ -47,6 +48,7 @@ function options(): RunSubagentOpts {
     files: { "index.html": "<h1>Project</h1>" },
     signal: new AbortController().signal,
     toolCallId: "subagent-1",
+    conversationId: "conversation-1",
     parentApiConfig: {
       apiType: "openai-compatible",
       apiBaseUrl: "https://example.test/v1",
@@ -62,7 +64,9 @@ function options(): RunSubagentOpts {
   };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await waitForTaskJournalHydration();
+  useTaskJournalStore.setState({ tasks: {}, _hasHydrated: true });
   useSubagentStore.setState({ progress: {} });
   selectProviderForTaskMock.mockReset();
   selectProviderForTaskMock.mockResolvedValue(null);
@@ -142,6 +146,15 @@ describe("subagent iteration policy", () => {
       status: "done",
       text: "Implemented with the routed model.",
     });
+    expect(useTaskJournalStore.getState().getTasksForConversation("conversation-1")).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "subagent",
+          label: "code-explorer",
+          status: "completed",
+        }),
+      ]),
+    );
   });
 
   it("records an API authentication failure for a routed child provider", async () => {

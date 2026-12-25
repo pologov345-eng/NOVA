@@ -205,6 +205,7 @@ export async function runSubagent(
       id: journalTaskId,
       conversationId: opts.conversationId!,
       kind: "subagent",
+      label: def.name,
       externalId: opts.toolCallId,
     });
   }

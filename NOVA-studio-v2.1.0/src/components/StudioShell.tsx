@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  BookOpen, ChevronDown, Code2, Folder, Home, Plus, Search, Settings2, ShieldCheck, Wrench, X,
+  BookOpen, Bot, ChevronDown, ChevronRight, Code2, Folder, Home, Plus, Search, Settings2, ShieldCheck, Wrench, X,
 } from "lucide-react";
 import type { Conversation } from "../types";
 import {
@@ -9,6 +9,7 @@ import {
   formatProjectWorkExecutionPrompt,
 } from "../lib/ai/project-work-context";
 import { useMemoryStore } from "../store/memory";
+import { useTaskJournalStore } from "../store/task-journal";
 import { McpPanel } from "./mcp/McpPanel";
 import { SkillsPanel } from "./skills/SkillsPanel";
 import "./studio-shell.css";
@@ -22,6 +23,25 @@ const CATEGORY_LABELS: Record<ProjectCategory, string> = {
   research: "Исследования", documents: "Документы", other: "Другое",
 };
 const CATEGORY_KEYS = Object.keys(CATEGORY_LABELS) as ProjectCategory[];
+
+const TASK_STATUS_LABELS = {
+  running: "Выполняется",
+  completed: "Завершена",
+  failed: "Ошибка",
+  aborted: "Остановлена",
+  interrupted: "Прервана",
+  needs_attention: "Требует внимания",
+} as const;
+
+const TASK_PHASE_LABELS = {
+  preparing: "Подготовка",
+  planning: "Планирование",
+  executing: "Выполнение",
+  waiting_for_user: "Ждёт ответа",
+  waiting_for_approval: "Ждёт подтверждения",
+  verifying: "Проверка",
+  finalizing: "Завершение",
+} as const;
 const CATEGORY_STORAGE_KEY = "nova.project-categories.v1";
 
 interface StudioShellProps {
@@ -181,6 +201,15 @@ export function StudioShell({
     if (searchOpen) searchInputRef.current?.focus();
   }, [searchOpen]);
 
+  const journalTasks = useTaskJournalStore((state) => state.tasks);
+  const journalHydrated = useTaskJournalStore((state) => state._hasHydrated);
+  const recentTasks = useMemo(
+    () => Object.values(journalTasks)
+      .filter((task) => conversations[task.conversationId] && !conversations[task.conversationId].archived)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 6),
+    [journalTasks, conversations],
+  );
   const memories = useMemoryStore((state) => state.memories);
   const addMemory = useMemoryStore((state) => state.add);
   const removeMemory = useMemoryStore((state) => state.remove);
@@ -441,6 +470,61 @@ export function StudioShell({
                 <div className="nova-metric"><span>ПРОЕКТЫ</span><strong>{String(projects.length).padStart(2, "0")}</strong><small>Сохранены в NOVA</small></div>
                 <div className="nova-metric"><span>ЗАМЕТКИ</span><strong>{String(memories.length).padStart(2, "0")}</strong><small>В библиотеке знаний</small></div>
                 <div className="nova-metric"><span>ФАЙЛЫ И РЕСУРСЫ</span><strong>{String(projects.reduce((sum, project) => sum + Object.keys(project.files).length + Object.keys(project.assets ?? {}).length, 0)).padStart(2, "0")}</strong><small>Во всех проектах</small></div>
+              </section>
+
+              <section className="nova-section nova-task-section" aria-label="Последние задачи" data-testid="nova-task-journal">
+                <div className="nova-section-heading">
+                  <div><span className="nova-eyebrow">ИСТОРИЯ РАБОТЫ</span><h2>Последние задачи</h2></div>
+                  {recentTasks.length > 0 && (
+                    <span className="nova-task-summary">
+                      {recentTasks.filter((task) => task.status === "running").length > 0
+                        ? `В работе: ${recentTasks.filter((task) => task.status === "running").length}`
+                        : `${recentTasks.length} последних`}
+                    </span>
+                  )}
+                </div>
+                {!journalHydrated ? (
+                  <div className="nova-task-empty" role="status">Загружаю сохранённую историю…</div>
+                ) : recentTasks.length > 0 ? (
+                  <div className="nova-task-list">
+                    {recentTasks.map((task) => {
+                      const project = conversations[task.conversationId];
+                      if (!project) return null;
+                      const title = task.kind === "subagent"
+                        ? `Агент · ${task.label || "Подзадача"}`
+                        : projectTitle(project);
+                      const detail = `${TASK_PHASE_LABELS[task.phase]}${task.currentTool ? ` · ${task.currentTool}` : ""}`;
+                      const status = TASK_STATUS_LABELS[task.status];
+                      return (
+                        <button
+                          key={task.id}
+                          type="button"
+                          className="nova-task-entry"
+                          data-status={task.status}
+                          data-testid={`nova-task-entry-${task.id}`}
+                          aria-label={`${title} — ${status}`}
+                          onClick={() => openProject(task.conversationId)}
+                        >
+                          <span className="nova-task-icon" aria-hidden="true"><Bot size={16} /></span>
+                          <span className="nova-task-copy">
+                            <strong>{title}</strong>
+                            <small>{detail}</small>
+                          </span>
+                          <span className="nova-task-meta">
+                            <span className="nova-task-status">{status}</span>
+                            <small>{projectDate(task.updatedAt)}</small>
+                          </span>
+                          <ChevronRight className="nova-task-chevron" size={15} aria-hidden="true" />
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="nova-task-empty">
+                    <strong>Здесь появятся твои задачи</strong>
+                    <p>NOVA сохранит этапы работы, действия инструментов и итоговый статус. Тексты запросов и содержимое файлов в журнал не попадают.</p>
+                  </div>
+                )}
               </section>
 
               <section className="nova-section">

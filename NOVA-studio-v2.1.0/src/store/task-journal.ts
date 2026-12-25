@@ -29,6 +29,7 @@ export interface JournalTask {
   id: string;
   conversationId: string;
   kind: JournalTaskKind;
+  label?: string;
   parentTaskId?: string;
   externalId?: string;
   status: JournalTaskStatus;
@@ -44,6 +45,7 @@ export interface StartJournalTaskInput {
   id: string;
   conversationId: string;
   kind: JournalTaskKind;
+  label?: string;
   parentTaskId?: string;
   externalId?: string;
 }
@@ -53,6 +55,20 @@ type TaskEventInput = Omit<JournalTaskEvent, "id" | "at">;
 const JOURNAL_STORE_VERSION = 1;
 const MAX_TASKS = 160;
 const MAX_EVENTS_PER_TASK = 120;
+
+const JOURNAL_STATUSES = new Set<JournalTaskStatus>([
+  "running", "completed", "failed", "aborted", "interrupted", "needs_attention",
+]);
+const JOURNAL_PHASES = new Set<JournalTaskPhase>([
+  "preparing", "planning", "executing", "waiting_for_user",
+  "waiting_for_approval", "verifying", "finalizing",
+]);
+const JOURNAL_EVENT_KINDS = new Set<JournalEventKind>([
+  "started", "resumed", "phase_changed", "model_selected", "tool_started",
+  "tool_completed", "project_changed", "verification_started", "verification_passed",
+  "verification_failed", "retry", "completed", "failed", "aborted",
+  "interrupted", "needs_attention",
+]);
 const migrations: MigrationStep[] = [];
 function createMemoryJournalStorage() {
   const values = new Map<string, string>();
@@ -88,11 +104,20 @@ export function waitForTaskJournalHydration(): Promise<void> {
     : hydrationComplete;
 }
 
+function sanitizeTaskLabel(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const label = value.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80);
+  return label || undefined;
+}
+
+function sanitizeToolName(value: unknown): string | undefined {
+  return typeof value === "string" && /^[a-zA-Z0-9_.:/-]{1,80}$/.test(value)
+    ? value
+    : undefined;
+}
+
 function appendEvent(task: JournalTask, input: TaskEventInput, now: number): JournalTaskEvent[] {
-  const toolName =
-    input.toolName && /^[a-zA-Z0-9_.:/-]{1,80}$/.test(input.toolName)
-      ? input.toolName
-      : undefined;
+  const toolName = sanitizeToolName(input.toolName);
   const event: JournalTaskEvent = {
     id: crypto.randomUUID(),
     at: now,
@@ -137,6 +162,87 @@ function trimTasks(tasks: Record<string, JournalTask>): Record<string, JournalTa
   return Object.fromEntries(entries.slice(0, MAX_TASKS));
 }
 
+function finiteTimestamp(value: unknown, fallback: number): number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0
+    ? value
+    : fallback;
+}
+
+function safeStoredIdentifier(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const normalized = value.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 256);
+  return normalized || undefined;
+}
+
+function sanitizePersistedEvent(value: unknown, taskId: string, index: number, fallbackTime: number): JournalTaskEvent | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const event = value as Record<string, unknown>;
+  if (typeof event.kind !== "string" || !JOURNAL_EVENT_KINDS.has(event.kind as JournalEventKind)) return null;
+  const id = safeStoredIdentifier(event.id) ?? `${taskId}:event:${index}`;
+  const phase = typeof event.phase === "string" && JOURNAL_PHASES.has(event.phase as JournalTaskPhase)
+    ? event.phase as JournalTaskPhase
+    : undefined;
+  const toolName = sanitizeToolName(event.toolName);
+  return {
+    id,
+    at: finiteTimestamp(event.at, fallbackTime),
+    kind: event.kind as JournalEventKind,
+    ...(phase ? { phase } : {}),
+    ...(toolName ? { toolName } : {}),
+    ...(typeof event.success === "boolean" ? { success: event.success } : {}),
+  };
+}
+
+export function sanitizePersistedTasks(value: unknown): Record<string, JournalTask> {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return {};
+  const result: Record<string, JournalTask> = {};
+  const entries = Object.entries(value as Record<string, unknown>).slice(-MAX_TASKS * 4);
+
+  for (const [fallbackId, candidate] of entries) {
+    if (!candidate || typeof candidate !== "object" || Array.isArray(candidate)) continue;
+    const raw = candidate as Record<string, unknown>;
+    const id = safeStoredIdentifier(raw.id) ?? safeStoredIdentifier(fallbackId);
+    const conversationId = safeStoredIdentifier(raw.conversationId);
+    if (!id || !conversationId) continue;
+    if (raw.kind !== "conversation" && raw.kind !== "subagent") continue;
+    if (typeof raw.status !== "string" || !JOURNAL_STATUSES.has(raw.status as JournalTaskStatus)) continue;
+    if (typeof raw.phase !== "string" || !JOURNAL_PHASES.has(raw.phase as JournalTaskPhase)) continue;
+
+    const startedAt = finiteTimestamp(raw.startedAt, Date.now());
+    const updatedAt = finiteTimestamp(raw.updatedAt, startedAt);
+    const events = Array.isArray(raw.events)
+      ? raw.events.slice(-MAX_EVENTS_PER_TASK)
+          .map((event, index) => sanitizePersistedEvent(event, id, index, updatedAt))
+          .filter((event): event is JournalTaskEvent => event !== null)
+      : [];
+    const label = sanitizeTaskLabel(raw.label);
+    const parentTaskId = safeStoredIdentifier(raw.parentTaskId);
+    const externalId = safeStoredIdentifier(raw.externalId);
+    const currentTool = sanitizeToolName(raw.currentTool);
+    const finishedAt = raw.finishedAt === undefined
+      ? undefined
+      : finiteTimestamp(raw.finishedAt, updatedAt);
+
+    result[id] = {
+      id,
+      conversationId,
+      kind: raw.kind,
+      ...(label ? { label } : {}),
+      ...(parentTaskId ? { parentTaskId } : {}),
+      ...(externalId ? { externalId } : {}),
+      status: raw.status as JournalTaskStatus,
+      phase: raw.phase as JournalTaskPhase,
+      ...(currentTool ? { currentTool } : {}),
+      startedAt,
+      updatedAt,
+      ...(finishedAt !== undefined ? { finishedAt } : {}),
+      events,
+    };
+  }
+
+  return trimTasks(result);
+}
+
 interface TaskJournalState {
   tasks: Record<string, JournalTask>;
   _hasHydrated: boolean;
@@ -158,8 +264,14 @@ export const useTaskJournalStore = create<TaskJournalState>()(
       startTask: (input) => {
         if (get().tasks[input.id]?.status === "running") return;
         const now = Date.now();
+        const label = sanitizeTaskLabel(input.label);
         const task: JournalTask = {
-          ...input,
+          id: input.id,
+          conversationId: input.conversationId,
+          kind: input.kind,
+          ...(label ? { label } : {}),
+          ...(input.parentTaskId ? { parentTaskId: input.parentTaskId } : {}),
+          ...(input.externalId ? { externalId: input.externalId } : {}),
           status: "running",
           phase: "preparing",
           startedAt: now,
@@ -179,14 +291,20 @@ export const useTaskJournalStore = create<TaskJournalState>()(
         if (existing.status === "running") return;
         if (terminalStatuses.has(existing.status) && existing.status !== "interrupted") return;
         const now = Date.now();
+        const label = sanitizeTaskLabel(input.label) ?? sanitizeTaskLabel(existing.label);
+        const parentTaskId = input.parentTaskId ?? existing.parentTaskId;
+        const externalId = input.externalId ?? existing.externalId;
         const resumed: JournalTask = {
-          ...existing,
+          id: existing.id,
           conversationId: input.conversationId,
           kind: input.kind,
-          parentTaskId: input.parentTaskId ?? existing.parentTaskId,
-          externalId: input.externalId ?? existing.externalId,
+          ...(label ? { label } : {}),
+          ...(parentTaskId ? { parentTaskId } : {}),
+          ...(externalId ? { externalId } : {}),
           status: "running",
+          phase: existing.phase,
           updatedAt: now,
+          startedAt: existing.startedAt,
           finishedAt: undefined,
           currentTool: undefined,
           events: appendEvent(existing, { kind: "resumed" }, now),
@@ -212,11 +330,13 @@ export const useTaskJournalStore = create<TaskJournalState>()(
         const current = get().tasks[id];
         if (!current || current.status !== "running") return;
         const now = Date.now();
-        const safeToolName =
-          event.toolName && /^[a-zA-Z0-9_.:/-]{1,80}$/.test(event.toolName)
-            ? event.toolName
-            : undefined;
-        const normalizedEvent = { ...event, toolName: safeToolName };
+        const safeToolName = sanitizeToolName(event.toolName);
+        const normalizedEvent: TaskEventInput = {
+          kind: event.kind,
+          ...(event.phase ? { phase: event.phase } : {}),
+          ...(safeToolName ? { toolName: safeToolName } : {}),
+          ...(event.success !== undefined ? { success: event.success } : {}),
+        };
         const updated: JournalTask = {
           ...current,
           currentTool:
@@ -265,8 +385,9 @@ export const useTaskJournalStore = create<TaskJournalState>()(
         runMigrations(migrations, persisted, version, JOURNAL_STORE_VERSION),
       onRehydrateStorage: () => (state) => {
         if (state) {
-          const recovered = interruptRunningTasks(state.tasks);
-          if (recovered !== state.tasks) useTaskJournalStore.setState({ tasks: trimTasks(recovered) });
+          const sanitized = sanitizePersistedTasks(state.tasks);
+          const recovered = interruptRunningTasks(sanitized);
+          useTaskJournalStore.setState({ tasks: recovered });
         }
         useTaskJournalStore.setState({ _hasHydrated: true });
         resolveHydration();
