@@ -580,13 +580,30 @@ describe("provider config helpers", () => {
 
   it("parses only explicit Ollama model capabilities and context length", () => {
     expect(parseOllamaModelCapabilities("gemma4:latest", {
-      capabilities: ["completion", "vision", "tools", "thinking"],
+      capabilities: ["completion", "vision", "tools"],
+      thinking: { values: ["low", "medium", "high"], default: "medium" },
       model_info: { "gemma4.context_length": 131072 },
     })).toEqual({
       id: "gemma4:latest",
       inputModalities: ["text", "image"],
       supportedParameters: ["tools", "reasoning"],
       contextLength: 131072,
+    });
+
+    expect(parseOllamaModelCapabilities("thinking-off:latest", {
+      capabilities: ["completion", "tools"],
+      thinking: { values: ["off"], default: "off" },
+    })).toEqual({
+      id: "thinking-off:latest",
+      supportedParameters: ["tools"],
+    });
+
+    expect(parseOllamaModelCapabilities("thinking-boolean:latest", {
+      capabilities: ["completion"],
+      thinking: { values: [false, true], default: false },
+    })).toEqual({
+      id: "thinking-boolean:latest",
+      supportedParameters: ["reasoning"],
     });
 
     expect(parseOllamaModelCapabilities("llama3.2:latest", {
@@ -615,7 +632,8 @@ describe("provider config helpers", () => {
       const payload = JSON.parse(String(init?.body)) as { model: string };
       return Response.json(payload.model === "vision-model:latest"
         ? {
-            capabilities: ["completion", "vision", "tools", "thinking"],
+            capabilities: ["completion", "vision", "tools"],
+            thinking: { values: ["low", "medium", "high"], default: "medium" },
             model_info: { "qwen.context_length": 65536 },
           }
         : {
@@ -731,6 +749,9 @@ describe("provider config helpers", () => {
     expect(supportsModelCapabilityCatalog("openai-compatible", "https://localhost:1234/v1")).toBe(false);
     expect(supportsModelCapabilityCatalog("openai-compatible", "http://remote.example:1234/v1")).toBe(false);
     expect(supportsModelCapabilityCatalog("openai-compatible", "http://localhost:4321/v1")).toBe(false);
+    expect(supportsModelCapabilityCatalog("openai-compatible", "http://user:pass@localhost:11434/v1")).toBe(false);
+    expect(supportsModelCapabilityCatalog("openai-compatible", "http://localhost:11434/v1?token=bad")).toBe(false);
+    expect(supportsModelCapabilityCatalog("openai-compatible", "ftp://localhost:11434/v1")).toBe(false);
 
     await expect(fetchLMStudioModelCatalog(
       "openai-compatible",
@@ -796,6 +817,16 @@ describe("provider config helpers", () => {
           id: "mistral-embed",
           capabilities: { embedding: true },
           max_context_length: 8192,
+        },
+        {
+          id: "internal-chat-model",
+          internal: true,
+          capabilities: { completion_chat: true, function_calling: true },
+        },
+        {
+          id: "deprecated-chat-model",
+          deprecation: "2026-12-01T00:00:00Z",
+          capabilities: { completion_chat: true, function_calling: true },
         },
         {
           id: "archived-chat-model",

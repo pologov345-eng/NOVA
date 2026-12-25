@@ -150,3 +150,12 @@ Rust tests, подписание и создание macOS DMG пока не в�
 
 - Строгие allowlists OpenRouter, Anthropic, Cloudflare Workers AI и Mistral теперь отклоняют нестандартные порты, userinfo, query и fragment в URL до запроса с API credential.
 - Добавлены негативные тесты на каждый из этих случаев; штатные HTTPS endpoint URL сохраняются без изменений.
+
+
+## Дополнение 25 декабря 2026 — уточнение model metadata и Keychain документации
+
+- Ollama `/api/show` теперь читает reasoning controls из актуального top-level `thinking.values/default`; capability-array `thinking` остаётся совместимым запасным форматом. Добавлены тесты уровней reasoning и явного `off`.
+- Loopback allowlists Ollama и LM Studio ограничены HTTP + локальными адресами и ожидаемыми портами/путями; userinfo, query и fragment не принимаются.
+- Mistral catalogue исключает не только archived, но также internal и deprecated модели.
+- README уточнён: при отказе Keychain секрет может оставаться только в памяти текущего сеанса, но plaintext backup в настройках не создаётся. Старые plaintext-секреты остаются только одноразовым источником миграции в Keychain с очисткой копии.
+- Источники: https://docs.ollama.com/capabilities/thinking, https://docs.mistral.ai/api/endpoint/models.

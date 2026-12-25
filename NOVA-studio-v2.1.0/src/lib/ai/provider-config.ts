@@ -553,8 +553,14 @@ function isOllamaEndpoint(apiBaseUrl: string): boolean {
   try {
     const url = new URL(apiBaseUrl);
     return (
+      url.protocol === "http:" &&
       (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]") &&
-      (url.port === "11434" || url.port === "")
+      (url.port === "11434" || url.port === "") &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
+      (url.pathname === "/" || url.pathname === "/v1" || url.pathname === "/v1/")
     );
   } catch {
     return false;
@@ -568,6 +574,10 @@ function isLMStudioEndpoint(apiBaseUrl: string): boolean {
       url.protocol === "http:" &&
       (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]") &&
       (url.port === "1234" || url.port === "") &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash &&
       (url.pathname === "/" || url.pathname === "/v1" || url.pathname === "/v1/")
     );
   } catch {
@@ -895,7 +905,22 @@ export function parseOllamaModelCapabilities(
   const inputModalities = capabilities.has("vision") ? ["text", "image"] : undefined;
   const supportedParameters: string[] = [];
   if (capabilities.has("tools")) supportedParameters.push("tools");
-  if (capabilities.has("thinking")) supportedParameters.push("reasoning");
+  // Current Ollama /api/show exposes thinking controls in a dedicated object.
+  // Keep the capability-array flag for older compatible model payloads.
+  const thinking =
+    record.thinking && typeof record.thinking === "object" && !Array.isArray(record.thinking)
+      ? record.thinking as Record<string, unknown>
+      : {};
+  const thinkingValues = Array.isArray(thinking.values) ? thinking.values : [];
+  const hasEnabledThinkingValue = thinkingValues.some((value) =>
+    value === true || (typeof value === "string" && value.trim().toLowerCase() !== "off"),
+  );
+  const hasEnabledThinkingDefault =
+    thinking.default === true ||
+    (typeof thinking.default === "string" && thinking.default.trim().toLowerCase() !== "off");
+  if (capabilities.has("thinking") || hasEnabledThinkingValue || hasEnabledThinkingDefault) {
+    supportedParameters.push("reasoning");
+  }
 
   const modelInfo =
     record.model_info && typeof record.model_info === "object" && !Array.isArray(record.model_info)
@@ -974,7 +999,11 @@ export function parseMistralModelCatalog(payload: unknown): ApiModelMetadata[] {
   for (const item of items) {
     if (!item || typeof item !== "object" || Array.isArray(item)) continue;
     const record = item as Record<string, unknown>;
-    if (record.archived === true) continue;
+    if (
+      record.archived === true ||
+      record.internal === true ||
+      (typeof record.deprecation === "string" && record.deprecation.trim().length > 0)
+    ) continue;
     const capabilities =
       record.capabilities && typeof record.capabilities === "object" && !Array.isArray(record.capabilities)
         ? record.capabilities as Record<string, unknown>

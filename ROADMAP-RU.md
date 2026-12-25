@@ -67,3 +67,7 @@
 
 
 - OpenRouter: ручной просмотр usage, per-key limit и effective budget из официального `GET /api/v1/key`.
+
+
+- [x] Уточнено определение reasoning для Ollama по top-level `thinking.values/default`; Mistral catalogue фильтрует internal/deprecated/archived entries.
+- [ ] Провести реальные smoke-тесты Ollama и LM Studio на пользовательском Mac/локальном окружении; CI использует сетевые заглушки.
