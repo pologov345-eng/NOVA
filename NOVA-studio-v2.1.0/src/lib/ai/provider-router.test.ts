@@ -59,6 +59,45 @@ describe("provider task router", () => {
     expect(connections[0]?.name).toBe("Cloudflare Workers AI");
   });
 
+  it("routes image requests to Mistral only when its official catalogue confirms vision and function calling", async () => {
+    const settings = createSettings({
+      apiType: "openai-compatible",
+      apiBaseUrl: "https://api.mistral.ai/v1",
+      apiKey: "mistral-secret",
+      model: "mistral-small-latest",
+      apiProfiles: [],
+    });
+    const fetchModels = vi.fn();
+    const fetchModelCapabilities = vi.fn(async (): Promise<ApiModelMetadata[]> => [
+      { id: "mistral-small-latest", supportedParameters: ["tools"] },
+      {
+        id: "mistral-large-latest",
+        inputModalities: ["text", "image"],
+        supportedParameters: ["tools", "reasoning"],
+        contextLength: 262144,
+      },
+    ]);
+
+    const route = await selectProviderForTask({
+      settings,
+      prompt: "Посмотри на скриншот",
+      requirements: {
+        inputModalities: ["image"],
+        requiredParameters: ["tools"],
+      },
+      fetchModels,
+      fetchModelCapabilities,
+    });
+
+    expect(route).toMatchObject({
+      connection: { id: "active", apiType: "openai-compatible" },
+      model: "mistral-large-latest",
+      method: "automatic",
+    });
+    expect(fetchModelCapabilities).toHaveBeenCalledOnce();
+    expect(fetchModels).not.toHaveBeenCalled();
+  });
+
   it("routes local LM Studio image requests only to models with explicit vision and tool support", async () => {
     const settings = createSettings({
       apiType: "openai-compatible",

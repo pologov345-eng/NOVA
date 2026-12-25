@@ -498,11 +498,31 @@ export function isAnthropicBaseUrl(apiType: ApiType, apiBaseUrl: string): boolea
 export function supportsModelCapabilityCatalog(apiType: ApiType, apiBaseUrl: string): boolean {
   return isOpenRouterBaseUrl(apiType, apiBaseUrl) ||
     isAnthropicBaseUrl(apiType, apiBaseUrl) ||
+    isMistralBaseUrl(apiType, apiBaseUrl) ||
     (apiType === "openai-compatible" && (
       Boolean(getCloudflareWorkersAIAccountId(apiBaseUrl)) ||
       isOllamaEndpoint(apiBaseUrl) ||
       isLMStudioEndpoint(apiBaseUrl)
     ));
+}
+
+/** True only for Mistral's official public model catalogue endpoint. */
+export function isMistralBaseUrl(apiType: ApiType, apiBaseUrl: string): boolean {
+  if (apiType !== "openai-compatible") return false;
+  try {
+    const url = new URL(resolveBaseURL(apiBaseUrl, apiType));
+    const pathname = url.pathname.endsWith("/") ? url.pathname.slice(0, -1) : url.pathname;
+    return url.protocol === "https:" &&
+      url.hostname.toLowerCase() === "api.mistral.ai" &&
+      pathname === "/v1" &&
+      !url.port &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash;
+  } catch {
+    return false;
+  }
 }
 
 function isOllamaEndpoint(apiBaseUrl: string): boolean {
@@ -922,6 +942,69 @@ export async function fetchOllamaModelCatalog(
   return results.sort((left, right) => left.id.localeCompare(right.id));
 }
 
+/** Parse only documented Mistral model capabilities; non-chat and archived models are excluded. */
+export function parseMistralModelCatalog(payload: unknown): ApiModelMetadata[] {
+  const items = Array.isArray(payload) ? payload : readModelArray(payload, "data");
+  const result: ApiModelMetadata[] = [];
+  const seen = new Set<string>();
+  for (const item of items) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const record = item as Record<string, unknown>;
+    if (record.archived === true) continue;
+    const capabilities =
+      record.capabilities && typeof record.capabilities === "object" && !Array.isArray(record.capabilities)
+        ? record.capabilities as Record<string, unknown>
+        : {};
+    // Model list includes embeddings and other task-specific models. Require an
+    // explicit chat capability before considering the entry for conversations.
+    if (capabilities.completion_chat !== true) continue;
+    const id = normalizeModelId(record.id);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+
+    const inputModalities = capabilities.vision === true ? ["text", "image"] : undefined;
+    const supportedParameters: string[] = [];
+    if (capabilities.function_calling === true) supportedParameters.push("tools");
+    if (capabilities.reasoning === true) supportedParameters.push("reasoning");
+    const maxContextLength = record.max_context_length;
+    const contextLength =
+      typeof maxContextLength === "number" &&
+      Number.isSafeInteger(maxContextLength) &&
+      maxContextLength > 0 &&
+      maxContextLength <= 100_000_000
+        ? maxContextLength
+        : undefined;
+
+    result.push({
+      id,
+      ...(inputModalities ? { inputModalities } : {}),
+      ...(supportedParameters.length > 0 ? { supportedParameters } : {}),
+      ...(contextLength !== undefined ? { contextLength } : {}),
+    });
+    if (result.length >= MODEL_LIST_LIMITS.maxModels) break;
+  }
+  return result;
+}
+
+/** Fetch Mistral model capabilities from the official Models API. */
+export async function fetchMistralModelCatalog(
+  apiType: ApiType,
+  apiBaseUrl: string,
+  apiKey: string,
+  signal?: AbortSignal,
+): Promise<ApiModelMetadata[]> {
+  if (!isMistralBaseUrl(apiType, apiBaseUrl)) return [];
+  const key = apiKey.trim();
+  if (!key) throw new Error("Mistral requires an API key to read model capabilities.");
+  const baseURL = resolveBaseURL(apiBaseUrl, apiType);
+  const payload = await fetchJsonWithTimeout(
+    `${baseURL}/models`,
+    { headers: { Authorization: `Bearer ${key}` } },
+    signal,
+  );
+  return parseMistralModelCatalog(payload);
+}
+
 /** Parse the current LM Studio v1 model catalogue, keeping unsupported fields unknown. */
 export function parseLMStudioModelCatalog(payload: unknown): ApiModelMetadata[] {
   const result: ApiModelMetadata[] = [];
@@ -1027,6 +1110,9 @@ export async function fetchProviderModelCapabilities(
   }
   if (isAnthropicBaseUrl(apiType, apiBaseUrl)) {
     return fetchAnthropicModelCatalog(apiType, apiBaseUrl, apiKey, signal);
+  }
+  if (isMistralBaseUrl(apiType, apiBaseUrl)) {
+    return fetchMistralModelCatalog(apiType, apiBaseUrl, apiKey, signal);
   }
   if (apiType === "openai-compatible" && getCloudflareWorkersAIAccountId(apiBaseUrl)) {
     return fetchCloudflareWorkersAIModelCatalog(apiType, apiBaseUrl, apiKey, signal);

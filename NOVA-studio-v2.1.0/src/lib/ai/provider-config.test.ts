@@ -19,6 +19,9 @@ import {
   parseOllamaModelCapabilities,
   fetchLMStudioModelCatalog,
   parseLMStudioModelCatalog,
+  fetchMistralModelCatalog,
+  parseMistralModelCatalog,
+  isMistralBaseUrl,
   supportsModelCapabilityCatalog,
   fetchOpenRouterKeyLimits,
   parseOpenRouterKeyLimits,
@@ -753,6 +756,107 @@ describe("provider config helpers", () => {
       "openai-compatible",
       "https://remote.example.com:1234/v1",
       "local-secret",
+    )).resolves.toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("parses Mistral per-model chat, vision, function-calling and reasoning capabilities", () => {
+    const models = parseMistralModelCatalog({
+      data: [
+        {
+          id: "mistral-large-latest",
+          capabilities: {
+            completion_chat: true,
+            vision: true,
+            function_calling: true,
+            reasoning: true,
+          },
+          max_context_length: 262144,
+        },
+        {
+          id: "mistral-small-latest",
+          capabilities: {
+            completion_chat: true,
+            vision: false,
+            function_calling: false,
+            reasoning: false,
+          },
+          max_context_length: 131072,
+        },
+        {
+          id: "mistral-embed",
+          capabilities: { embedding: true },
+          max_context_length: 8192,
+        },
+        {
+          id: "archived-chat-model",
+          archived: true,
+          capabilities: { completion_chat: true, function_calling: true },
+        },
+      ],
+    });
+
+    expect(models).toEqual([
+      {
+        id: "mistral-large-latest",
+        inputModalities: ["text", "image"],
+        supportedParameters: ["tools", "reasoning"],
+        contextLength: 262144,
+      },
+      {
+        id: "mistral-small-latest",
+        contextLength: 131072,
+      },
+    ]);
+  });
+
+  it("reads Mistral capabilities only from the official endpoint and never places the key in the URL", async () => {
+    expect(isMistralBaseUrl("openai-compatible", "https://api.mistral.ai/v1")).toBe(true);
+    expect(isMistralBaseUrl("openai-compatible", "https://api.mistral.ai")).toBe(true);
+    expect(isMistralBaseUrl("anthropic", "https://api.mistral.ai/v1")).toBe(false);
+    expect(isMistralBaseUrl("openai-compatible", "http://api.mistral.ai/v1")).toBe(false);
+    expect(isMistralBaseUrl("openai-compatible", "https://api.mistral.ai:8443/v1")).toBe(false);
+    expect(isMistralBaseUrl("openai-compatible", "https://api.mistral.ai.evil.example/v1")).toBe(false);
+    expect(isMistralBaseUrl("openai-compatible", "https://attacker@api.mistral.ai/v1")).toBe(false);
+    expect(supportsModelCapabilityCatalog("openai-compatible", "https://api.mistral.ai/v1")).toBe(true);
+
+    let capturedUrl = "";
+    let capturedHeaders = new Headers();
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedHeaders = new Headers(init?.headers);
+      return Response.json({
+        data: [{
+          id: "mistral-large-latest",
+          capabilities: { completion_chat: true, vision: true, function_calling: true },
+          max_context_length: 262144,
+        }],
+      });
+    }));
+
+    await expect(fetchMistralModelCatalog(
+      "openai-compatible",
+      "https://api.mistral.ai/v1",
+      "mistral-private-key",
+    )).resolves.toEqual([{
+      id: "mistral-large-latest",
+      inputModalities: ["text", "image"],
+      supportedParameters: ["tools"],
+      contextLength: 262144,
+    }]);
+
+    expect(capturedUrl).toBe("https://api.mistral.ai/v1/models");
+    expect(capturedUrl).not.toContain("mistral-private-key");
+    expect(capturedHeaders.get("authorization")).toBe("Bearer mistral-private-key");
+  });
+
+  it("does not fetch Mistral capabilities from custom compatible hosts", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(fetchMistralModelCatalog(
+      "openai-compatible",
+      "https://api.mistral.ai.evil.example/v1",
+      "key",
     )).resolves.toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
   });

@@ -136,3 +136,11 @@ Rust tests, подписание и создание macOS DMG пока не в�
 - Адаптер ограничен HTTP loopback на стандартном порту 1234 и базовым `/v1` endpoint. API token добавляется только как Bearer header, если пользователь настроил его; пустой токен не отправляется.
 - Добавлены parser, auth/allowlist tests и routing test для выбора vision+tools модели; физический smoke test на установленном LM Studio остаётся отдельной задачей.
 - Источники: https://lmstudio.ai/docs/developer/rest/list и https://lmstudio.ai/docs/developer/rest.
+
+
+## Дополнение 25 декабря 2026 — Mistral capability adapter
+
+- Добавлен запрос к официальному Models API `GET https://api.mistral.ai/v1/models` с Bearer authentication; адаптер работает только на точном HTTPS origin `api.mistral.ai` и `/v1`.
+- Каталог разбирает per-model `completion_chat`, `function_calling`, `vision`, `reasoning` и `max_context_length`. Не-chat и archived модели не попадают в выбор для диалога.
+- Добавлены parser, strict endpoint allowlist, проверка безопасного размещения токена и тест автоматического выбора vision+tools модели.
+- Источники: https://docs.mistral.ai/api/endpoint/models и https://docs.mistral.ai/inference/conversations/vision.
