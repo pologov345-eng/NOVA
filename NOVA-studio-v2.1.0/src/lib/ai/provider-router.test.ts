@@ -58,6 +58,7 @@ describe("provider task router", () => {
       { type: "file", mimeType: "application/pdf" },
       { type: "file", mimeType: "text/plain" },
       { type: "image", mimeType: "image/jpeg" },
+      { type: "file", mimeType: "image/webp" },
     ])).toEqual({
       inputModalities: ["image", "file"],
       requiredParameters: ["tools"],

@@ -186,8 +186,10 @@ export function createAgentProviderRouteRequirements(
 ): ProviderRouteRequirements {
   const inputModalities = new Set<string>();
   for (const attachment of attachments) {
-    if (attachment.type === "image") inputModalities.add("image");
-    else if (attachment.mimeType?.toLowerCase() === "application/pdf") {
+    const mimeType = attachment.mimeType?.toLowerCase() ?? "";
+    if (attachment.type === "image" || mimeType.startsWith("image/")) {
+      inputModalities.add("image");
+    } else if (mimeType === "application/pdf") {
       inputModalities.add("file");
     }
   }
