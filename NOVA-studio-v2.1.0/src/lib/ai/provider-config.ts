@@ -496,7 +496,9 @@ export function isAnthropicBaseUrl(apiType: ApiType, apiBaseUrl: string): boolea
 
 /** Providers with an official, per-model capability catalogue we can trust. */
 export function supportsModelCapabilityCatalog(apiType: ApiType, apiBaseUrl: string): boolean {
-  return isOpenRouterBaseUrl(apiType, apiBaseUrl) || isAnthropicBaseUrl(apiType, apiBaseUrl);
+  return isOpenRouterBaseUrl(apiType, apiBaseUrl) ||
+    isAnthropicBaseUrl(apiType, apiBaseUrl) ||
+    (apiType === "openai-compatible" && Boolean(getCloudflareWorkersAIAccountId(apiBaseUrl)));
 }
 
 function isOllamaEndpoint(apiBaseUrl: string): boolean {
@@ -810,6 +812,27 @@ export async function fetchAnthropicModelCatalog(
   return parseAnthropicModelCatalog(payload);
 }
 
+/** Fetch Workers AI model capabilities using Cloudflare's documented OpenRouter marketplace response format. */
+export async function fetchCloudflareWorkersAIModelCatalog(
+  apiType: ApiType,
+  apiBaseUrl: string,
+  apiKey: string,
+  signal?: AbortSignal,
+): Promise<ApiModelMetadata[]> {
+  if (apiType !== "openai-compatible") return [];
+  const accountId = getCloudflareWorkersAIAccountId(apiBaseUrl);
+  if (!accountId) return [];
+  const key = apiKey.trim();
+  if (!key) throw new Error("Cloudflare Workers AI requires an API token to read model capabilities.");
+
+  const payload = await fetchJsonWithTimeout(
+    `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/models/search?per_page=100&page=1&task=Text%20Generation&hide_experimental=true&format=openrouter`,
+    { headers: { Authorization: "Bearer " + key } },
+    signal,
+  );
+  return parseOpenRouterModelCatalog(payload);
+}
+
 /** Shared capability-catalog entry point used by automatic provider routing. */
 export async function fetchProviderModelCapabilities(
   apiType: ApiType,
@@ -822,6 +845,9 @@ export async function fetchProviderModelCapabilities(
   }
   if (isAnthropicBaseUrl(apiType, apiBaseUrl)) {
     return fetchAnthropicModelCatalog(apiType, apiBaseUrl, apiKey, signal);
+  }
+  if (apiType === "openai-compatible" && getCloudflareWorkersAIAccountId(apiBaseUrl)) {
+    return fetchCloudflareWorkersAIModelCatalog(apiType, apiBaseUrl, apiKey, signal);
   }
   return [];
 }

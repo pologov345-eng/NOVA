@@ -14,6 +14,7 @@ import {
   fetchAnthropicModelCatalog,
   parseAnthropicModelCatalog,
   isAnthropicBaseUrl,
+  fetchCloudflareWorkersAIModelCatalog,
   supportsModelCapabilityCatalog,
   fetchOpenRouterKeyLimits,
   parseOpenRouterKeyLimits,
@@ -322,6 +323,91 @@ describe("provider config helpers", () => {
       `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/models/search?per_page=100&page=1&task=Text%20Generation&hide_experimental=true`,
       expect.objectContaining({ headers: { Authorization: "Bearer cloudflare-token" } }),
     );
+  });
+
+  it("reads Cloudflare Workers AI capability metadata in the documented OpenRouter marketplace format", async () => {
+    const accountId = "023e105f4ecef8ad9ca31a8372d0c353";
+    let capturedUrl = "";
+    let capturedHeaders = new Headers();
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedHeaders = new Headers(init?.headers);
+      return Response.json({
+        data: [
+          {
+            id: "@cf/meta/llama-3.2-11b-vision-instruct",
+            architecture: {
+              input_modalities: ["text", "image"],
+              output_modalities: ["text"],
+            },
+            supported_parameters: ["tools", "reasoning"],
+            context_length: 128000,
+          },
+          {
+            id: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+            architecture: { input_modalities: ["text"], output_modalities: ["text"] },
+            supported_parameters: ["tools"],
+            context_length: 131072,
+          },
+          {
+            id: "@cf/meta/unknown-capabilities",
+          },
+        ],
+      });
+    }));
+
+    expect(supportsModelCapabilityCatalog(
+      "openai-compatible",
+      buildCloudflareWorkersAIBaseUrl(accountId),
+    )).toBe(true);
+    expect(supportsModelCapabilityCatalog(
+      "openai-compatible",
+      "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1",
+    )).toBe(false);
+
+    await expect(fetchCloudflareWorkersAIModelCatalog(
+      "openai-compatible",
+      buildCloudflareWorkersAIBaseUrl(accountId),
+      "cloudflare-private-token",
+    )).resolves.toEqual([
+      {
+        id: "@cf/meta/llama-3.2-11b-vision-instruct",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        supportedParameters: ["tools", "reasoning"],
+        contextLength: 128000,
+      },
+      {
+        id: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+        supportedParameters: ["tools"],
+        contextLength: 131072,
+      },
+      { id: "@cf/meta/unknown-capabilities" },
+    ]);
+
+    expect(capturedUrl).toBe(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/models/search?per_page=100&page=1&task=Text%20Generation&hide_experimental=true&format=openrouter`,
+    );
+    expect(capturedUrl).not.toContain("cloudflare-private-token");
+    expect(capturedHeaders.get("authorization")).toBe("Bearer cloudflare-private-token");
+  });
+
+  it("does not fetch Cloudflare model capabilities from an unverified endpoint", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(fetchCloudflareWorkersAIModelCatalog(
+      "openai-compatible",
+      "https://api.cloudflare.com.evil.example/client/v4/accounts/023e105f4ecef8ad9ca31a8372d0c353/ai/v1",
+      "key",
+    )).resolves.toEqual([]);
+    await expect(fetchCloudflareWorkersAIModelCatalog(
+      "openai-compatible",
+      "https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1",
+      "key",
+    )).resolves.toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 
   it("discovers Cohere models from its native model catalogue while using the compatibility inference URL", async () => {

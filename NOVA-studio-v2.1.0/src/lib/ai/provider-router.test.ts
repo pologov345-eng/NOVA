@@ -59,6 +59,49 @@ describe("provider task router", () => {
     expect(connections[0]?.name).toBe("Cloudflare Workers AI");
   });
 
+  it("routes Cloudflare Workers AI image requests only to a model with catalogued image and tool support", async () => {
+    const accountId = "023e105f4ecef8ad9ca31a8372d0c353";
+    const settings = createSettings({
+      apiType: "openai-compatible",
+      apiBaseUrl: `https://api.cloudflare.com/client/v4/accounts/${accountId}/ai/v1`,
+      apiKey: "cloudflare-secret",
+      model: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+      apiProfiles: [],
+    });
+    const fetchModels = vi.fn();
+    const fetchModelCapabilities = vi.fn(async (): Promise<ApiModelMetadata[]> => [
+      {
+        id: "@cf/meta/llama-3.2-11b-vision-instruct",
+        inputModalities: ["text", "image"],
+        supportedParameters: ["tools"],
+      },
+      {
+        id: "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+        inputModalities: ["text"],
+        supportedParameters: ["tools"],
+      },
+    ]);
+
+    const route = await selectProviderForTask({
+      settings,
+      prompt: "Проанализируй приложенный скриншот и исправь интерфейс",
+      requirements: {
+        inputModalities: ["image"],
+        requiredParameters: ["tools"],
+      },
+      fetchModels,
+      fetchModelCapabilities,
+    });
+
+    expect(route).toMatchObject({
+      connection: { id: "active", name: "Cloudflare Workers AI" },
+      model: "@cf/meta/llama-3.2-11b-vision-instruct",
+      method: "automatic",
+    });
+    expect(fetchModelCapabilities).toHaveBeenCalledOnce();
+    expect(fetchModels).not.toHaveBeenCalled();
+  });
+
   it("requires OpenRouter to explicitly advertise image and tool support before routing", async () => {
     const settings = createSettings({
       apiType: "openai-compatible",
