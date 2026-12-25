@@ -112,6 +112,33 @@ async function seedDesignProject(
     if (message.type() === "error") console.log("[browser-console-error]", message.text());
   });
   page.on("pageerror", (error) => console.log("[browser-page-error]", error.stack ?? error.message));
+  page.on("requestfailed", (request) => {
+    const url = request.url();
+    if (/codesandbox|sandpack|static-browser|worker|service-worker/i.test(url)) {
+      console.log("[preview-request-failed]", JSON.stringify({
+        url,
+        method: request.method(),
+        error: request.failure()?.errorText ?? "unknown",
+      }));
+    }
+  });
+  page.on("response", (response) => {
+    const url = response.url();
+    if (response.status() >= 400 && /codesandbox|sandpack|static-browser|worker|service-worker/i.test(url)) {
+      console.log("[preview-http-error]", JSON.stringify({
+        status: response.status(),
+        url,
+      }));
+    }
+  });
+  page.on("console", (message) => {
+    if (message.type() === "warning" || message.type() === "debug") {
+      const text = message.text();
+      if (/sandpack|sandbox|preview|codesandbox/i.test(text)) {
+        console.log("[preview-console]", message.type(), text);
+      }
+    }
+  });
   await page.goto("/");
   await waitForAppReady(page);
   // First-run flow lands on Home; explicitly open the persisted project before
