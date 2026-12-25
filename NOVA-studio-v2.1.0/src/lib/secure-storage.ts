@@ -176,7 +176,6 @@ function desiredSecretActions(nextAI: PersistedAISettings, previousAI: Persisted
   }
   return actions;
 }
-}
 
 async function recoverPendingApiSecretSync(settingsKey: string, ai: PersistedAISettings): Promise<boolean> {
   const marker = readApiSecretRecoveryMarker();
