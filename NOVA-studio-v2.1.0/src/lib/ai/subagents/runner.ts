@@ -14,6 +14,7 @@ import type {
   GenerationBackend,
   GeneratorOptions,
   ProjectFiles,
+  GenerateResult,
 } from "../generator-types";
 import type { LocalToolAnnotations } from "../../local-agent/types";
 import { BUILTIN_TOOLS, BUILTIN_WRITE_TOOL_NAMES } from "../tools-schema";
@@ -24,6 +25,7 @@ import {
   recordProviderConnectionSuccess,
   selectProviderForTask,
 } from "../provider-router";
+import { shouldAttemptAutomaticProviderFailover } from "../provider-failover";
 import type {
   ApiProviderConnection,
   ProviderConnectionFailureKind,
@@ -328,10 +330,17 @@ export async function runSubagent(
     opts.parentCustomSystemPrompt,
     opts.parentForcedSkillsPrompt,
   );
+  // A child request is replayable only until it exposes text, calls a tool,
+  // invokes a provider-owned tool, or changes the delegated project files.
+  let hasObservableOutput = false;
 
   const events: GeneratorEvents = {
+    onModelResolved: () => {
+      if (isCurrentRun()) hasObservableOutput = true;
+    },
     onText: (delta) => {
       if (!isCurrentRun()) return;
+      hasObservableOutput = true;
       const last = pendingUpdates.at(-1);
       if (last?.kind === "text") last.text += delta;
       else pendingUpdates.push({ kind: "text", text: delta });
@@ -339,13 +348,18 @@ export async function runSubagent(
     },
     onThinking: (delta) => {
       if (!isCurrentRun()) return;
+      hasObservableOutput = true;
       const last = pendingUpdates.at(-1);
       if (last?.kind === "thinking") last.text += delta;
       else pendingUpdates.push({ kind: "thinking", text: delta });
       scheduleFlush();
     },
+    onProviderToolCall: () => {
+      if (isCurrentRun()) hasObservableOutput = true;
+    },
     onToolCall: (name, innerId) => {
       if (!isCurrentRun()) return;
+      hasObservableOutput = true;
       flushPending();
       useSubagentStore
         .getState()
@@ -386,6 +400,7 @@ export async function runSubagent(
     },
     onToolResult: (name, args, result, innerId, output) => {
       if (!isCurrentRun()) return;
+      hasObservableOutput = true;
       flushPending();
       const safeOutput = sanitizeToolExecutionOutputForHistory(
         name,
@@ -410,6 +425,15 @@ export async function runSubagent(
             : undefined,
           runId,
         );
+    },
+    onFileChange: () => {
+      if (isCurrentRun()) hasObservableOutput = true;
+    },
+    onTemplateChange: () => {
+      if (isCurrentRun()) hasObservableOutput = true;
+    },
+    onDependenciesChange: () => {
+      if (isCurrentRun()) hasObservableOutput = true;
     },
     onError: () => {
       // Caught by outer try/catch.
@@ -457,6 +481,7 @@ export async function runSubagent(
   };
 
   let inner: GenerationBackend | undefined;
+  let providerFailureAlreadyRecorded = false;
   const onAbort = () => {
     settleLiveProgress();
     useSubagentStore
@@ -475,11 +500,87 @@ export async function runSubagent(
       : new WebAppGenerator(generatorOptions, events);
     if (opts.signal.aborted) inner.abort();
     opts.signal.throwIfAborted();
-    const innerResult = await inner.generate(
+    const generationPrompt =
       policy === "scopedWrite"
         ? `${checkedTask.task}\n\nYour exclusive writePaths: ${JSON.stringify(opts.writePaths)}`
-        : checkedTask.task,
-    );
+        : checkedTask.task;
+    let innerResult: GenerateResult;
+    try {
+      innerResult = await inner.generate(generationPrompt);
+    } catch (requestError) {
+      const failedConnection = selectedProviderConnection;
+      const failure = isProviderRequestFailure(requestError)
+        ? classifyGenerationError(requestError)
+        : null;
+      let failureKind: ProviderConnectionFailureKind | null = null;
+      if (failure?.kind === "auth") failureKind = "auth";
+      else if (failure?.kind === "network" || failure?.status === 408) failureKind = "network";
+      else if (failure?.status === 429) failureKind = "rate_limit";
+      else if ((failure?.status ?? 0) >= 500) failureKind = "server";
+
+      if (failedConnection && failureKind) {
+        recordProviderConnectionFailure(failedConnection, failureKind);
+        providerFailureAlreadyRecorded = true;
+      }
+
+      const routerSettings = opts.providerRouterSettings;
+      if (
+        !failedConnection ||
+        !routerSettings ||
+        !shouldAttemptAutomaticProviderFailover({
+          runtime: routerSettings.runtime,
+          modelSelectionMode: routerSettings.modelSelectionMode,
+          failureKind,
+          hasObservableOutput,
+          isInternalRun: false,
+        })
+      ) {
+        throw requestError;
+      }
+
+      let fallbackRoute;
+      try {
+        fallbackRoute = await selectProviderForTask({
+          settings: routerSettings,
+          prompt: `${def.name}\n${checkedTask.task}`,
+          signal: opts.signal,
+        });
+        opts.signal.throwIfAborted();
+      } catch (routingError) {
+        if (
+          opts.signal.aborted ||
+          (routingError as { name?: string })?.name === "AbortError"
+        ) {
+          throw routingError;
+        }
+        // Keep the real provider request error when no eligible backup exists.
+        throw requestError;
+      }
+
+      if (!fallbackRoute || fallbackRoute.connection.id === failedConnection.id) {
+        throw requestError;
+      }
+
+      selectedProviderConnection = fallbackRoute.connection;
+      providerFailureAlreadyRecorded = false;
+      generatorOptions.apiType = fallbackRoute.connection.apiType;
+      generatorOptions.apiBaseUrl = fallbackRoute.connection.apiBaseUrl;
+      generatorOptions.apiKey = fallbackRoute.connection.apiKey;
+      generatorOptions.model = fallbackRoute.model;
+      generatorOptions.resolveApiKey =
+        fallbackRoute.connection.authMode === "kiloOAuth"
+          ? async () => (await import("../kilo-oauth")).getKiloOAuthAccessToken()
+          : undefined;
+
+      inner = opts.createGenerator
+        ? await opts.createGenerator(generatorOptions, events)
+        : new WebAppGenerator(generatorOptions, events);
+      if (opts.signal.aborted) inner.abort();
+      opts.signal.throwIfAborted();
+      // The guard is deliberately not reset here: it was false at entry to
+      // failover and remains false because no externally visible work escaped.
+      innerResult = await inner.generate(generationPrompt);
+    }
     if (selectedProviderConnection && !innerResult.aborted) {
       // A completed child request also proves the selected connection is healthy.
       recordProviderConnectionSuccess(selectedProviderConnection);
@@ -566,7 +667,11 @@ export async function runSubagent(
   } catch (err) {
     const isAbort =
       (err as { name?: string })?.name === "AbortError" || opts.signal.aborted;
-    if (selectedProviderConnection && isProviderRequestFailure(err)) {
+    if (
+      selectedProviderConnection &&
+      isProviderRequestFailure(err) &&
+      !providerFailureAlreadyRecorded
+    ) {
       const failure = classifyGenerationError(err);
       let failureKind: ProviderConnectionFailureKind | null = null;
       if (failure.kind === "auth") failureKind = "auth";

@@ -196,6 +196,178 @@ describe("subagent iteration policy", () => {
     });
   });
 
+  it("fails over a child to another provider when the first request fails before output", async () => {
+    const settings = {
+      runtime: "api" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://primary.example.com/v1",
+      apiKey: "primary-key",
+      model: "primary-model",
+      modelSelectionMode: "automatic" as const,
+      apiProfiles: [],
+    };
+    const primaryConnection = {
+      id: "primary",
+      name: "Primary",
+      source: "active" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://primary.example.com/v1",
+      apiKey: "primary-key",
+      model: "primary-model",
+      authMode: "apiKey" as const,
+    };
+    const backupConnection = {
+      id: "backup",
+      name: "Backup",
+      source: "profile" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://backup.example.com/v1",
+      apiKey: "backup-key",
+      model: "backup-model",
+      authMode: "apiKey" as const,
+    };
+    selectProviderForTaskMock
+      .mockResolvedValueOnce({
+        connection: primaryConnection,
+        model: "primary-model",
+        method: "automatic",
+        task: "coding",
+      })
+      .mockResolvedValueOnce({
+        connection: backupConnection,
+        model: "backup-model",
+        method: "automatic",
+        task: "coding",
+        selectionReason: "failover",
+      });
+    streamTextMock
+      .mockReturnValueOnce(
+        streamParts([
+          {
+            type: "error",
+            error: Object.assign(new Error("Primary provider timed out"), {
+              statusCode: 503,
+              isRetryable: false,
+            }),
+          },
+        ]),
+      )
+      .mockReturnValueOnce(
+        streamParts([{ type: "text-delta", text: "Completed through backup." }]),
+      );
+    const configs: GeneratorOptions[] = [];
+
+    const result = await runSubagent({
+      ...options(),
+      providerRouterSettings: settings,
+      createGenerator: (config, events) => {
+        configs.push({ ...config });
+        return new WebAppGenerator({ ...config, maxRetries: 0 }, events);
+      },
+    });
+
+    expect(selectProviderForTaskMock).toHaveBeenCalledTimes(2);
+    expect(configs).toHaveLength(2);
+    expect(configs[0]).toMatchObject({
+      apiBaseUrl: primaryConnection.apiBaseUrl,
+      model: "primary-model",
+    });
+    expect(configs[1]).toMatchObject({
+      apiBaseUrl: backupConnection.apiBaseUrl,
+      apiKey: "backup-key",
+      model: "backup-model",
+    });
+    expect(recordProviderConnectionFailureMock).toHaveBeenCalledWith(
+      primaryConnection,
+      "server",
+    );
+    expect(recordProviderConnectionSuccessMock).toHaveBeenCalledWith(
+      backupConnection,
+    );
+    expect(result.text).not.toContain("backup-key");
+    expect(JSON.parse(result.text)).toMatchObject({
+      ok: true,
+      status: "done",
+      text: "Completed through backup.",
+    });
+  });
+
+  it("does not replay a child after partial output has become visible", async () => {
+    const settings = {
+      runtime: "api" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://primary.example.com/v1",
+      apiKey: "primary-key",
+      model: "primary-model",
+      modelSelectionMode: "automatic" as const,
+      apiProfiles: [],
+    };
+    const primaryConnection = {
+      id: "primary",
+      name: "Primary",
+      source: "active" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://primary.example.com/v1",
+      apiKey: "primary-key",
+      model: "primary-model",
+      authMode: "apiKey" as const,
+    };
+    const backupConnection = {
+      id: "backup",
+      name: "Backup",
+      source: "profile" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://backup.example.com/v1",
+      apiKey: "backup-key",
+      model: "backup-model",
+      authMode: "apiKey" as const,
+    };
+    selectProviderForTaskMock
+      .mockResolvedValueOnce({
+        connection: primaryConnection,
+        model: "primary-model",
+        method: "automatic",
+        task: "coding",
+      })
+      .mockResolvedValueOnce({
+        connection: backupConnection,
+        model: "backup-model",
+        method: "automatic",
+        task: "coding",
+      });
+    streamTextMock.mockReturnValueOnce(
+      streamParts([
+        { type: "text-delta", text: "Partial work is visible." },
+        {
+          type: "error",
+          error: Object.assign(new Error("Primary provider timed out"), {
+            statusCode: 503,
+            isRetryable: false,
+          }),
+        },
+      ]),
+    );
+
+    const result = await runSubagent({
+      ...options(),
+      providerRouterSettings: settings,
+      createGenerator: (config, events) =>
+        new WebAppGenerator({ ...config, maxRetries: 0 }, events),
+    });
+
+    expect(selectProviderForTaskMock).toHaveBeenCalledOnce();
+    expect(recordProviderConnectionFailureMock).toHaveBeenCalledWith(
+      primaryConnection,
+      "server",
+    );
+    expect(recordProviderConnectionSuccessMock).not.toHaveBeenCalled();
+    expect(JSON.parse(result.text)).toMatchObject({
+      ok: false,
+      status: "failed",
+      text: "Partial work is visible.",
+    });
+  });
+
   it("resolves rotating OAuth tokens for a child routed to Kilo", async () => {
     const settings = {
       runtime: "api" as const,
