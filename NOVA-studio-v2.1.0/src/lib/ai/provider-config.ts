@@ -303,7 +303,9 @@ export interface ProviderConfig {
 }
 
 function hasVersionPath(url: string): boolean {
-  return /\/v\d+(\w*)$/.test(url);
+  // Some OpenAI-compatible endpoints embed the API version before a
+  // provider-specific suffix, e.g. DeepInfra's /v1/openai.
+  return /\/v\d+(?:[a-z0-9_-]+)?(?:\/|$)/i.test(url);
 }
 
 function normalizeModelId(value: unknown): string | null {

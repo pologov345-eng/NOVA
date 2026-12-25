@@ -320,6 +320,13 @@ describe("provider config helpers", () => {
     ]);
   });
 
+  it("preserves API versions embedded before provider-specific path suffixes", () => {
+    expect(resolveBaseURL("https://api.deepinfra.com/v1/openai", "openai-compatible"))
+      .toBe("https://api.deepinfra.com/v1/openai");
+    expect(resolveBaseURL("https://api.example.com/v1/custom", "openai-compatible"))
+      .toBe("https://api.example.com/v1/custom");
+  });
+
   it("appends provider version paths only when needed", () => {
     expect(resolveBaseURL("https://api.example.com", "openai")).toBe("https://api.example.com/v1");
     expect(resolveBaseURL("https://api.example.com/v1", "openai")).toBe("https://api.example.com/v1");
