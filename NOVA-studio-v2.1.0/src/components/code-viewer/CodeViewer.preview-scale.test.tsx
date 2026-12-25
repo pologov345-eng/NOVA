@@ -101,6 +101,15 @@ vi.mock("@codesandbox/sandpack-react", async (importOriginal) => ({
   SANDBOX_TEMPLATES: (
     await importOriginal<typeof import("@codesandbox/sandpack-react")>()
   ).SANDBOX_TEMPLATES,
+  useSandpack: () => ({
+    sandpack: {
+      status: "running",
+      initMode: "immediate",
+      environment: "node",
+      clients: {},
+      error: null,
+    },
+  }),
   SandpackProvider: ({
     children,
     files,
