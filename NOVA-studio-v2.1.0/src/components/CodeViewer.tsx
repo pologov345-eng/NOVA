@@ -861,7 +861,8 @@ export function CodeViewer({
     () => projectSandpackRuntime(assetPreviewFiles, previewEnabled, template),
     [assetPreviewFiles, previewEnabled, template],
   );
-  const usesParcelStaticPreview = previewEnabled && template === "static";
+  const usesParcelStaticPreview =
+    desktopMode && previewEnabled && template === "static";
   const staticPreviewProjection = useMemo(
     () =>
       projectStaticPreview(

@@ -115,6 +115,12 @@ async function expectPreviewHeading(
   }
 }
 
+test.afterEach(async ({ page }, testInfo) => {
+  if (testInfo.status !== testInfo.expectedStatus) {
+    await capturePreviewDiagnostics(page);
+  }
+});
+
 async function seedDesignProject(
   page: import("@playwright/test").Page,
 ): Promise<string> {
@@ -134,9 +140,11 @@ async function seedDesignProject(
   });
   page.on("response", (response) => {
     const url = response.url();
-    if (response.status() >= 400 && /codesandbox|sandpack|static-browser|worker|service-worker/i.test(url)) {
-      console.log("[preview-http-error]", JSON.stringify({
+    if (/codesandbox|sandpack|static-browser|worker|service-worker/i.test(url) &&
+        (response.status() >= 400 || /tokens\\.css$|sandpack.*\\/$/.test(url))) {
+      console.log("[preview-http-response]", JSON.stringify({
         status: response.status(),
+        contentType: response.headers()["content-type"] ?? "",
         url,
       }));
     }
