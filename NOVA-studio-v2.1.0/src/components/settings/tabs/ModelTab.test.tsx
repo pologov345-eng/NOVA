@@ -623,6 +623,7 @@ describe("ModelTab local-agent capability", () => {
     );
 
     expect(screen.getByLabelText("Ключ API")).toBeVisible();
+    expect(screen.getByText(/localStorage без шифрования/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Подключить и проверить" }));
 
     expect(fetchMock).toHaveBeenCalledWith(
@@ -664,7 +665,7 @@ describe("ModelTab local-agent capability", () => {
 
     expect(screen.getByLabelText("Ключ API")).toBeVisible();
     expect(screen.getByRole("link", { name: /API-ключ/i })).toHaveAttribute("href", "https://app.kilo.ai/profile");
-    expect(screen.getByTestId("kilo-oauth")).toHaveTextContent("Kilo OAuth");
+    expect(screen.getByTestId("kilo-oauth")).toHaveTextContent("Автоматический вход доступен в настольной NOVA");
   });
 
   it("requires a Cloudflare Account ID and exposes the key input directly", async () => {
