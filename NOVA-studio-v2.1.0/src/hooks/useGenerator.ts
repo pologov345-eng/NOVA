@@ -35,6 +35,7 @@ import type {
 import { useSettingsStore } from "../store/settings";
 import { useInteractiveStore } from "../store/interactive";
 import { useSubagentStore } from "../store/subagent";
+import { useTaskJournalStore, waitForTaskJournalHydration } from "../store/task-journal";
 import { useSandpackStore } from "../store/sandpack";
 import { filterMemoryMessages } from "../lib/utils/memory-filter";
 import { findWithdrawableUserMessageIndex } from "../lib/utils/merge-messages";
@@ -2371,6 +2372,11 @@ export function useGenerator({
         onModelResolved: (modelId) => {
           if (!isCurrentCandidate() || !modelId.trim()) return;
           runHasObservableOutputRef.current = true;
+          const journalTaskId = logicalRunIdRef.current;
+          if (journalTaskId) {
+            useTaskJournalStore.getState().setPhase(journalTaskId, "executing");
+            useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "model_selected" });
+          }
           setSelectedModelSummary((current) => {
             if (!current) return current;
             const parts = current.split(" · ");
@@ -2381,6 +2387,8 @@ export function useGenerator({
         onText: (delta) => {
           if (!isCurrentCandidate()) return;
           runHasObservableOutputRef.current = true;
+          const journalTaskId = logicalRunIdRef.current;
+          if (journalTaskId) useTaskJournalStore.getState().setPhase(journalTaskId, "executing");
           setRuntimeWaitMessage(null);
           setRunState("streaming");
           setIsThinkingStreaming(false);
@@ -2390,6 +2398,8 @@ export function useGenerator({
         onThinking: (delta) => {
           if (!isCurrentCandidate()) return;
           runHasObservableOutputRef.current = true;
+          const journalTaskId = logicalRunIdRef.current;
+          if (journalTaskId) useTaskJournalStore.getState().setPhase(journalTaskId, "executing");
           setRuntimeWaitMessage(null);
           setRunState("streaming");
           setIsThinkingStreaming(true);
@@ -2404,6 +2414,15 @@ export function useGenerator({
           runHasObservableOutputRef.current = true;
           setRuntimeWaitMessage(null);
           setIsThinkingStreaming(false);
+          const journalTaskId = logicalRunIdRef.current;
+          if (journalTaskId) {
+            const phase =
+              name === "ask_user_question" ? "waiting_for_user"
+                : name === "exit_plan_mode" ? "waiting_for_approval"
+                  : "executing";
+            useTaskJournalStore.getState().setPhase(journalTaskId, phase);
+            useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "tool_started", toolName: name });
+          }
           setRunState(
             name === "ask_user_question"
               ? "waitingUser"
@@ -2446,6 +2465,15 @@ export function useGenerator({
         onToolResult: (_name, _args, result, _toolCallId, output) => {
           if (!isCurrentCandidate()) return;
           runHasObservableOutputRef.current = true;
+          const journalTaskId = logicalRunIdRef.current;
+          if (journalTaskId) {
+            useTaskJournalStore.getState().recordEvent(journalTaskId, {
+              kind: "tool_completed",
+              toolName: _name,
+              success: output?.isError !== true,
+            });
+            useTaskJournalStore.getState().setPhase(journalTaskId, "executing");
+          }
           const persistedArguments = serializeToolArgumentsForHistory(
             _name,
             _args,
@@ -2499,6 +2527,8 @@ export function useGenerator({
           if (activeToolProfileRef.current !== "design_review") {
             createSnapshotForCurrentState(getT().message.toolCheckpoint);
           }
+          const journalTaskId = logicalRunIdRef.current;
+          if (journalTaskId) useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "project_changed" });
         },
         onTemplateChange: (tmpl, newFiles) => {
           if (!isCurrentCandidate()) return;
@@ -2585,6 +2615,8 @@ export function useGenerator({
           if (!isCurrentCandidate()) return;
           setIsThinkingStreaming(false);
           clearOutputBuffers();
+          const journalTaskId = logicalRunIdRef.current;
+          if (journalTaskId) useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "retry" });
           console.warn(
             `Retrying API request (${attempt}/${maxAttempts}):`,
             error.message,
@@ -3379,6 +3411,11 @@ export function useGenerator({
       });
       if (!isCurrentRun()) return;
       setRunState("autoQa");
+      const journalTaskId = logicalRunIdRef.current;
+      if (journalTaskId) {
+        useTaskJournalStore.getState().setPhase(journalTaskId, "verifying");
+        useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "verification_started" });
+      }
       useInteractiveStore.getState().rejectAllPending("automatic QA started");
       const currentMessageIndex = filterMemoryMessages(
         useConversationStore.getState().conversations[runConversationId]
@@ -3760,6 +3797,13 @@ export function useGenerator({
         isCurrentGeneratorRun(conversation.id);
       let recoveryBackend: GenerationBackend | null = null;
       try {
+        await waitForTaskJournalHydration();
+        if (!current()) return;
+        useTaskJournalStore.getState().resumeTask({
+          id: logicalRunIdRef.current!,
+          conversationId: conversation.id,
+          kind: "conversation",
+        });
         const generator = await getGenerator();
         recoveryBackend = generator;
         if (!current()) return;
@@ -3783,15 +3827,26 @@ export function useGenerator({
             DesignChangeMode[] | undefined,
           resume: true,
         });
-        await generator.recover(run);
+        const recoveredResult = await generator.recover(run);
+        if (current()) {
+          useTaskJournalStore.getState().finishTask(
+            logicalRunIdRef.current ?? "",
+            recoveredResult.aborted ? "aborted" : recoveredResult.maxIterationsReached ? "needs_attention" : "completed",
+          );
+        }
       } catch (error) {
         if (current()) {
+          useTaskJournalStore.getState().finishTask(
+            logicalRunIdRef.current ?? "",
+            error instanceof Error && error.name === "AbortError" ? "aborted" : "failed",
+          );
           await native.cancelLocalAgent(run.runId);
           if (!(error instanceof Error && error.name === "AbortError"))
             appendGenerationError(error, { replaceExisting: true });
           await generatorRef.current?.acknowledgeRecovery?.();
         }
       } finally {
+        useTaskJournalStore.getState().interruptIfRunning(logicalRunIdRef.current ?? "");
         if (!current() && !run.terminal)
           await native.cancelLocalAgent(run.runId);
         // Stop clears generatorRef immediately. Retain this backend long enough
@@ -4045,6 +4100,14 @@ export function useGenerator({
         generationRunEpochRef.current === runEpoch &&
         isCurrentGeneratorRun(runConversationId);
 
+      await waitForTaskJournalHydration();
+      if (!isCurrentRun()) return;
+      useTaskJournalStore.getState().startTask({
+        id: logicalRunIdRef.current!,
+        conversationId: runConversationId,
+        kind: "conversation",
+      });
+
       useInteractiveStore.getState().rejectAllPending("new generation started");
       setMessages((prev) => [
         ...cancelPendingToolCalls(removeErrorMessages(prev)),
@@ -4198,6 +4261,10 @@ export function useGenerator({
             modelPrompt,
             options,
           );
+          useTaskJournalStore.getState().finishTask(
+            logicalRunIdRef.current ?? "",
+            result.aborted ? "aborted" : result.maxIterationsReached ? "needs_attention" : "completed",
+          );
         }
       } catch (err: any) {
         if (!isCurrentRun()) return;
@@ -4319,6 +4386,10 @@ export function useGenerator({
                 modelPrompt,
                 options,
               );
+              useTaskJournalStore.getState().finishTask(
+                logicalRunIdRef.current ?? "",
+                fallbackResult.aborted ? "aborted" : fallbackResult.maxIterationsReached ? "needs_attention" : "completed",
+              );
               recoveredByFailover = true;
               errorToDisplay = null;
             }
@@ -4341,6 +4412,12 @@ export function useGenerator({
           }
         }
 
+        if (!recoveredByFailover) {
+          useTaskJournalStore.getState().finishTask(
+            logicalRunIdRef.current ?? "",
+            (errorToDisplay as any)?.name === "AbortError" ? "aborted" : "failed",
+          );
+        }
         if (!recoveredByFailover && (errorToDisplay as any)?.name !== "AbortError") {
           console.error("Error generating:", errorToDisplay);
           appendGenerationError(errorToDisplay, {
@@ -4350,6 +4427,7 @@ export function useGenerator({
           await generatorRef.current?.acknowledgeRecovery?.();
         }
       } finally {
+        useTaskJournalStore.getState().interruptIfRunning(logicalRunIdRef.current ?? "");
         clearAgnesAttachments();
         if (providerSelectionAbortRef.current === providerSelectionController) {
           providerSelectionAbortRef.current = null;
@@ -4401,6 +4479,8 @@ export function useGenerator({
         .catch((error) =>
           console.error("Local CLI recovery stop failed:", error),
         );
+    const stoppedTaskId = logicalRunIdRef.current;
+    if (stoppedTaskId) useTaskJournalStore.getState().finishTask(stoppedTaskId, "aborted");
     const stoppedConversationId = runConversationIdRef.current;
     if (stoppedConversationId)
       useConversationStore
@@ -4583,6 +4663,13 @@ export function useGenerator({
     const isCurrentRun = () =>
       generationRunEpochRef.current === runEpoch &&
       isCurrentGeneratorRun(runConversationId);
+    await waitForTaskJournalHydration();
+    if (!isCurrentRun()) return;
+    useTaskJournalStore.getState().startTask({
+      id: logicalRunIdRef.current!,
+      conversationId: runConversationId,
+      kind: "conversation",
+    });
     setRuntimeWaitMessage(null);
     setRunState("preparing");
     setLastError(null);
@@ -4668,19 +4755,29 @@ export function useGenerator({
         );
         if (!isCurrentRun()) return;
         const result = await generator.retry();
-        await settleUserInstructions(
+        const settledResult = await settleUserInstructions(
           generator,
           result,
           runConversationId,
           runEpoch,
           false,
         );
+        if (isCurrentRun()) {
+          useTaskJournalStore.getState().finishTask(
+            logicalRunIdRef.current ?? "",
+            settledResult.aborted ? "aborted" : settledResult.maxIterationsReached ? "needs_attention" : "completed",
+          );
+        }
         if (retryProviderRoute) {
           recordProviderConnectionSuccess(retryProviderRoute.connection);
         }
       }
     } catch (err: any) {
       if (!isCurrentRun()) return;
+      useTaskJournalStore.getState().finishTask(
+        logicalRunIdRef.current ?? "",
+        err?.name === "AbortError" ? "aborted" : "failed",
+      );
       const failureKind = providerFailureKind(err);
       if (retryProviderRoute && failureKind) {
         recordProviderConnectionFailure(retryProviderRoute.connection, failureKind);
@@ -4690,6 +4787,7 @@ export function useGenerator({
         appendGenerationError(err);
       }
     } finally {
+      useTaskJournalStore.getState().interruptIfRunning(logicalRunIdRef.current ?? "");
       clearAgnesAttachments();
       if (providerSelectionAbortRef.current === retryProviderSelectionController) {
         providerSelectionAbortRef.current = null;
@@ -5304,6 +5402,13 @@ export function useGenerator({
     }
     runIdentityRef.current = captureConversationIdentity(runConversation);
     recoveryCheckedRef.current = checkoutKey(runConversation);
+    await waitForTaskJournalHydration();
+    if (!isCurrentRun()) return;
+    useTaskJournalStore.getState().startTask({
+      id: logicalRunIdRef.current!,
+      conversationId: runConversationId,
+      kind: "conversation",
+    });
     setRuntimeWaitMessage(null);
     setRunState("preparing");
     setLastError(null);
@@ -5394,9 +5499,17 @@ export function useGenerator({
           continuePrompt,
           {},
         );
+        useTaskJournalStore.getState().finishTask(
+          logicalRunIdRef.current ?? "",
+          result.aborted ? "aborted" : result.maxIterationsReached ? "needs_attention" : "completed",
+        );
       }
     } catch (err: any) {
       if (!isCurrentRun()) return;
+      useTaskJournalStore.getState().finishTask(
+        logicalRunIdRef.current ?? "",
+        err?.name === "AbortError" ? "aborted" : "failed",
+      );
       const failureKind = providerFailureKind(err);
       if (continueProviderRoute && failureKind) {
         recordProviderConnectionFailure(continueProviderRoute.connection, failureKind);
@@ -5406,6 +5519,7 @@ export function useGenerator({
         appendGenerationError(err);
       }
     } finally {
+      useTaskJournalStore.getState().interruptIfRunning(logicalRunIdRef.current ?? "");
       if (providerSelectionAbortRef.current === continueProviderSelectionController) {
         providerSelectionAbortRef.current = null;
       }

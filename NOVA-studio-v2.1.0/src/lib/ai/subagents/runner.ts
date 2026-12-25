@@ -20,6 +20,7 @@ import type { LocalToolAnnotations } from "../../local-agent/types";
 import { BUILTIN_TOOLS, BUILTIN_WRITE_TOOL_NAMES } from "../tools-schema";
 import type { ApiType } from "../provider";
 import { useSubagentStore } from "../../../store/subagent";
+import { useTaskJournalStore, waitForTaskJournalHydration } from "../../../store/task-journal";
 import {
   recordProviderConnectionFailure,
   recordProviderConnectionSuccess,
@@ -194,7 +195,22 @@ export async function runSubagent(
     return { text: JSON.stringify(failure) };
   }
 
+  await waitForTaskJournalHydration();
   const runId = store.init(opts.toolCallId, def.name, checkedTask.task);
+  const journalTaskId = opts.conversationId
+    ? `${opts.conversationId}:subagent:${runId}`
+    : undefined;
+  if (journalTaskId) {
+    useTaskJournalStore.getState().startTask({
+      id: journalTaskId,
+      conversationId: opts.conversationId!,
+      kind: "subagent",
+      externalId: opts.toolCallId,
+    });
+  }
+  const finishJournal = (status: "completed" | "failed" | "aborted" | "needs_attention") => {
+    if (journalTaskId) useTaskJournalStore.getState().finishTask(journalTaskId, status);
+  };
   const startedAt = Date.now();
 
   let settled = false;
@@ -243,6 +259,7 @@ export async function runSubagent(
 
   if (opts.signal.aborted) {
     settleLiveProgress();
+    finishJournal("aborted");
     store.markStatus(opts.toolCallId, "aborted", "Aborted before start", runId);
     const aborted: SubagentToolResult = {
       ok: false,
@@ -305,6 +322,7 @@ export async function runSubagent(
       const message =
         (error as { message?: string })?.message ?? "Provider routing failed";
       settleLiveProgress();
+      finishJournal(isAbort ? "aborted" : "failed");
       store.markStatus(
         opts.toolCallId,
         isAbort ? "aborted" : "failed",
@@ -336,11 +354,18 @@ export async function runSubagent(
 
   const events: GeneratorEvents = {
     onModelResolved: () => {
-      if (isCurrentRun()) hasObservableOutput = true;
+      if (isCurrentRun()) {
+        hasObservableOutput = true;
+        if (journalTaskId) {
+          useTaskJournalStore.getState().setPhase(journalTaskId, "executing");
+          useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "model_selected" });
+        }
+      }
     },
     onText: (delta) => {
       if (!isCurrentRun()) return;
       hasObservableOutput = true;
+      if (journalTaskId) useTaskJournalStore.getState().setPhase(journalTaskId, "executing");
       const last = pendingUpdates.at(-1);
       if (last?.kind === "text") last.text += delta;
       else pendingUpdates.push({ kind: "text", text: delta });
@@ -349,6 +374,7 @@ export async function runSubagent(
     onThinking: (delta) => {
       if (!isCurrentRun()) return;
       hasObservableOutput = true;
+      if (journalTaskId) useTaskJournalStore.getState().setPhase(journalTaskId, "executing");
       const last = pendingUpdates.at(-1);
       if (last?.kind === "thinking") last.text += delta;
       else pendingUpdates.push({ kind: "thinking", text: delta });
@@ -364,6 +390,13 @@ export async function runSubagent(
       useSubagentStore
         .getState()
         .addToolCall(opts.toolCallId, name, innerId, runId);
+      if (journalTaskId) {
+        useTaskJournalStore.getState().setPhase(journalTaskId, "executing");
+        useTaskJournalStore.getState().recordEvent(journalTaskId, {
+          kind: "tool_started",
+          toolName: name,
+        });
+      }
     },
     onRetry: (attempt, maxAttempts, error) => {
       if (!isCurrentRun()) return;
@@ -377,6 +410,7 @@ export async function runSubagent(
           error.message,
           runId,
         );
+      if (journalTaskId) useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "retry" });
     },
     onLocalCliStatus: (status) => {
       if (!isCurrentRun()) return;
@@ -425,15 +459,32 @@ export async function runSubagent(
             : undefined,
           runId,
         );
+      if (journalTaskId) {
+        useTaskJournalStore.getState().recordEvent(journalTaskId, {
+          kind: "tool_completed",
+          toolName: name,
+          success: output?.isError !== true,
+        });
+        useTaskJournalStore.getState().setPhase(journalTaskId, "executing");
+      }
     },
     onFileChange: () => {
-      if (isCurrentRun()) hasObservableOutput = true;
+      if (isCurrentRun()) {
+        hasObservableOutput = true;
+        if (journalTaskId) useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "project_changed" });
+      }
     },
     onTemplateChange: () => {
-      if (isCurrentRun()) hasObservableOutput = true;
+      if (isCurrentRun()) {
+        hasObservableOutput = true;
+        if (journalTaskId) useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "project_changed" });
+      }
     },
     onDependenciesChange: () => {
-      if (isCurrentRun()) hasObservableOutput = true;
+      if (isCurrentRun()) {
+        hasObservableOutput = true;
+        if (journalTaskId) useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "project_changed" });
+      }
     },
     onError: () => {
       // Caught by outer try/catch.
@@ -484,6 +535,7 @@ export async function runSubagent(
   let providerFailureAlreadyRecorded = false;
   const onAbort = () => {
     settleLiveProgress();
+    finishJournal("aborted");
     useSubagentStore
       .getState()
       .markStatus(opts.toolCallId, "aborted", undefined, runId);
@@ -596,6 +648,7 @@ export async function runSubagent(
 
     if (innerResult.aborted || opts.signal.aborted) {
       settleLiveProgress();
+      finishJournal("aborted");
       useSubagentStore
         .getState()
         .markStatus(opts.toolCallId, "aborted", undefined, runId);
@@ -615,6 +668,9 @@ export async function runSubagent(
     const budgetError = innerResult.maxIterationsReached
       ? "The subagent reached its explicitly configured iteration limit before completing."
       : undefined;
+    if (budgetError) finishJournal("needs_attention");
+    else if (policy !== "scopedWrite") finishJournal("completed");
+    else if (journalTaskId) useTaskJournalStore.getState().setPhase(journalTaskId, "finalizing");
     const status = budgetError ? "failed" : "done";
     settleLiveProgress();
     if (policy === "readonly" || budgetError)
@@ -659,6 +715,7 @@ export async function runSubagent(
           useSubagentStore
             .getState()
             .markStatus(opts.toolCallId, status, error, runId);
+          finishJournal(status === "done" ? "completed" : status === "aborted" ? "aborted" : "failed");
           return JSON.stringify(result);
         },
       };
@@ -683,6 +740,7 @@ export async function runSubagent(
       }
     }
     const status = isAbort ? "aborted" : "failed";
+    finishJournal(isAbort ? "aborted" : "failed");
     const message =
       (err as { message?: string })?.message ?? "Unknown subagent error";
     settleLiveProgress();
