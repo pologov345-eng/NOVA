@@ -9,6 +9,44 @@ import { TOOL_RESULT_LIMITS } from "../utils/tool-result";
 import type { Message } from "./generator-types";
 
 describe("messagesToModelMessages", () => {
+  it("keeps local provider routing history out of model requests", () => {
+    const messages: Message[] = [
+      {
+        role: "user",
+        content: "Build the app",
+        metadata: {
+          providerRouteHistory: [
+            {
+              operation: "retry",
+              providerName: "Qwen",
+              model: "qwen3-coder-480b",
+              method: "automatic",
+              selectionReason: "failover",
+              excludedProviders: [
+                {
+                  providerName: "OpenAI",
+                  reason: "cooldown",
+                  failureKind: "server",
+                },
+              ],
+              recordedAt: 1234,
+            },
+          ],
+        },
+      },
+    ];
+
+    const modelMessages = messagesToModelMessages(messages);
+    const serialized = JSON.stringify(modelMessages);
+
+    expect(modelMessages).toEqual([{ role: "user", content: "Build the app" }]);
+    expect(serialized).not.toContain("providerRouteHistory");
+    expect(serialized).not.toContain("Qwen");
+    expect(serialized).not.toContain("qwen3-coder-480b");
+    expect(serialized).not.toContain("OpenAI");
+    expect(serialized).not.toContain("cooldown");
+  });
+
   it("adds Design selection metadata as untrusted user context", () => {
     const output = messagesToModelMessages([
       {

@@ -147,8 +147,8 @@ describe("preview annotation", () => {
       name: "Annotation color",
     });
     await user.click(color);
-    await user.click(screen.getByRole("button", { name: "Blue" }));
-    expect(screen.getByRole("button", { name: "Blue" })).toHaveAttribute(
+    await user.click(screen.getByRole("button", { name: "Gray" }));
+    expect(screen.getByRole("button", { name: "Gray" })).toHaveAttribute(
       "aria-pressed",
       "true",
     );
@@ -162,7 +162,7 @@ describe("preview annotation", () => {
     drag();
     await user.click(color);
     expect(screen.getByRole("textbox", { name: "HEX color" })).toHaveValue(
-      "#3b82f6",
+      "#737373",
     );
     await user.clear(screen.getByRole("textbox", { name: "HEX color" }));
     await user.type(
@@ -179,7 +179,7 @@ describe("preview annotation", () => {
     await user.click(screen.getByRole("button", { name: "Attach image" }));
     await waitFor(() => expect(mock.export).toHaveBeenCalled());
     expect(mock.export.mock.calls[0][1].marks).toMatchObject([
-      { color: "#3b82f6", width: 3 },
+      { color: "#737373", width: 3 },
       { color: "#123abc", width: 6 },
     ]);
   });
@@ -244,7 +244,7 @@ describe("preview annotation", () => {
         tool: "arrow",
         start: { x: 60, y: 80 },
         end: { x: 360, y: 320 },
-        color: "#ef4444",
+        color: "#737373",
         width: 3,
       },
     ]);

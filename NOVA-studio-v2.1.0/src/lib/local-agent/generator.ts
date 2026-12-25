@@ -1,5 +1,6 @@
 import type { ToolSet } from "ai";
 import { WebAppGenerator } from "../ai/generator";
+import { aggregateModelUsage, normalizeModelUsage, type ModelUsageTotals } from "../ai/model-usage";
 import type {
   FileChange,
   GenerateResult,
@@ -552,6 +553,10 @@ export class LocalAgentGenerator implements GenerationBackend {
 
   setReadOnlyMode(readOnly: boolean): void {
     this.host.setReadOnlyMode(readOnly);
+  }
+
+  setReadOnlyPolicyLock(locked: boolean): void {
+    this.host.setReadOnlyPolicyLock(locked);
   }
 
   setExecutionMode(mode: ExecutionMode): void {
@@ -1958,6 +1963,14 @@ export class LocalAgentGenerator implements GenerationBackend {
     if (!result.status && !result.usage && result.warnings.length === 0) {
       return;
     }
+    const modelUsage = result.usage
+      ? normalizeModelUsage(
+          "local_cli",
+          this.config.provider,
+          result.prepared?.actualModel ?? this.config.model,
+          result.usage,
+        )
+      : undefined;
     const messages = this.host.getMessages();
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       const message = messages[index];
@@ -1966,6 +1979,7 @@ export class LocalAgentGenerator implements GenerationBackend {
         ...message,
         metadata: {
           ...message.metadata,
+          ...(modelUsage ? { modelUsage } : {}),
           localCli: {
             provider: this.config.provider,
             ...(result.status ? { status: result.status } : {}),
@@ -2051,6 +2065,7 @@ export async function runLocalUtilityText(
     timeoutMs?: number;
     signal?: AbortSignal;
     onPrepared?: NonNullable<GeneratorEvents["onLocalCliPrepared"]>;
+    onUsage?: (usage: ModelUsageTotals) => void;
     utilityEffortPolicy?: LocalAgentStartRequest["utilityEffortPolicy"];
   } = {},
 ): Promise<string> {
@@ -2080,7 +2095,24 @@ export async function runLocalUtilityText(
       systemPrompt: instructions,
     },
   );
-  const generation = generator.generate(prompt);
+  const reportUsage = (messages: Message[]) => {
+    try {
+      const usage = aggregateModelUsage(messages);
+      if (usage.requests > 0) options.onUsage?.(usage);
+    } catch {
+      // Usage telemetry is best-effort and must not affect utility output.
+    }
+  };
+  const generation = generator.generate(prompt).then(
+    (result) => {
+      reportUsage(generator.getMessages());
+      return result;
+    },
+    (error) => {
+      reportUsage(generator.getMessages());
+      throw error;
+    },
+  );
   const timeoutMs = options.timeoutMs;
   const signal = options.signal;
   let timeoutId: ReturnType<typeof globalThis.setTimeout> | undefined;

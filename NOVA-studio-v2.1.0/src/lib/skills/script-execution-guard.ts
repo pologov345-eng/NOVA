@@ -1,7 +1,7 @@
 import type { ScriptExecuteParams, ScriptResult } from "./script-executor";
 
 export const SCRIPT_EXECUTION_LIMITS = {
-  maxScriptBytes: 256 * 1024,
+  maxScriptBytes: 16 * 1024,
   maxArgCount: 32,
   maxArgBytes: 8 * 1024,
   maxOutputChars: 64 * 1024,

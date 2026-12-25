@@ -162,5 +162,123 @@ export function buildProjectFilesPromptListing(files: ProjectFiles): string {
         `\\u${character.charCodeAt(0).toString(16).padStart(4, "0")}`,
     );
   });
-  return header + quotedPaths.map((path) => `- ${path}`).join("\n") + suffix;
+  return header + quotedPaths.map((path) => `- ${path}`).join("\n") + suffix + buildProjectRepoMap(files);
+}
+
+
+/** A small, dependency-free repository map inspired by Aider's repo-map idea.
+ * It extracts exported declarations and ranks files by local import relationships.
+ * This is a bounded prompt hint, not a full parser or a security boundary. */
+export const PROJECT_REPO_MAP_MAX_CHARS = 3_600;
+
+function sourceSymbols(content: string): string[] {
+  const symbols = new Set<string>();
+  const declaration =
+    /^\s*export\s+(?:declare\s+)?(?:default\s+)?(?:async\s+)?(?:abstract\s+)?(?:function|class|interface|type|enum|const|let|var)\s+([A-Za-z_$][\w$]*)/gm;
+  for (const match of content.matchAll(declaration)) symbols.add(match[1]);
+  return [...symbols].sort((left, right) => left.localeCompare(right));
+}
+
+function resolveRelativeSourceImport(
+  fromPath: string,
+  specifier: string,
+  knownPaths: Set<string>,
+): string | undefined {
+  if (!specifier.startsWith(".")) return undefined;
+  const segments = fromPath.split("/");
+  segments.pop();
+  for (const part of specifier.split("/")) {
+    if (!part || part === ".") continue;
+    if (part === "..") {
+      if (segments.length === 0) return undefined;
+      segments.pop();
+    } else {
+      segments.push(part);
+    }
+  }
+  const base = segments.join("/");
+  const candidates = [
+    base,
+    ...[".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs"].map(
+      (extension) => base + extension,
+    ),
+    ...["index.ts", "index.tsx", "index.js", "index.jsx"].map(
+      (name) => base + "/" + name,
+    ),
+  ];
+  return candidates.find((candidate) => knownPaths.has(candidate));
+}
+
+/** Return a bounded, local-only symbol/import map. No source bodies or secrets
+ * are copied into the map; only validated paths and identifier names appear. */
+export function buildProjectRepoMap(
+  files: ProjectFiles,
+  maxChars = PROJECT_REPO_MAP_MAX_CHARS,
+): string {
+  const sourcePaths = Object.keys(files)
+    .filter((path) => /\.(?:[cm]?[jt]sx?)$/i.test(path))
+    .sort((left, right) => left.localeCompare(right));
+  if (sourcePaths.length === 0 || maxChars <= 0) return "";
+
+  const knownPaths = new Set(sourcePaths);
+  const imports = new Map<string, string[]>();
+  const symbols = new Map<string, string[]>();
+  for (const path of sourcePaths) {
+    const dependencies = new Set<string>();
+    const importPattern = /\bfrom\s*["']([^"']+)["']|\bimport\s*\(["']([^"']+)["']\)/g;
+    for (const match of files[path].matchAll(importPattern)) {
+      const resolved = resolveRelativeSourceImport(
+        path,
+        match[1] ?? match[2],
+        knownPaths,
+      );
+      if (resolved && resolved !== path) dependencies.add(resolved);
+    }
+    imports.set(path, [...dependencies]);
+    symbols.set(path, sourceSymbols(files[path]).slice(0, 10));
+  }
+
+  // Bounded PageRank-style propagation: widely imported modules rise above
+  // isolated files, while cycles cannot grow without bound.
+  let scores = new Map(sourcePaths.map((path) => [path, 1]));
+  for (let iteration = 0; iteration < 6; iteration += 1) {
+    const next = new Map(sourcePaths.map((path) => [path, 1]));
+    for (const [from, targets] of imports) {
+      if (targets.length === 0) continue;
+      const contribution = (scores.get(from) ?? 1) / targets.length;
+      for (const target of targets) {
+        next.set(target, (next.get(target) ?? 1) + contribution);
+      }
+    }
+    scores = next;
+  }
+
+  const ranked = sourcePaths
+    .filter((path) => (symbols.get(path)?.length ?? 0) > 0)
+    .sort(
+      (left, right) =>
+        (scores.get(right) ?? 0) - (scores.get(left) ?? 0) ||
+        left.localeCompare(right),
+    );
+  if (ranked.length === 0) return "";
+
+  const lines = [
+    "",
+    "",
+    "Repository symbol map (local static index; import-connected files ranked first):",
+  ];
+  for (const path of ranked) {
+    const names = symbols.get(path) ?? [];
+    const dependencyCount = imports.get(path)?.length ?? 0;
+    const line =
+      "- " +
+      JSON.stringify(path) +
+      (names.length ? ": " + names.join(", ") : "") +
+      (dependencyCount ? " [imports " + dependencyCount + "]" : "");
+    const candidate = [...lines, line].join("\n");
+    if (candidate.length > maxChars) break;
+    lines.push(line);
+  }
+  if (lines.length === 3) return "";
+  return lines.join("\n");
 }

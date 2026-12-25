@@ -2,6 +2,8 @@ import { useRef, useCallback, useEffect, useState } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { ToolSet } from "ai";
 import bundledDesignSkills from "virtual:bundled-design-skills";
+import { isProviderRequestFailure } from "../lib/ai/generator";
+import { aggregateModelUsage, normalizeModelUsage, type ModelUsageTotals } from "../lib/ai/model-usage";
 import type {
   GenerateResult,
   GenerationBackend,
@@ -34,6 +36,8 @@ import type {
 import { useSettingsStore } from "../store/settings";
 import { useInteractiveStore } from "../store/interactive";
 import { useSubagentStore } from "../store/subagent";
+import { useTaskJournalStore, waitForTaskJournalHydration } from "../store/task-journal";
+import { useModelUsageLedgerStore, waitForModelUsageLedgerHydration } from "../store/model-usage-ledger";
 import { useSandpackStore } from "../store/sandpack";
 import { filterMemoryMessages } from "../lib/utils/memory-filter";
 import { findWithdrawableUserMessageIndex } from "../lib/utils/merge-messages";
@@ -65,6 +69,24 @@ import {
   isGeneratorConstructionCurrent,
 } from "../lib/ai/run-guard";
 import { getT, getResolvedLocale } from "../i18n";
+import { isApiKeyOptional } from "../lib/ai/provider-config";
+import {
+  appendProviderRouteHistory,
+  createProviderRouteHistoryEntry,
+} from "../lib/ai/provider-route-history";
+import {
+  createAgentProviderRouteRequirements,
+  recordProviderConnectionFailure,
+  recordProviderConnectionSuccess,
+  selectProviderForTask,
+} from "../lib/ai/provider-router";
+import { shouldAttemptAutomaticProviderFailover } from "../lib/ai/provider-failover";
+import type {
+  ApiProviderConnection,
+  ProviderConnectionFailureKind,
+  ProviderRouteExclusion,
+  ProviderRouteSelection,
+} from "../lib/ai/provider-router";
 import type { McpRuntimeBundle } from "../lib/mcp/runtime";
 import type {
   ExecutionMode,
@@ -90,6 +112,7 @@ import {
 } from "../lib/ai/conversation-context";
 import { PLAN_MODE_SYSTEM_SUFFIX } from "../lib/ai/plan-mode";
 import { buildRunSystemPromptSuffix } from "../lib/ai/run-system-prompt";
+import { isExplicitReadOnlyTask } from "../lib/ai/task-intent";
 import { buildCustomSystemPromptSection } from "../lib/ai/custom-system-prompt";
 import { appendBufferedAssistantOutput } from "../lib/utils/stream-output";
 import { flushPendingSandpackFileChanges } from "../components/code-viewer/sandpack-file-changes";
@@ -228,15 +251,29 @@ function buildGeneratorConfigSnapshot(
   };
 }
 
-function currentGeneratorConfigSnapshot(): GeneratorConfigSnapshot {
+function currentGeneratorConfigSnapshot(
+  modelOverride?: string,
+  providerOverride?: ApiProviderConnection,
+): GeneratorConfigSnapshot {
   const state = useSettingsStore.getState();
-  return buildGeneratorConfigSnapshot(
+  const snapshot = buildGeneratorConfigSnapshot(
     state.ai,
     state.webSearch,
     state.assetSearch,
     state.system.developerSkillScriptsEnabled,
     state.system.permissionBrokerBypassEnabled,
   );
+  return {
+    ...snapshot,
+    ...(providerOverride
+      ? {
+          apiType: providerOverride.apiType,
+          apiKey: providerOverride.apiKey,
+          apiBaseUrl: providerOverride.apiBaseUrl,
+        }
+      : {}),
+    model: modelOverride ?? snapshot.model,
+  };
 }
 
 function sameGeneratorConfig(
@@ -354,6 +391,7 @@ interface GenerateRunOptions {
   automaticDesignOriginalRequest?: string;
   automaticDesignReviewActivityId?: string;
   skipAutomaticDesignReview?: boolean;
+  continuedFromTaskId?: string;
   messageOrigin?: NonNullable<Message["metadata"]>["origin"];
   /** Internal currentness binding for a background repair promoted into the
    * foreground. Message/activity updates preserve this source-only token. */
@@ -464,6 +502,85 @@ function userMessageTextForDraft(message: Message): string {
     )
     .map((part) => part.text)
     .join("\n");
+}
+
+function persistProviderRouteHistory(
+  conversationId: string,
+  requestMessage: Message | undefined,
+  fallbackIndex: number,
+  route: ProviderRouteSelection,
+  operation: "generate" | "retry" | "continue",
+): void {
+  if (!requestMessage) return;
+  const entry = createProviderRouteHistoryEntry(route, operation);
+  useConversationStore
+    .getState()
+    .setMessagesForConversation(conversationId, (messages) => {
+      const byId = requestMessage.id
+        ? messages.findIndex((message) => message.id === requestMessage.id)
+        : -1;
+      const byReference = messages.indexOf(requestMessage);
+      const messageIndex =
+        byId >= 0 ? byId : byReference >= 0 ? byReference : fallbackIndex;
+      if (messageIndex < 0) return messages;
+      return messages.map((message, index) =>
+        index === messageIndex && message.role === "user"
+          ? {
+              ...message,
+              metadata: {
+                ...message.metadata,
+                providerRouteHistory: appendProviderRouteHistory(
+                  message.metadata?.providerRouteHistory,
+                  entry,
+                ),
+              },
+            }
+          : message,
+      );
+    });
+}
+
+function providerRouteExclusionLabel(exclusion: ProviderRouteExclusion): string {
+  if (exclusion.reason === "authentication") return "ошибка авторизации";
+  if (exclusion.reason === "catalogue_unavailable") return "каталог моделей недоступен";
+  if (exclusion.reason === "no_compatible_model") return "нет подходящей модели";
+  switch (exclusion.failureKind) {
+    case "auth": return "ошибка авторизации";
+    case "network": return "сбой сети";
+    case "rate_limit": return "лимит запросов";
+    case "server": return "ошибка сервера";
+    default: return "временная блокировка";
+  }
+}
+
+function formatProviderRouteSummary(route: ProviderRouteSelection): string {
+  const methodLabel =
+    route.method === "automatic"
+      ? "автовыбор NOVA"
+      : route.method === "fallback"
+        ? "модель из настроек"
+        : "ручной режим";
+  const base = `${route.connection.name} · ${route.model} · ${methodLabel}`;
+  if (route.selectionReason !== "failover") return base;
+  const exclusions = (route.excludedProviders ?? [])
+    .slice(0, 3)
+    .map((item) => `${item.providerName}: ${providerRouteExclusionLabel(item)}`);
+  return exclusions.length > 0
+    ? `${base} · переключение после сбоя: ${exclusions.join("; ")}`
+    : `${base} · переключение на доступный провайдер`;
+}
+
+function providerFailureKind(
+  error: unknown,
+  requireGeneratorRequestMarker = true,
+): ProviderConnectionFailureKind | null {
+  if (requireGeneratorRequestMarker && !isProviderRequestFailure(error)) return null;
+  const failure = classifyGenerationError(error);
+  if (failure.kind === "auth") return "auth";
+  if (failure.kind === "network" || failure.status === 408) return "network";
+  if (failure.status === 429) return "rate_limit";
+  if ((failure.status ?? 0) >= 500) return "server";
+  return null;
 }
 
 function getConversationWorkspaceContext(conversationId: string | undefined): {
@@ -804,6 +921,9 @@ export function useGenerator({
   const [runtimeWaitMessage, setRuntimeWaitMessage] = useState<string | null>(
     null,
   );
+  const [selectedModelSummary, setSelectedModelSummary] = useState<string | null>(
+    null,
+  );
   const generatorConfigRef = useRef<GeneratorConfigSnapshot | null>(null);
   const generatorConstructionEpochRef = useRef(0);
   const permissionBrokerBypassEnabled = useSettingsStore(
@@ -850,6 +970,10 @@ export function useGenerator({
   const prevActiveIdRef = useRef(activeCheckoutKey);
   const outputSchedulerRef = useRef<AdaptiveOutputScheduler | null>(null);
   const runConversationIdRef = useRef<string | null>(null);
+  const providerSelectionAbortRef = useRef<AbortController | null>(null);
+  // A provider can be retried automatically only before any answer, tool call,
+  // or project mutation has escaped into the current run.
+  const runHasObservableOutputRef = useRef(false);
   const runIdentityRef = useRef<ConversationIdentity | null>(null);
   const generationRunEpochRef = useRef(0);
   const forcedSkillsPromptRef = useRef("");
@@ -1071,6 +1195,8 @@ export function useGenerator({
         .cancelUserInstructions(runConversationIdRef.current);
     runAttachmentsRef.current?.clear();
     runAttachmentsRef.current = null;
+    providerSelectionAbortRef.current?.abort();
+    providerSelectionAbortRef.current = null;
     generationRunEpochRef.current += 1;
     generatorConstructionEpochRef.current += 1;
     generatorRef.current?.abort();
@@ -1105,6 +1231,8 @@ export function useGenerator({
         .cancelUserInstructions(runConversationIdRef.current);
     runAttachmentsRef.current?.clear();
     runAttachmentsRef.current = null;
+    providerSelectionAbortRef.current?.abort();
+    providerSelectionAbortRef.current = null;
     generationRunEpochRef.current += 1;
     generatorConstructionEpochRef.current += 1;
     generatorRef.current?.abort();
@@ -1157,6 +1285,7 @@ export function useGenerator({
     setIsGenerating(false);
     setIsThinkingStreaming(false);
     setRuntimeWaitMessage(null);
+    setSelectedModelSummary(null);
     setRunState("idle");
   }, [activeId, activeCheckoutKey, clearOutputBuffers, setIsGenerating]);
 
@@ -1288,6 +1417,15 @@ export function useGenerator({
     };
   }, [settings]);
 
+  const recordAuxiliaryModelUsage = useCallback((usage: ModelUsageTotals) => {
+    const operationId = `utility:${crypto.randomUUID()}`;
+    void waitForModelUsageLedgerHydration()
+      .then(() => {
+        useModelUsageLedgerStore.getState().recordAuxiliaryUsage(operationId, usage);
+      })
+      .catch(() => undefined);
+  }, []);
+
   const generateLocalUtilityText = useCallback(
     async (
       instructions: string,
@@ -1311,6 +1449,7 @@ export function useGenerator({
                 .getState()
                 .mergeLocalCliPreparedMetadata(preparedProvider, metadata);
             },
+            onUsage: recordAuxiliaryModelUsage,
           },
         );
       } catch (error) {
@@ -1321,7 +1460,7 @@ export function useGenerator({
         throw error;
       }
     },
-    [settings.localAgent],
+    [recordAuxiliaryModelUsage, settings.localAgent],
   );
 
   const generateLocalTitleText = useCallback(
@@ -1346,27 +1485,70 @@ export function useGenerator({
         import("ai"),
         import("../lib/ai/provider"),
       ]);
-      const result = await generateText({
-        model: getProviderModel(await resolveEffectiveConfig()),
-        instructions,
+      const currentAISettings = useSettingsStore.getState().ai;
+      const providerRoute = await selectProviderForTask({
+        settings: currentAISettings,
         prompt,
-        maxRetries: 0,
-        abortSignal: options?.signal,
-        timeout: options?.timeoutMs,
+        signal: options?.signal,
       });
-      return result.text.trim();
+      if (options?.signal?.aborted) {
+        throw new DOMException("The operation was aborted.", "AbortError");
+      }
+      if (!providerRoute) {
+        throw new Error("NOVA не смогла выбрать подключённую модель для служебной задачи.");
+      }
+      try {
+        const result = await generateText({
+          model: getProviderModel({
+            apiType: providerRoute.connection.apiType,
+            apiBaseUrl: providerRoute.connection.apiBaseUrl,
+            apiKey: providerRoute.connection.apiKey,
+            model: providerRoute.model,
+          }),
+          instructions,
+          prompt,
+          maxRetries: 0,
+          abortSignal: options?.signal,
+          timeout: options?.timeoutMs,
+        });
+        try {
+          const modelUsage = normalizeModelUsage(
+            "api",
+            providerRoute.connection.apiType,
+            result.response?.modelId || providerRoute.model,
+            result.usage,
+          );
+          if (modelUsage) {
+            const totals = aggregateModelUsage([
+              { role: "assistant", metadata: { modelUsage } },
+            ]);
+            if (totals.requests > 0) recordAuxiliaryModelUsage(totals);
+          }
+        } catch {
+          // Usage telemetry is best-effort and must not affect the utility result.
+        }
+        recordProviderConnectionSuccess(providerRoute.connection);
+        return result.text.trim();
+      } catch (error) {
+        const failureKind = providerFailureKind(error, false);
+        if (failureKind) {
+          recordProviderConnectionFailure(providerRoute.connection, failureKind);
+        }
+        throw error;
+      }
     },
-    [generateLocalUtilityText, resolveEffectiveConfig, settings.runtime],
+    [generateLocalUtilityText, recordAuxiliaryModelUsage, settings.runtime],
   );
 
   const { triggerSmartTitle, compressContext } = useTitleAndCompression({
     resolveConfig: resolveEffectiveConfig,
     setIsGenerating,
     setMessages,
-    generateTextOverride:
-      settings.runtime === "localCli" ? generateLocalUtilityText : undefined,
+    // Use the same task-aware provider router for compression and other
+    // helper text requests; local CLI remains supported by this wrapper.
+    generateTextOverride: generateUtilityText,
     generateTitleOverride:
-      settings.runtime === "localCli" ? generateLocalTitleText : undefined,
+      settings.runtime === "localCli" ? generateLocalTitleText : generateUtilityText,
   });
 
   const flushThinkingBuffer = useCallback(() => {
@@ -1653,18 +1835,24 @@ export function useGenerator({
     [flushOutputBuffers, isCurrentGeneratorRun],
   );
 
-  const getGenerator = useCallback(async () => {
+  const getGenerator = useCallback(async (
+    modelOverride?: string,
+    providerOverride?: ApiProviderConnection,
+  ) => {
     const requestedRunEpoch = generationRunEpochRef.current;
     const isLocalRuntime = settings.runtime === "localCli";
     const localProvider = settings.localAgent.provider;
-    const currentApiType = settings.apiType;
-    const currentApiKey = settings.apiKey;
-    const currentApiBaseUrl = settings.apiBaseUrl;
-    const currentModel = settings.model;
+    const currentApiType = providerOverride?.apiType ?? settings.apiType;
+    const currentApiKey = providerOverride?.apiKey ?? settings.apiKey;
+    const currentApiBaseUrl = providerOverride?.apiBaseUrl ?? settings.apiBaseUrl;
+    const currentModel = modelOverride ?? settings.model;
 
     if (
       !isLocalRuntime &&
-      (!settings.apiKey || !settings.apiBaseUrl || !settings.model)
+      (!currentApiBaseUrl ||
+        !currentModel ||
+        (!currentApiKey.trim() &&
+          !isApiKeyOptional(currentApiType, currentApiBaseUrl)))
     )
       return null;
     if (isLocalRuntime) {
@@ -1710,13 +1898,19 @@ export function useGenerator({
       useSubagentStore.setState({ progress: {} });
     }
 
-    const nextConfig = buildGeneratorConfigSnapshot(
-      settings,
-      webSearchSettings,
-      assetSearchSettings,
-      useSettingsStore.getState().system.developerSkillScriptsEnabled,
-      useSettingsStore.getState().system.permissionBrokerBypassEnabled,
-    );
+    const nextConfig = {
+      ...buildGeneratorConfigSnapshot(
+        settings,
+        webSearchSettings,
+        assetSearchSettings,
+        useSettingsStore.getState().system.developerSkillScriptsEnabled,
+        useSettingsStore.getState().system.permissionBrokerBypassEnabled,
+      ),
+      apiType: currentApiType,
+      apiKey: currentApiKey,
+      apiBaseUrl: currentApiBaseUrl,
+      model: currentModel,
+    };
 
     if (
       generatorRef.current &&
@@ -2130,6 +2324,12 @@ export function useGenerator({
           apiKey: currentApiKey,
           model: currentModel,
         }),
+        getResolveApiKey: () =>
+          providerOverride?.authMode === "kiloOAuth"
+            ? async () =>
+                (await import("../lib/ai/kilo-oauth")).getKiloOAuthAccessToken()
+            : undefined,
+        getProviderRouterSettings: () => useSettingsStore.getState().ai,
         getCustomToolSet: () =>
           generatorRef.current?.getCustomToolSet() ?? customToolSet,
         getCombinedToolHandler: () => combinedToolHandlerWithMcp,
@@ -2199,8 +2399,26 @@ export function useGenerator({
           ),
       });
       const generatorEvents = {
+        onModelResolved: (modelId) => {
+          if (!isCurrentCandidate() || !modelId.trim()) return;
+          runHasObservableOutputRef.current = true;
+          const journalTaskId = logicalRunIdRef.current;
+          if (journalTaskId) {
+            useTaskJournalStore.getState().setPhase(journalTaskId, "executing");
+            useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "model_selected" });
+          }
+          setSelectedModelSummary((current) => {
+            if (!current) return current;
+            const parts = current.split(" · ");
+            if (parts.length < 3) return current;
+            return [parts[0], modelId.trim(), ...parts.slice(2)].join(" · ");
+          });
+        },
         onText: (delta) => {
           if (!isCurrentCandidate()) return;
+          runHasObservableOutputRef.current = true;
+          const journalTaskId = logicalRunIdRef.current;
+          if (journalTaskId) useTaskJournalStore.getState().setPhase(journalTaskId, "executing");
           setRuntimeWaitMessage(null);
           setRunState("streaming");
           setIsThinkingStreaming(false);
@@ -2209,15 +2427,32 @@ export function useGenerator({
         },
         onThinking: (delta) => {
           if (!isCurrentCandidate()) return;
+          runHasObservableOutputRef.current = true;
+          const journalTaskId = logicalRunIdRef.current;
+          if (journalTaskId) useTaskJournalStore.getState().setPhase(journalTaskId, "executing");
           setRuntimeWaitMessage(null);
           setRunState("streaming");
           setIsThinkingStreaming(true);
           outputSchedulerRef.current?.push("thinking", delta);
         },
+        onProviderToolCall: () => {
+          if (!isCurrentCandidate()) return;
+          runHasObservableOutputRef.current = true;
+        },
         onToolCall: (name, id) => {
           if (!isCurrentCandidate()) return;
+          runHasObservableOutputRef.current = true;
           setRuntimeWaitMessage(null);
           setIsThinkingStreaming(false);
+          const journalTaskId = logicalRunIdRef.current;
+          if (journalTaskId) {
+            const phase =
+              name === "ask_user_question" ? "waiting_for_user"
+                : name === "exit_plan_mode" ? "waiting_for_approval"
+                  : "executing";
+            useTaskJournalStore.getState().setPhase(journalTaskId, phase);
+            useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "tool_started", toolName: name });
+          }
           setRunState(
             name === "ask_user_question"
               ? "waitingUser"
@@ -2259,6 +2494,16 @@ export function useGenerator({
         },
         onToolResult: (_name, _args, result, _toolCallId, output) => {
           if (!isCurrentCandidate()) return;
+          runHasObservableOutputRef.current = true;
+          const journalTaskId = logicalRunIdRef.current;
+          if (journalTaskId) {
+            useTaskJournalStore.getState().recordEvent(journalTaskId, {
+              kind: "tool_completed",
+              toolName: _name,
+              success: output?.isError !== true,
+            });
+            useTaskJournalStore.getState().setPhase(journalTaskId, "executing");
+          }
           const persistedArguments = serializeToolArgumentsForHistory(
             _name,
             _args,
@@ -2307,17 +2552,53 @@ export function useGenerator({
         },
         onFileChange: (newFiles) => {
           if (!isCurrentCandidate()) return;
+          runHasObservableOutputRef.current = true;
           setFiles(newFiles);
+          const journalTaskId = logicalRunIdRef.current;
+          if (activeToolProfileRef.current !== "design_review") {
+            const snapshot = createSnapshotForCurrentState(
+              getT().message.toolCheckpoint,
+              generatorConversationId,
+            );
+            if (journalTaskId && snapshot) {
+              useTaskJournalStore.getState().recordSnapshot(journalTaskId, snapshot.id);
+            }
+          }
+          if (journalTaskId) useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "project_changed" });
         },
         onTemplateChange: (tmpl, newFiles) => {
           if (!isCurrentCandidate()) return;
+          runHasObservableOutputRef.current = true;
           setTemplate(tmpl);
           setFiles(newFiles);
+          const journalTaskId = logicalRunIdRef.current;
+          if (activeToolProfileRef.current !== "design_review") {
+            const snapshot = createSnapshotForCurrentState(
+              getT().message.toolCheckpoint,
+              generatorConversationId,
+            );
+            if (journalTaskId && snapshot) {
+              useTaskJournalStore.getState().recordSnapshot(journalTaskId, snapshot.id);
+            }
+          }
+          if (journalTaskId) useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "project_changed" });
           restartSandpack();
         },
         onDependenciesChange: (newFiles) => {
           if (!isCurrentCandidate()) return;
+          runHasObservableOutputRef.current = true;
           setFiles(newFiles);
+          const journalTaskId = logicalRunIdRef.current;
+          if (activeToolProfileRef.current !== "design_review") {
+            const snapshot = createSnapshotForCurrentState(
+              getT().message.toolCheckpoint,
+              generatorConversationId,
+            );
+            if (journalTaskId && snapshot) {
+              useTaskJournalStore.getState().recordSnapshot(journalTaskId, snapshot.id);
+            }
+          }
+          if (journalTaskId) useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "project_changed" });
           restartSandpack();
         },
         onComplete: (result) => {
@@ -2352,7 +2633,11 @@ export function useGenerator({
             ]);
           }
           if (activeToolProfileRef.current !== "design_review") {
-            createSnapshotForCurrentState();
+            const snapshot = createSnapshotForCurrentState(undefined, generatorConversationId);
+            const journalTaskId = logicalRunIdRef.current;
+            if (journalTaskId && snapshot) {
+              useTaskJournalStore.getState().recordSnapshot(journalTaskId, snapshot.id);
+            }
           }
         },
         onError: (error) => {
@@ -2386,6 +2671,8 @@ export function useGenerator({
           if (!isCurrentCandidate()) return;
           setIsThinkingStreaming(false);
           clearOutputBuffers();
+          const journalTaskId = logicalRunIdRef.current;
+          if (journalTaskId) useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "retry" });
           console.warn(
             `Retrying API request (${attempt}/${maxAttempts}):`,
             error.message,
@@ -2433,6 +2720,11 @@ export function useGenerator({
         bypassEnabled: permissionBrokerBypassEnabled,
       });
       const generatorExtras = {
+        resolveApiKey:
+          providerOverride?.authMode === "kiloOAuth"
+            ? async () =>
+                (await import("../lib/ai/kilo-oauth")).getKiloOAuthAccessToken()
+            : undefined,
         getCurrentProjectFiles: () => {
           flushPendingSandpackFileChanges(generatorConversationId);
           return (
@@ -2661,6 +2953,7 @@ export function useGenerator({
         | "getCurrentProjectFiles"
         | "commitDelegatedProjectFiles"
         | "projectPermissionSession"
+        | "resolveApiKey"
         | "onProjectPermissionAuthorityChange"
         | "onProjectPermissionRequestFinished"
         | "runtimePlatform"
@@ -2878,7 +3171,10 @@ export function useGenerator({
         generatorConversationId,
         useConversationStore.getState().activeId,
         runConversationIdRef.current,
-        sameGeneratorConfig(nextConfig, currentGeneratorConfigSnapshot()),
+        sameGeneratorConfig(
+          nextConfig,
+          currentGeneratorConfigSnapshot(currentModel, providerOverride),
+        ),
       );
       if (
         !constructionIsCurrent ||
@@ -2935,6 +3231,7 @@ export function useGenerator({
         promptWorkspaceMode?: WorkspaceMode;
         profile?: ToolProfile;
         customSystemPromptSnapshot?: string;
+        taskPrompt?: string;
         isCurrent?: () => boolean;
       } = {},
     ) => {
@@ -3007,6 +3304,19 @@ export function useGenerator({
           providerOwnedNames: new Set(providerToolNamesRef.current),
         }),
       );
+      // This lock is separate from Plan Mode: approving a plan or switching
+      // execution modes must never override an explicit read-only request.
+      const permissionProfile =
+        useSettingsStore.getState().system.permissionProfile;
+      const taskReadOnly = isExplicitReadOnlyTask(
+        dynamicOptions.taskPrompt ?? "",
+      );
+      const readOnlyPolicyLock =
+        permissionProfile === "read_only" || taskReadOnly;
+      generator.setReadOnlyPolicyLock(readOnlyPolicyLock);
+      if (mode === "chat") {
+        generator.setReadOnlyMode(readOnlyPolicyLock);
+      }
       if (mcpRuntime.warnings.length > 0) {
         console.warn("Some MCP servers are unavailable:", mcpRuntime.warnings);
       }
@@ -3157,6 +3467,11 @@ export function useGenerator({
       });
       if (!isCurrentRun()) return;
       setRunState("autoQa");
+      const journalTaskId = logicalRunIdRef.current;
+      if (journalTaskId) {
+        useTaskJournalStore.getState().setPhase(journalTaskId, "verifying");
+        useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "verification_started" });
+      }
       useInteractiveStore.getState().rejectAllPending("automatic QA started");
       const currentMessageIndex = filterMemoryMessages(
         useConversationStore.getState().conversations[runConversationId]
@@ -3170,13 +3485,42 @@ export function useGenerator({
           metadata: { origin: "auto_qa" },
         },
       ]);
+      const recordVerificationFailure = () => {
+        if (!journalTaskId) return;
+        useTaskJournalStore.getState().recordEvent(journalTaskId, {
+          kind: "verification_failed",
+          success: false,
+        });
+        useTaskJournalStore.getState().finishTask(journalTaskId, "needs_attention");
+      };
       try {
-        await generator.generate(AUTO_QA_PROMPT, undefined, {
+        const qaResult = await generator.generate(AUTO_QA_PROMPT, undefined, {
           currentMessageIndex,
         });
+        if (!isCurrentRun()) return false;
+        if (qaResult.aborted) {
+          if (journalTaskId) {
+            useTaskJournalStore.getState().finishTask(journalTaskId, "aborted");
+          }
+          return false;
+        }
+        if (qaResult.maxIterationsReached) {
+          recordVerificationFailure();
+          appendGenerationError(
+            new Error("Automatic QA reached its iteration limit before completing."),
+            { retryable: false },
+          );
+          return false;
+        }
+        if (journalTaskId) {
+          useTaskJournalStore.getState().recordEvent(journalTaskId, {
+            kind: "verification_completed",
+          });
+        }
       } catch (err: any) {
         if (err?.name === "AbortError") throw err;
-        if (!isCurrentRun()) return;
+        if (!isCurrentRun()) return false;
+        recordVerificationFailure();
         console.error("Automatic QA failed:", err);
         appendGenerationError(
           new Error(`Automatic QA failed: ${err?.message || "Unknown error"}`),
@@ -3538,6 +3882,13 @@ export function useGenerator({
         isCurrentGeneratorRun(conversation.id);
       let recoveryBackend: GenerationBackend | null = null;
       try {
+        await waitForTaskJournalHydration();
+        if (!current()) return;
+        useTaskJournalStore.getState().resumeTask({
+          id: logicalRunIdRef.current!,
+          conversationId: conversation.id,
+          kind: "conversation",
+        });
         const generator = await getGenerator();
         recoveryBackend = generator;
         if (!current()) return;
@@ -3561,15 +3912,26 @@ export function useGenerator({
             DesignChangeMode[] | undefined,
           resume: true,
         });
-        await generator.recover(run);
+        const recoveredResult = await generator.recover(run);
+        if (current()) {
+          useTaskJournalStore.getState().finishTask(
+            logicalRunIdRef.current ?? "",
+            recoveredResult.aborted ? "aborted" : recoveredResult.maxIterationsReached ? "needs_attention" : "completed",
+          );
+        }
       } catch (error) {
         if (current()) {
+          useTaskJournalStore.getState().finishTask(
+            logicalRunIdRef.current ?? "",
+            error instanceof Error && error.name === "AbortError" ? "aborted" : "failed",
+          );
           await native.cancelLocalAgent(run.runId);
           if (!(error instanceof Error && error.name === "AbortError"))
             appendGenerationError(error, { replaceExisting: true });
           await generatorRef.current?.acknowledgeRecovery?.();
         }
       } finally {
+        useTaskJournalStore.getState().interruptIfRunning(logicalRunIdRef.current ?? "");
         if (!current() && !run.terminal)
           await native.cancelLocalAgent(run.runId);
         // Stop clears generatorRef immediately. Retain this backend long enough
@@ -3740,7 +4102,11 @@ export function useGenerator({
         }
         reviewStore.reset();
       }
+      providerSelectionAbortRef.current?.abort();
+      const providerSelectionController = new AbortController();
+      providerSelectionAbortRef.current = providerSelectionController;
       const runEpoch = ++generationRunEpochRef.current;
+      runHasObservableOutputRef.current = false;
       const customSystemPromptSnapshot =
         useSettingsStore.getState().system.customSystemPrompt;
       logicalRunIdRef.current = crypto.randomUUID();
@@ -3758,6 +4124,7 @@ export function useGenerator({
       runIdentityRef.current = captureConversationIdentity(runConversation);
       recoveryCheckedRef.current = checkoutKey(runConversation);
       setRuntimeWaitMessage(null);
+      setSelectedModelSummary(null);
       setRunState("preparing");
       setLastError(null);
       setIsThinkingStreaming(false);
@@ -3818,6 +4185,17 @@ export function useGenerator({
         generationRunEpochRef.current === runEpoch &&
         isCurrentGeneratorRun(runConversationId);
 
+      await waitForTaskJournalHydration();
+      if (!isCurrentRun()) return;
+      useTaskJournalStore.getState().startTask({
+        id: logicalRunIdRef.current!,
+        conversationId: runConversationId,
+        kind: "conversation",
+        ...(options.continuedFromTaskId
+          ? { continuedFromTaskId: options.continuedFromTaskId }
+          : {}),
+      });
+
       useInteractiveStore.getState().rejectAllPending("new generation started");
       setMessages((prev) => [
         ...cancelPendingToolCalls(removeErrorMessages(prev)),
@@ -3836,7 +4214,10 @@ export function useGenerator({
         });
       }
 
+      let selectedProviderRoute: ProviderRouteSelection | null = null;
       let clearAgnesAttachments = () => {};
+      let agnesManifest = "";
+      let resolvedAttachmentsForRun: ResolvedAttachment[] = [];
       try {
         designRunRef.current = null;
         await options.prepareRun?.();
@@ -3872,15 +4253,54 @@ export function useGenerator({
         const resolvedAttachments = attachments?.length
           ? await resolveAttachmentsForModel(attachments)
           : [];
+        resolvedAttachmentsForRun = resolvedAttachments;
         clearAgnesAttachments = registerRunAttachments(
           runConversationId,
           resolvedAttachments,
         );
-        const agnesManifest = isAgnesImageToolAvailable()
+        agnesManifest = isAgnesImageToolAvailable()
           ? formatAgnesAttachmentManifest(resolvedAttachments)
           : "";
         if (!isCurrentRun()) return;
-        const generator = await getGenerator();
+        const currentAISettings = useSettingsStore.getState().ai;
+        const providerRoute =
+          currentAISettings.runtime === "api"
+            ? await selectProviderForTask({
+                settings: currentAISettings,
+                prompt: content,
+                requirements: createAgentProviderRouteRequirements(resolvedAttachments),
+                signal: providerSelectionController.signal,
+              })
+            : null;
+        selectedProviderRoute = providerRoute;
+        if (!isCurrentRun()) return;
+        if (providerRoute) {
+          persistProviderRouteHistory(
+            runConversationId,
+            currentRequest,
+            currentMessageIndex,
+            providerRoute,
+            "generate",
+          );
+        }
+
+        const modelForThisTask = providerRoute?.model ?? currentAISettings.model;
+        const modelSelectionMethod =
+          providerRoute?.method ??
+          ((currentAISettings.modelSelectionMode ?? "automatic") === "automatic"
+            ? "fallback"
+            : "manual");
+        if (currentAISettings.runtime === "api" && modelForThisTask) {
+          setSelectedModelSummary(
+            providerRoute
+              ? formatProviderRouteSummary(providerRoute)
+              : `Текущее подключение · ${modelForThisTask} · ${modelSelectionMethod === "automatic" ? "автовыбор NOVA" : modelSelectionMethod === "fallback" ? "модель из настроек" : "ручной режим"}`,
+          );
+        }
+        const generator = await getGenerator(
+          modelForThisTask,
+          providerRoute?.connection,
+        );
         if (!isCurrentRun()) return;
         if (generator) {
           if (preparedConversation) {
@@ -3897,6 +4317,7 @@ export function useGenerator({
             options.forcedSkillIds ?? [],
             {
               customSystemPromptSnapshot,
+              taskPrompt: content,
               promptWorkspaceMode: runWorkspace.promptWorkspaceMode,
               mode: runWorkspace.mode,
               profile: runWorkspace.profile,
@@ -3920,25 +4341,187 @@ export function useGenerator({
             !options.skipAutoQa,
           );
           if (!isCurrentRun()) return;
+          if (selectedProviderRoute) {
+            recordProviderConnectionSuccess(selectedProviderRoute.connection);
+          }
           scheduleAutomaticDesignReview(
             result,
             runConversationId,
             modelPrompt,
             options,
           );
+          useTaskJournalStore.getState().finishTask(
+            logicalRunIdRef.current ?? "",
+            result.aborted ? "aborted" : result.maxIterationsReached ? "needs_attention" : "completed",
+          );
         }
       } catch (err: any) {
         if (!isCurrentRun()) return;
-        console.error("Error generating:", err);
-        if (err?.name !== "AbortError") {
-          appendGenerationError(err, {
+        const failedRoute = selectedProviderRoute;
+        const failureKind = providerFailureKind(err);
+        if (failedRoute && failureKind) {
+          recordProviderConnectionFailure(failedRoute.connection, failureKind);
+        }
+
+        let recoveredByFailover = false;
+        let errorToDisplay: unknown = err;
+        const currentAISettings = useSettingsStore.getState().ai;
+        if (
+          failedRoute &&
+          shouldAttemptAutomaticProviderFailover({
+            runtime: currentAISettings.runtime,
+            modelSelectionMode: currentAISettings.modelSelectionMode,
+            failureKind,
+            hasObservableOutput: runHasObservableOutputRef.current,
+            isInternalRun: Boolean(options.messageOrigin),
+          })
+        ) {
+          let fallbackRoute: ProviderRouteSelection | null = null;
+          try {
+            // The failed connection is now in cooldown. The router can choose
+            // another verified profile without repeating already-visible work.
+            fallbackRoute = await selectProviderForTask({
+              settings: currentAISettings,
+              prompt: content,
+              requirements: createAgentProviderRouteRequirements(resolvedAttachmentsForRun),
+              signal: providerSelectionController.signal,
+            });
+            if (!isCurrentRun()) return;
+            if (
+              fallbackRoute &&
+              fallbackRoute.connection.id !== failedRoute.connection.id
+            ) {
+              selectedProviderRoute = fallbackRoute;
+              persistProviderRouteHistory(
+                runConversationId,
+                currentRequest,
+                currentMessageIndex,
+                fallbackRoute,
+                "generate",
+              );
+              setSelectedModelSummary(formatProviderRouteSummary(fallbackRoute));
+
+              const activeConversation =
+                useConversationStore.getState().conversations[runConversationId];
+              if (!activeConversation) {
+                throw new Error("The project conversation is no longer available.");
+              }
+              const fallbackGenerator = await getGenerator(
+                fallbackRoute.model,
+                fallbackRoute.connection,
+              );
+              if (!isCurrentRun()) return;
+              if (!fallbackGenerator) {
+                throw new Error("NOVA could not initialize the backup AI provider.");
+              }
+
+              fallbackGenerator.setFiles(activeConversation.files);
+              configureDesignRun(activeConversation, {
+                expectedChangeModes:
+                  options.designExpectedChangeModes ??
+                  getLastDesignExpectedChangeModes(activeConversation.messages),
+                profile: runWorkspace.profile,
+              });
+              if (previousConversation) {
+                fallbackGenerator.syncMessages(
+                  await getMessagesForAPI(previousConversation),
+                );
+              }
+              await applyDynamicGeneratorState(
+                fallbackGenerator,
+                options.forcedSkillIds ?? [],
+                {
+                  customSystemPromptSnapshot,
+                  taskPrompt: content,
+                  promptWorkspaceMode: runWorkspace.promptWorkspaceMode,
+                  mode: runWorkspace.mode,
+                  profile: runWorkspace.profile,
+                  isCurrent: isCurrentRun,
+                },
+              );
+              if (!isCurrentRun()) return;
+
+              // Replay the original prepared request, including the selected
+              // design target and the same resolved attachments. The optimistic
+              // message already exists in the conversation store, so the new
+              // generator appends it only to its own model history.
+              runHasObservableOutputRef.current = false;
+              let fallbackResult = await fallbackGenerator.generate(
+                agnesManifest
+                  ? `${modelPrompt}\n\n${agnesManifest}`
+                  : modelPrompt,
+                resolvedAttachmentsForRun.length
+                  ? resolvedAttachmentsForRun
+                  : undefined,
+                { currentMessageIndex },
+              );
+              fallbackResult = await continueDesignTasks(
+                fallbackGenerator,
+                fallbackResult,
+                isCurrentRun,
+              );
+              fallbackResult = await settleUserInstructions(
+                fallbackGenerator,
+                fallbackResult,
+                runConversationId,
+                runEpoch,
+                !options.skipAutoQa,
+              );
+              if (!isCurrentRun()) return;
+
+              recordProviderConnectionSuccess(fallbackRoute.connection);
+              scheduleAutomaticDesignReview(
+                fallbackResult,
+                runConversationId,
+                modelPrompt,
+                options,
+              );
+              useTaskJournalStore.getState().finishTask(
+                logicalRunIdRef.current ?? "",
+                fallbackResult.aborted ? "aborted" : fallbackResult.maxIterationsReached ? "needs_attention" : "completed",
+              );
+              recoveredByFailover = true;
+              errorToDisplay = null;
+            }
+          } catch (fallbackError) {
+            if (!isCurrentRun()) return;
+            if (fallbackRoute) {
+              const fallbackFailureKind = providerFailureKind(fallbackError);
+              if (fallbackFailureKind) {
+                recordProviderConnectionFailure(
+                  fallbackRoute.connection,
+                  fallbackFailureKind,
+                );
+              }
+              errorToDisplay = fallbackError;
+            } else {
+              // No alternate verified route was available. Preserve the
+              // original provider error instead of hiding it with a routing error.
+              console.warn("Automatic provider failover was unavailable:", fallbackError);
+            }
+          }
+        }
+
+        if (!recoveredByFailover) {
+          useTaskJournalStore.getState().finishTask(
+            logicalRunIdRef.current ?? "",
+            (errorToDisplay as any)?.name === "AbortError" ? "aborted" : "failed",
+          );
+        }
+        if (!recoveredByFailover && (errorToDisplay as any)?.name !== "AbortError") {
+          console.error("Error generating:", errorToDisplay);
+          appendGenerationError(errorToDisplay, {
             replaceExisting: true,
             ...(options.messageOrigin ? { retryable: false } : {}),
           });
           await generatorRef.current?.acknowledgeRecovery?.();
         }
       } finally {
+        useTaskJournalStore.getState().interruptIfRunning(logicalRunIdRef.current ?? "");
         clearAgnesAttachments();
+        if (providerSelectionAbortRef.current === providerSelectionController) {
+          providerSelectionAbortRef.current = null;
+        }
         if (isCurrentRun()) {
           setMessages((prev) => filterMemoryMessages(prev));
           setIsGenerating(false);
@@ -3976,6 +4559,8 @@ export function useGenerator({
   );
 
   const stop = useCallback(() => {
+    providerSelectionAbortRef.current?.abort();
+    providerSelectionAbortRef.current = null;
     recoveryStopEpochRef.current += 1;
     const discovered = recoveringRunRef.current;
     if (discovered)
@@ -3984,6 +4569,8 @@ export function useGenerator({
         .catch((error) =>
           console.error("Local CLI recovery stop failed:", error),
         );
+    const stoppedTaskId = logicalRunIdRef.current;
+    if (stoppedTaskId) useTaskJournalStore.getState().finishTask(stoppedTaskId, "aborted");
     const stoppedConversationId = runConversationIdRef.current;
     if (stoppedConversationId)
       useConversationStore
@@ -4159,19 +4746,59 @@ export function useGenerator({
     }
     runIdentityRef.current = captureConversationIdentity(runConversation);
     recoveryCheckedRef.current = checkoutKey(runConversation);
+    providerSelectionAbortRef.current?.abort();
+    const retryProviderSelectionController = new AbortController();
+    providerSelectionAbortRef.current = retryProviderSelectionController;
     const runEpoch = ++generationRunEpochRef.current;
     const isCurrentRun = () =>
       generationRunEpochRef.current === runEpoch &&
       isCurrentGeneratorRun(runConversationId);
+    await waitForTaskJournalHydration();
+    if (!isCurrentRun()) return;
+    useTaskJournalStore.getState().startTask({
+      id: logicalRunIdRef.current!,
+      conversationId: runConversationId,
+      kind: "conversation",
+    });
     setRuntimeWaitMessage(null);
     setRunState("preparing");
     setLastError(null);
     setIsThinkingStreaming(false);
     setIsGenerating(true);
     setMessages((prev) => cancelPendingToolCalls(removeErrorMessages(prev)));
+    let retryProviderRoute: ProviderRouteSelection | null = null;
     let clearAgnesAttachments = () => {};
     try {
-      const generator = await getGenerator();
+      const retryAISettings = useSettingsStore.getState().ai;
+      retryProviderRoute =
+        retryAISettings.runtime === "api"
+          ? await selectProviderForTask({
+              settings: retryAISettings,
+              prompt: lastRunRequest ? userMessageTextForDraft(lastRunRequest) : "",
+              requirements: createAgentProviderRouteRequirements(
+                lastRunRequest?.metadata?.attachments ?? [],
+              ),
+              signal: retryProviderSelectionController.signal,
+            })
+          : null;
+      if (!isCurrentRun()) return;
+      if (retryProviderRoute) {
+        setSelectedModelSummary(formatProviderRouteSummary(retryProviderRoute));
+        const retryRequestIndex = lastRunRequest
+          ? useConversationStore.getState().conversations[runConversationId]?.messages.indexOf(lastRunRequest) ?? -1
+          : -1;
+        persistProviderRouteHistory(
+          runConversationId,
+          lastRunRequest,
+          retryRequestIndex,
+          retryProviderRoute,
+          "retry",
+        );
+      }
+      const generator = await getGenerator(
+        retryProviderRoute?.model,
+        retryProviderRoute?.connection,
+      );
       if (!isCurrentRun()) return;
       if (generator) {
         const storeState = useConversationStore.getState();
@@ -4221,22 +4848,43 @@ export function useGenerator({
         );
         if (!isCurrentRun()) return;
         const result = await generator.retry();
-        await settleUserInstructions(
+        const settledResult = await settleUserInstructions(
           generator,
           result,
           runConversationId,
           runEpoch,
           false,
         );
+        if (isCurrentRun()) {
+          useTaskJournalStore.getState().finishTask(
+            logicalRunIdRef.current ?? "",
+            settledResult.aborted ? "aborted" : settledResult.maxIterationsReached ? "needs_attention" : "completed",
+          );
+        }
+        if (retryProviderRoute) {
+          recordProviderConnectionSuccess(retryProviderRoute.connection);
+        }
       }
     } catch (err: any) {
       if (!isCurrentRun()) return;
+      useTaskJournalStore.getState().finishTask(
+        logicalRunIdRef.current ?? "",
+        err?.name === "AbortError" ? "aborted" : "failed",
+      );
+      const failureKind = providerFailureKind(err);
+      if (retryProviderRoute && failureKind) {
+        recordProviderConnectionFailure(retryProviderRoute.connection, failureKind);
+      }
       console.error("Error retrying:", err);
       if (err?.name !== "AbortError") {
         appendGenerationError(err);
       }
     } finally {
+      useTaskJournalStore.getState().interruptIfRunning(logicalRunIdRef.current ?? "");
       clearAgnesAttachments();
+      if (providerSelectionAbortRef.current === retryProviderSelectionController) {
+        providerSelectionAbortRef.current = null;
+      }
       if (isCurrentRun()) {
         setMessages((prev) => filterMemoryMessages(prev));
         setIsGenerating(false);
@@ -4801,7 +5449,7 @@ export function useGenerator({
     [settings.apiType, settings.localAgent, settings.model, settings.runtime],
   );
 
-  const continueTask = useCallback(async () => {
+  const continueTask = useCallback(async (continuedFromTaskId?: string) => {
     if (runConversationIdRef.current !== null || recoveryCheckingRef.current)
       return;
     if (
@@ -4824,6 +5472,9 @@ export function useGenerator({
     if (!runConversationId) return;
     const continueWorkspace =
       getConversationWorkspaceContext(runConversationId);
+    providerSelectionAbortRef.current?.abort();
+    const continueProviderSelectionController = new AbortController();
+    providerSelectionAbortRef.current = continueProviderSelectionController;
     const runEpoch = ++generationRunEpochRef.current;
     const isCurrentRun = () =>
       generationRunEpochRef.current === runEpoch &&
@@ -4844,13 +5495,60 @@ export function useGenerator({
     }
     runIdentityRef.current = captureConversationIdentity(runConversation);
     recoveryCheckedRef.current = checkoutKey(runConversation);
+    await waitForTaskJournalHydration();
+    if (!isCurrentRun()) return;
+    useTaskJournalStore.getState().startTask({
+      id: logicalRunIdRef.current!,
+      conversationId: runConversationId,
+      kind: "conversation",
+      ...(continuedFromTaskId ? { continuedFromTaskId } : {}),
+    });
     setRuntimeWaitMessage(null);
     setRunState("preparing");
     setLastError(null);
     setIsThinkingStreaming(false);
     setIsGenerating(true);
+    let continueProviderRoute: ProviderRouteSelection | null = null;
     try {
-      const generator = await getGenerator();
+      const continueAISettings = useSettingsStore.getState().ai;
+      const lastUserRequest = [...(runConversation?.messages ?? [])]
+        .reverse()
+        .find((message) => message.role === "user" && !message.metadata?.origin);
+      const lastUserRequestIndex =
+        lastUserRequest && runConversation
+          ? runConversation.messages.indexOf(lastUserRequest)
+          : -1;
+      continueProviderRoute =
+        continueAISettings.runtime === "api"
+          ? await selectProviderForTask({
+              settings: continueAISettings,
+              prompt: lastUserRequest ? userMessageTextForDraft(lastUserRequest) : "",
+              requirements: createAgentProviderRouteRequirements(
+                lastUserRequest?.metadata?.attachments ?? [],
+              ),
+              signal: continueProviderSelectionController.signal,
+            })
+          : null;
+      if (!isCurrentRun()) return;
+      if (continueProviderRoute) {
+        setSelectedModelSummary(formatProviderRouteSummary(continueProviderRoute));
+        const currentContinueMessages =
+          useConversationStore.getState().conversations[runConversationId]?.messages ?? [];
+        const currentLastUserRequestIndex = lastUserRequest
+          ? currentContinueMessages.indexOf(lastUserRequest)
+          : lastUserRequestIndex;
+        persistProviderRouteHistory(
+          runConversationId,
+          lastUserRequest,
+          currentLastUserRequestIndex,
+          continueProviderRoute,
+          "continue",
+        );
+      }
+      const generator = await getGenerator(
+        continueProviderRoute?.model,
+        continueProviderRoute?.connection,
+      );
       if (!isCurrentRun()) return;
       if (generator) {
         const storeState = useConversationStore.getState();
@@ -4889,20 +5587,39 @@ export function useGenerator({
           true,
         );
         if (!isCurrentRun()) return;
+        if (continueProviderRoute) {
+          recordProviderConnectionSuccess(continueProviderRoute.connection);
+        }
         scheduleAutomaticDesignReview(
           result,
           runConversationId,
           continuePrompt,
           {},
         );
+        useTaskJournalStore.getState().finishTask(
+          logicalRunIdRef.current ?? "",
+          result.aborted ? "aborted" : result.maxIterationsReached ? "needs_attention" : "completed",
+        );
       }
     } catch (err: any) {
       if (!isCurrentRun()) return;
+      useTaskJournalStore.getState().finishTask(
+        logicalRunIdRef.current ?? "",
+        err?.name === "AbortError" ? "aborted" : "failed",
+      );
+      const failureKind = providerFailureKind(err);
+      if (continueProviderRoute && failureKind) {
+        recordProviderConnectionFailure(continueProviderRoute.connection, failureKind);
+      }
       console.error("Error continuing:", err);
       if (err?.name !== "AbortError") {
         appendGenerationError(err);
       }
     } finally {
+      useTaskJournalStore.getState().interruptIfRunning(logicalRunIdRef.current ?? "");
+      if (providerSelectionAbortRef.current === continueProviderSelectionController) {
+        providerSelectionAbortRef.current = null;
+      }
       if (isCurrentRun()) {
         setMessages((prev) => filterMemoryMessages(prev));
         setIsGenerating(false);
@@ -4954,6 +5671,7 @@ export function useGenerator({
     lastError,
     isThinkingStreaming,
     runtimeWaitMessage,
+    selectedModelSummary,
     generateUtilityText,
     getDesignContract: () =>
       designRunRef.current?.context(generatorRef.current?.getFiles()) ?? null,

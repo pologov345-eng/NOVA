@@ -59,8 +59,50 @@ export interface ResolvedAttachment extends AttachmentRef {
   content: string;
 }
 
+export type ProviderRouteOperation = "generate" | "retry" | "continue";
+export type ProviderRouteHistoryReason = "manual" | "best_match" | "saved_model" | "failover";
+export type ProviderRouteHistoryMethod = "automatic" | "fallback" | "manual";
+export type ProviderRouteHistoryExclusionReason =
+  | "authentication"
+  | "cooldown"
+  | "catalogue_unavailable"
+  | "no_compatible_model";
+
+export interface ProviderRouteHistoryExclusion {
+  providerName: string;
+  reason: ProviderRouteHistoryExclusionReason;
+  failureKind?: "auth" | "network" | "rate_limit" | "server";
+}
+
+/** Sanitized routing decision metadata retained with the user request. */
+export interface ProviderRouteHistoryEntry {
+  operation: ProviderRouteOperation;
+  providerName: string;
+  model: string;
+  method: ProviderRouteHistoryMethod;
+  selectionReason: ProviderRouteHistoryReason;
+  excludedProviders: ProviderRouteHistoryExclusion[];
+  recordedAt: number;
+}
+
+export interface ModelUsage {
+  runtime: "api" | "local_cli";
+  /** Provider family or approved local CLI identifier; never an endpoint URL. */
+  provider: string;
+  model?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  cachedInputTokens?: number;
+  reasoningTokens?: number;
+}
+
 export interface MessageMetadata {
   instructionId?: string;
+  /** Normalized token accounting reported by the active provider/CLI. */
+  modelUsage?: ModelUsage;
+  /** Safe model-routing history; credentials, endpoints and prompt text are excluded. */
+  providerRouteHistory?: ProviderRouteHistoryEntry[];
   /** Safe lifecycle telemetry captured from one local CLI run. Provider stderr
    * and other diagnostics are deliberately excluded. */
   localCli?: {
@@ -346,9 +388,11 @@ export interface GeneratorOptions {
   apiBaseUrl: string;
   apiKey: string;
   model: string;
+  /** Optional per-request credential resolver for rotating OAuth access tokens. */
+  resolveApiKey?: () => Promise<string>;
   systemPrompt?: string;
   initialFiles?: ProjectFiles;
-  /** Optional caller-selected limit; normal runs have no iteration limit. */
+  /** Caller-selected tool/model iteration budget; defaults to 64 and is capped at 128. */
   maxIterations?: number;
   stream?: boolean;
   customTools?: ToolSet;
@@ -438,8 +482,11 @@ export interface DispatchSubagentResult {
 /** Event callbacks */
 export interface GeneratorEvents {
   onText?: (delta: string) => void;
+  onModelResolved?: (modelId: string) => void;
   onThinking?: (delta: string) => void;
   onToolCall?: (name: string, toolCallId: string) => void;
+  /** Provider-executed tools are external work and must block unsafe request replay. */
+  onProviderToolCall?: (name: string, toolCallId: string) => void;
   onToolResult?: (
     name: string,
     args: unknown,
@@ -487,6 +534,7 @@ export interface GenerationBackend {
   setUntrustedReferenceContext(reference: string): void;
   setTools(tools: ToolSet): void;
   setReadOnlyMode(readOnly: boolean): void;
+  setReadOnlyPolicyLock(locked: boolean): void;
   setExecutionMode(mode: ExecutionMode): void;
   /** Reopen the immutable Host Tool Run after a manual grant revocation. */
   rotateProjectPermissionAuthority?(): void;

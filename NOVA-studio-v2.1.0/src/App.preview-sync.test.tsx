@@ -156,6 +156,7 @@ async function mountProject() {
       <App />
     </TooltipProvider>,
   );
+  fireEvent.click(screen.getByRole("button", { name: "Работа" }));
   await screen.findByTestId("preview-code");
   return result;
 }
@@ -266,6 +267,7 @@ describe("App Sandpack synchronization", () => {
           <App />
         </TooltipProvider>,
       );
+      fireEvent.click(screen.getByRole("button", { name: "Работа" }));
       const editor = await screen.findByRole(
         "textbox",
         {

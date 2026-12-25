@@ -21,6 +21,7 @@ const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
 const MAX_EVENT_CHUNK_BYTES: usize = 256 * 1024;
 const MAX_REDIRECTS: usize = 5;
 const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+const RESPONSE_HEADERS_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_IN_FLIGHT_EVENTS: usize = 4;
 const EVENT_ACK_TIMEOUT: Duration = Duration::from_secs(30);
 static NEXT_REMOTE_GENERATION: AtomicU64 = AtomicU64::new(1);
@@ -367,6 +368,61 @@ fn validate_request(
     Ok(method)
 }
 
+fn is_sensitive_credential_name(name: &str) -> bool {
+    let normalized = name
+        .chars()
+        .filter(|character| character.is_ascii_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect::<String>();
+    matches!(
+        normalized.as_str(),
+        "accesstoken"
+            | "apikey"
+            | "auth"
+            | "authorization"
+            | "clientsecret"
+            | "codeverifier"
+            | "credential"
+            | "key"
+            | "password"
+            | "privatekey"
+            | "refreshtoken"
+            | "secret"
+            | "secretkey"
+            | "sig"
+            | "signature"
+            | "token"
+            | "xapikey"
+            | "xamzcredential"
+            | "xamzsecuritytoken"
+            | "xamzsignature"
+    )
+}
+
+fn json_contains_credential_key(value: &serde_json::Value) -> bool {
+    match value {
+        serde_json::Value::Object(fields) => fields.iter().any(|(name, value)| {
+            is_sensitive_credential_name(name) || json_contains_credential_key(value)
+        }),
+        serde_json::Value::Array(values) => values.iter().any(json_contains_credential_key),
+        _ => false,
+    }
+}
+
+fn request_body_carries_credentials(body: &[u8]) -> bool {
+    if let Ok(value) = serde_json::from_slice::<serde_json::Value>(body) {
+        return json_contains_credential_key(&value);
+    }
+    let Ok(body) = std::str::from_utf8(body) else {
+        return false;
+    };
+    let mut form = reqwest::Url::parse("http://localhost")
+        .expect("static form parser URL must be valid");
+    form.set_query(Some(body));
+    form.query_pairs()
+        .any(|(name, _)| is_sensitive_credential_name(&name) || name.eq_ignore_ascii_case("key"))
+}
+
 fn request_carries_credentials(headers: &HashMap<String, String>, body: Option<&[u8]>) -> bool {
     if headers.keys().any(|name| {
         !CREDENTIAL_FREE_REQUEST_HEADERS
@@ -375,25 +431,48 @@ fn request_carries_credentials(headers: &HashMap<String, String>, body: Option<&
     }) {
         return true;
     }
-    let Some(body) = body else {
-        return false;
-    };
-    let body = String::from_utf8_lossy(body).to_ascii_lowercase();
-    [
-        "client_secret",
-        "clientsecret",
+    body.is_some_and(request_body_carries_credentials)
+}
+
+fn url_query_carries_credentials(url: &reqwest::Url) -> bool {
+    const SENSITIVE_QUERY_KEYS: &[&str] = &[
         "access_token",
-        "accesstoken",
-        "refresh_token",
-        "refreshtoken",
-        "code_verifier",
-        "codeverifier",
-        "password",
         "api_key",
         "apikey",
-    ]
-    .iter()
-    .any(|marker| body.contains(marker))
+        "auth",
+        "authorization",
+        "client_secret",
+        "code_verifier",
+        "credential",
+        "key",
+        "password",
+        "private_key",
+        "refresh_token",
+        "secret",
+        "secret_key",
+        "sig",
+        "signature",
+        "token",
+        "x_api_key",
+        "x_amz_credential",
+        "x_amz_security_token",
+        "x_amz_signature",
+    ];
+
+    url.query_pairs().any(|(name, _)| {
+        let normalized = name
+            .chars()
+            .filter(|character| character.is_ascii_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect::<String>();
+        SENSITIVE_QUERY_KEYS.iter().any(|key| {
+            let normalized_key = key
+                .chars()
+                .filter(|character| character.is_ascii_alphanumeric())
+                .collect::<String>();
+            normalized == normalized_key
+        })
+    })
 }
 
 fn classify_reqwest_error(error: &reqwest::Error) -> String {
@@ -584,7 +663,8 @@ pub async fn mcp_remote_connect(
             expected_epoch,
             origin: &origin,
             insecure_http: url.scheme() == "http",
-            request_has_credentials: request_carries_credentials(&headers, body.as_deref()),
+            request_has_credentials: request_carries_credentials(&headers, body.as_deref())
+                || url_query_carries_credentials(&url),
         },
         flow.clone(),
     )?;
@@ -611,8 +691,8 @@ pub async fn mcp_remote_connect(
             request = request.body(body);
         }
 
-        match request.send().await {
-            Ok(response) => {
+        match tokio::time::timeout(RESPONSE_HEADERS_TIMEOUT, request.send()).await {
+            Ok(Ok(response)) => {
                 let status = response.status().as_u16();
                 let headers = response_headers(&response);
                 let _ = app.emit(&event_name, McpRemotePayload::Connected { status, headers });
@@ -641,11 +721,19 @@ pub async fn mcp_remote_connect(
                     }
                 }
             }
-            Err(error) => {
+            Ok(Err(error)) => {
                 let _ = app.emit(
                     &event_name,
                     McpRemotePayload::Error {
                         message: classify_reqwest_error(&error),
+                    },
+                );
+            }
+            Err(_) => {
+                let _ = app.emit(
+                    &event_name,
+                    McpRemotePayload::Error {
+                        message: "MCP remote response headers timed out".to_string(),
                     },
                 );
             }
@@ -784,9 +872,37 @@ mod tests {
             br#"{"clientSecret":"secret"}"#.as_slice(),
             br#"{"password":"secret"}"#.as_slice(),
             br#"{"apiKey":"secret"}"#.as_slice(),
+            br#"{"nested":{"authorization":"Bearer secret"}}"#.as_slice(),
+            br#"{"token":"secret"}"#.as_slice(),
+            br#"{"key":"secret"}"#.as_slice(),
+            br#"{"x-api-key":"secret"}"#.as_slice(),
         ] {
             assert!(request_carries_credentials(&safe, Some(body)));
         }
+        assert!(!request_carries_credentials(
+            &safe,
+            Some(br#"{"prompt":"Explain what an access token is"}"#),
+        ));
+    }
+
+    #[test]
+    fn loopback_http_rejects_credentials_in_url_query() {
+        let credential_url = reqwest::Url::parse(
+            "http://127.0.0.1:8787/mcp?access%5Ftoken=secret",
+        )
+        .unwrap();
+        assert!(url_query_carries_credentials(&credential_url));
+
+        let safe_url =
+            reqwest::Url::parse("http://127.0.0.1:8787/mcp?mode=stream").unwrap();
+        assert!(!url_query_carries_credentials(&safe_url));
+
+        let normalized_key_url =
+            reqwest::Url::parse("http://127.0.0.1:8787/mcp?clientSecret=secret").unwrap();
+        assert!(url_query_carries_credentials(&normalized_key_url));
+        let api_key_url =
+            reqwest::Url::parse("http://127.0.0.1:8787/mcp?x-api-key=secret").unwrap();
+        assert!(url_query_carries_credentials(&api_key_url));
     }
 
     #[test]

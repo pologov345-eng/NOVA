@@ -1,5 +1,6 @@
 import type { ToolSet } from "ai";
 import { prepareScreenshot } from "../../images/screenshot";
+import { aggregateModelUsage, type ModelUsageTotals } from "../../ai/model-usage";
 import { createOpenAIGenerator } from "../../ai/client";
 import type {
   GenerationBackend,
@@ -43,6 +44,7 @@ export interface IsolatedDesignReviewEvents {
   onRetry?: (attempt: number, maxAttempts: number, error: Error) => void;
   onToolCall?: (name: string) => void;
   onReport?: (report: DesignReviewReport) => void;
+  onUsage?: (usage: ModelUsageTotals) => void;
 }
 
 export interface IsolatedDesignReviewOptions {
@@ -216,32 +218,16 @@ export function createIsolatedDesignReviewSession(
   return {
     backend,
     run: async () => {
-      const attachments = await screenshotAttachments(
-        options.conversationId,
-        options.screenshots,
-        preparation.signal,
-      );
-      preparation.signal.throwIfAborted();
-      const firstResult = await backend.generate(
-        DESIGN_REVIEW_REQUEST,
-        attachments,
-      );
-      if (!sameFiles(initialFiles, backend.getFiles())) {
-        backend.setFiles(initialFiles);
-        throw new Error(
-          "Design Review attempted to change project files; all changes were discarded.",
+      try {
+        const attachments = await screenshotAttachments(
+          options.conversationId,
+          options.screenshots,
+          preparation.signal,
         );
-      }
-      if (!acceptedReport) {
-        const textReport = parseDesignReviewReportText(firstResult.text);
-        if (textReport) acceptReport(textReport);
-      }
-      if (!acceptedReport && !firstResult.aborted) {
-        // The analysis already exists in this isolated conversation. Give a
-        // compatible provider one bounded, submit-only protocol repair turn.
-        backend.setTools(customTools);
-        const repairResult = await backend.generate(
-          DESIGN_REVIEW_PROTOCOL_REPAIR_REQUEST,
+        preparation.signal.throwIfAborted();
+        const firstResult = await backend.generate(
+          DESIGN_REVIEW_REQUEST,
+          attachments,
         );
         if (!sameFiles(initialFiles, backend.getFiles())) {
           backend.setFiles(initialFiles);
@@ -250,16 +236,41 @@ export function createIsolatedDesignReviewSession(
           );
         }
         if (!acceptedReport) {
-          const textReport = parseDesignReviewReportText(repairResult.text);
+          const textReport = parseDesignReviewReportText(firstResult.text);
           if (textReport) acceptReport(textReport);
         }
+        if (!acceptedReport && !firstResult.aborted) {
+          // The analysis already exists in this isolated conversation. Give a
+          // compatible provider one bounded, submit-only protocol repair turn.
+          backend.setTools(customTools);
+          const repairResult = await backend.generate(
+            DESIGN_REVIEW_PROTOCOL_REPAIR_REQUEST,
+          );
+          if (!sameFiles(initialFiles, backend.getFiles())) {
+            backend.setFiles(initialFiles);
+            throw new Error(
+              "Design Review attempted to change project files; all changes were discarded.",
+            );
+          }
+          if (!acceptedReport) {
+            const textReport = parseDesignReviewReportText(repairResult.text);
+            if (textReport) acceptReport(textReport);
+          }
+        }
+        if (!acceptedReport) {
+          throw new Error(
+            `The ${providerRef(options.provider)} model did not submit a structured Design Review report.`,
+          );
+        }
+        return acceptedReport;
+      } finally {
+        try {
+          const usage = aggregateModelUsage(backend.getMessages());
+          if (usage.requests > 0) options.events?.onUsage?.(usage);
+        } catch {
+          // Diagnostic usage must never change the Review result.
+        }
       }
-      if (!acceptedReport) {
-        throw new Error(
-          `The ${providerRef(options.provider)} model did not submit a structured Design Review report.`,
-        );
-      }
-      return acceptedReport;
     },
   };
 }

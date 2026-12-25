@@ -53,14 +53,52 @@ export const en: typeof zh = {
       modelRequired: "Model name is required.",
       modelInvalid: "Model name is invalid or too long.",
     },
-    apiKey: { hint: "Your API key will be saved in local browser settings" },
+    apiKey: {
+      label: "API Key",
+      hint: "The key is saved using the storage method described below.",
+      localOptionalSuffix: "(optional for local servers)",
+      localHint: "Local LM Studio or Ollama usually does not need a key. Enter a key for remote providers.",
+    },
     apiType: {
       label: "API Type",
       hint: "Select the API provider type",
+      openaiCompatible: "OpenAI Compatible",
+      openai: "OpenAI",
+      anthropic: "Anthropic",
+      google: "Google Gemini",
     },
     apiBaseUrl: {
+      label: "API Base URL",
       hint: "API base URL",
       preview: "Preview",
+    },
+    apiProfiles: {
+      presetLabel: "Provider preset",
+      selectProvider: "Choose a provider",
+      customProvider: "Custom API — enter address manually",
+      presetHint: "Choose a ready-made address or enter any compatible API below. For Cloudflare, replace YOUR_ACCOUNT_ID with your account ID.",
+      savedConnections: "Saved connections",
+      selectSaved: "Choose a saved connection",
+      profileNamePlaceholder: "Name, for example “My server”",
+      profileNameLabel: "Connection name",
+      saveProfile: "Save connection",
+      removeProfile: "Remove connection",
+      storageBrowserHint: "In browser mode, keys are kept in local browser data, not in macOS Keychain. Do not use a shared browser profile.",
+      storageDesktopHint: "API keys are stored in the operating system credential store (macOS Keychain on Mac). The app still uses the key when sending API requests.",
+      storageCheckingHint: "Checking access to the operating system credential store…",
+      storageUnavailableHint: "The operating system credential store is unavailable. To avoid losing access, API keys may remain in the app’s local settings and will not be protected by the OS keychain. Check Keychain access and restart NOVA.",
+      modelErrors: {
+        unauthorized: "The API key was rejected. Check the key and provider.",
+        forbidden: "The provider denied access. Check account permissions and API access.",
+        notFound: "The model-list endpoint was not found. Check the API address and API type.",
+        rateLimited: "The provider rate limit was reached. Wait a little and try again.",
+        server: "The provider is temporarily unavailable. Try again later.",
+        timeout: "The provider did not respond in time. Check the connection and try again.",
+        tooLarge: "The provider returned an unexpectedly large model list.",
+        invalidResponse: "The provider returned an unreadable model list.",
+        network: "Could not reach the provider. Check the internet connection and API address.",
+        generic: "Could not load models. Check the provider settings and try again.",
+      },
     },
     model: {
       label: "Model Name",
@@ -77,6 +115,7 @@ export const en: typeof zh = {
     },
     localCli: {
       provider: "CLI provider",
+      securityNotice: "NOVA does not sandbox local CLIs. They run under your OS account and may access its files and network resources. The CLI may apply its own restrictions; only select CLIs you trust.",
       scanning: "Detecting local CLI…",
       ready: "Installed and ready",
       verificationRequired:
@@ -159,6 +198,66 @@ export const en: typeof zh = {
       builtinDesc:
         "Uses the model provider's built-in search tool. No extra API key is needed. API mode uses Jina Reader; compatible local CLIs use their native search. Pi has no native web search, so choose Tavily, Firecrawl, Exa, or Disabled before starting a Pi turn.",
     },
+    webSearchGuide: {
+      introTitle: "Web search",
+      intro: "Find current information, documentation, prices and source pages. This is separate from the AI model provider.",
+      options: {
+        disabled: "Disabled",
+        builtin: "Model Built-in",
+        tavily: "Tavily — AI Search",
+        firecrawl: "Firecrawl — Search and read websites",
+        exa: "Exa — Semantic Search",
+      },
+      guides: {
+        disabled: {
+          title: "Search is off",
+          detail: "NOVA uses the connected model and project files. It does not look up fresh web pages.",
+          key: "No search key is needed.",
+        },
+        builtin: {
+          title: "Built-in model search",
+          detail: "Search is performed by your connected AI provider. Useful for current events and general reference questions.",
+          key: "Usually no separate search key is required. Availability depends on the provider and model.",
+        },
+        tavily: {
+          title: "Tavily — search for AI agents",
+          detail: "Useful for research: returns relevant web pages and short extracts that NOVA can analyze.",
+          key: "Requires a separate Tavily API key.",
+        },
+        firecrawl: {
+          title: "Firecrawl — search and read websites",
+          detail: "Finds a page and extracts its content for further analysis.",
+          key: "A separate key is optional for the limited free allowance; paid usage may consume service credits.",
+        },
+        exa: {
+          title: "Exa — semantic search",
+          detail: "Finds research, articles and technical material by meaning, even when exact wording is unknown.",
+          key: "Requires a separate Exa API key.",
+        },
+      },
+      keyLabels: {
+        tavily: "Tavily API Key",
+        firecrawl: "Firecrawl API Key",
+        exa: "Exa API Key",
+      },
+      links: {
+        tavily: "Tavily dashboard and API keys",
+        firecrawl: "Firecrawl dashboard and API keys",
+        exa: "Exa dashboard and API keys",
+      },
+    },
+    assetSearchGuide: {
+      introTitle: "Image search",
+      intro: "Find photos and visual assets for websites. This is separate from web research and is optional.",
+      keyLabels: {
+        pixabay: "Pixabay API Key",
+        unsplash: "Unsplash API Key",
+      },
+      links: {
+        pixabay: "Pixabay API documentation",
+        unsplash: "Unsplash developer dashboard",
+      },
+    },
     tavilyKey: {
       hint: "Optional. Enables web search and web reading after configuration",
     },
@@ -229,6 +328,16 @@ export const en: typeof zh = {
       hint: "When enabled, AI can delete, move, or replace ProjectFiles without asking. Plan, Skill, Design contract, MCP, registry-origin, sensitive-path, and Local CLI native sandbox checks still apply.",
       stopFirst: "Stop the current task before changing full permissions.",
     },
+    permissionProfile: {
+      label: "Permission profile",
+      task: "By task",
+      readOnly: "Read only",
+      trustedWork: "Work mode",
+      taskHint: "Follow the request: inspection and analysis stay read-only; explicit change requests can edit the project.",
+      readOnlyHint: "Always blocks project file changes, command execution, and package installation.",
+      trustedWorkHint: "Still honors read-only requests, but skips extra prompts for destructive project-file operations. Other safety checks remain active.",
+      stopFirst: "Stop the current task before changing the permission profile.",
+    },
     reverseProxy: {
       label: "Reverse Proxy",
       on: "Enabled",
@@ -244,6 +353,13 @@ export const en: typeof zh = {
     },
     storage: {
       label: "Storage Governance",
+      workspaceTitle: "Project workspace folder",
+      workspaceNotSelected: "No folder selected",
+      workspaceDesktopOnly: "Choose a folder in the NOVA desktop app.",
+      workspaceChoose: "Choose folder",
+      workspaceLoading: "Loading…",
+      workspaceNotice: "This currently saves the folder location only. Existing projects and browser data are not moved.",
+      workspaceError: "Workspace error",
       total: "Estimated usage",
       conversations: "Conversations",
       snapshots: "Snapshots",
@@ -286,11 +402,20 @@ export const en: typeof zh = {
   permissionActivity: {
     title: "Permission activity",
     open: "View permission activity",
-    description:
-      "Shows only redacted permission decisions from the current conversation.",
+    description: "Shows redacted permission decisions for this conversation.",
+    allDescription: "The latest redacted permission decisions across NOVA conversations, including active project grants.",
     empty: "No permission activity in this conversation.",
-    activeGrants: "Active session grants",
-    noActiveGrants: "There are no active session grants.",
+    emptyAll: "No permission activity has been recorded in NOVA yet.",
+    activeGrants: "Active project grants",
+    noActiveGrants: "There are no active project grants.",
+    coveredTitle: "Actions that require approval",
+    coveredDescription: "Deleting or moving project files, and replacing the entire project, are checked by the project permission broker.",
+    grantsTitle: "What an approval covers",
+    grantsDescription: "Approve once or for this session: specific paths, a folder and its descendants, or that operation across the project. Grants can be revoked.",
+    boundaryTitle: "Protection boundary.",
+    boundaryDescription: "This controls project operations; it is not a full macOS sandbox. Local CLI tools run with the permissions of your user account.",
+    recordsDescription: "The latest 200 events. Secrets are redacted; the journal is stored locally in the NOVA profile.",
+    recordsCount: "{count} records",
     revoke: "Revoke",
     scopes: {
       exact: "Specific paths",
@@ -408,6 +533,30 @@ export const en: typeof zh = {
     },
     autoQaActivity: "Automatic QA activity",
     autoDesignFixActivity: "Automatic Design repair",
+    providerRoute: {
+      latest: "Selected model",
+      history: "Earlier model selections ({count})",
+      switchedAfter: "switched after",
+      operations: {
+        generate: "Request",
+        retry: "Retry",
+        continue: "Continue",
+      },
+      methods: {
+        automatic: "NOVA auto-selection",
+        fallback: "saved model",
+        manual: "manual mode",
+      },
+      reasons: {
+        authentication: "authentication failed",
+        catalogueUnavailable: "model catalogue unavailable",
+        noCompatibleModel: "no compatible model",
+        network: "network failure",
+        rateLimit: "rate limit",
+        server: "server failure",
+        cooldown: "temporary cooldown",
+      },
+    },
     automaticRetryUnavailable:
       "Automatic background work cannot be resumed with Retry because its limited authority has ended. Send a new request or run the review again.",
     uploadImage: "Upload image",
@@ -751,7 +900,7 @@ export const en: typeof zh = {
     toolsSummary: "{enabled} of {total} tools enabled",
     plaintextWarningTitle: "Credential storage",
     plaintextWarning:
-      "Headers, tokens, and client secrets are stored in local app data, not a system credential vault. Save them only on a trusted device.",
+      "On desktop, MCP headers, tokens, and client secrets are stored in the macOS Keychain. If Keychain is unavailable, NOVA keeps a recovery copy in local app data. The browser version uses local app storage.",
     webPlatformHint:
       "The web app supports Streamable HTTP and explicit SSE, subject to browser CORS, HTTPS, and mixed-content rules.",
     desktopPlatformHint:
@@ -764,6 +913,12 @@ export const en: typeof zh = {
       all: "All",
       ready: "Ready",
       attention: "Needs attention",
+      githubPreset: "Connect GitHub",
+      githubPresetHint: "Use GitHub's official hosted MCP server. No local server installation.",
+      githubToken: "GitHub personal access token",
+      githubTokenPlaceholder: "Paste a fine-grained token",
+      githubTokenHint: "Use a fine-grained token and grant only the repository permissions you need.",
+      githubCreateToken: "Create token on GitHub",
       remote: "Remote",
       stdio: "Stdio",
     },
@@ -810,6 +965,12 @@ export const en: typeof zh = {
         "The web app uses a same-origin callback; desktop uses a one-time local callback. Authorization failures do not change transport.",
     },
     editor: {
+      githubPreset: "Connect GitHub",
+      githubPresetHint: "Official hosted GitHub MCP server. No local installation is required.",
+      githubToken: "GitHub personal access token",
+      githubTokenPlaceholder: "Paste a fine-grained token",
+      githubTokenHint: "Create a fine-grained token and grant only the repository permissions you need.",
+      githubCreateToken: "Create token on GitHub",
       addTitle: "Add MCP server",
       editTitle: "Edit {name}",
       description:
@@ -835,6 +996,7 @@ export const en: typeof zh = {
       envPlaceholder: '{\n  "API_TOKEN": "..."\n}',
       stdioHint:
         "The command runs directly without a shell. Enter one argument per line; environment variables are passed only to this server process.",
+      stdioSecurityNotice: "NOVA does not sandbox local MCP server processes. They run under your OS account and may access its files and network resources. Only launch servers you trust.",
       invalidJson:
         "{field} must be a JSON object containing string values only.",
       required: "Enter {field}.",
@@ -944,6 +1106,7 @@ export const en: typeof zh = {
     },
   },
   message: {
+    toolCheckpoint: "Tool action checkpoint",
     designTasksPending:
       "Work remains for: {tasks}. Continue after supplying a concrete target or resolving the reported blocker.",
     withdraw: "Withdraw",
@@ -1223,9 +1386,9 @@ export const en: typeof zh = {
     exportFailed: "Could not export the screenshot. Try again.",
   },
   annotation: {
-    title: "Annotate preview",
-    viewport: "Current viewport",
-    fullPage: "Full page",
+    title: "Mark what to change",
+    viewport: "Current screen",
+    fullPage: "Entire page",
     tools: "Annotation tools",
     drawingTools: "Drawing tools",
     strokeStyle: "Stroke style",
@@ -1243,9 +1406,12 @@ export const en: typeof zh = {
       purple: "Purple",
       black: "Black",
       white: "White",
+      lightGray: "Light gray",
+      gray: "Gray",
+      darkGray: "Dark gray",
     },
     canvas: "Draw on the preview image",
-    hint: "This is a frozen image. Add marks or select an area, then attach it to your message.",
+    hint: "Use an arrow, frame, or text note to show what should move, resize, change, or be removed. Attach the marked image to your message and NOVA will use it as edit instructions.",
     capture: "Capturing the current preview…",
     attaching: "Adding image…",
     unavailable: "Annotation requires a supported, visible preview.",

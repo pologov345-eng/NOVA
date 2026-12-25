@@ -6,18 +6,34 @@ import {
 import { CANCELLED_TOOL_OUTPUT_KIND } from "../run-guard";
 import { sanitizeToolExecutionOutputForHistory } from "../../utils/message-security";
 import type { ToolSet } from "ai";
-import { WebAppGenerator } from "../generator";
+import { isProviderRequestFailure, WebAppGenerator } from "../generator";
+import { aggregateModelUsage } from "../model-usage";
+import { classifyGenerationError } from "../generation-error";
 import type {
   DispatchSubagentResult,
   GeneratorEvents,
   GenerationBackend,
   GeneratorOptions,
   ProjectFiles,
+  GenerateResult,
 } from "../generator-types";
 import type { LocalToolAnnotations } from "../../local-agent/types";
 import { BUILTIN_TOOLS, BUILTIN_WRITE_TOOL_NAMES } from "../tools-schema";
 import type { ApiType } from "../provider";
 import { useSubagentStore } from "../../../store/subagent";
+import { useModelUsageLedgerStore, waitForModelUsageLedgerHydration } from "../../../store/model-usage-ledger";
+import { useTaskJournalStore, waitForTaskJournalHydration } from "../../../store/task-journal";
+import {
+  recordProviderConnectionFailure,
+  recordProviderConnectionSuccess,
+  selectProviderForTask,
+} from "../provider-router";
+import { shouldAttemptAutomaticProviderFailover } from "../provider-failover";
+import type {
+  ApiProviderConnection,
+  ProviderConnectionFailureKind,
+  ProviderRouterSettings,
+} from "../provider-router";
 import { filterToolSet } from "../../tools/tool-set-utils";
 import type { SkillActiveContext } from "../../skills/active-context";
 import { SUBAGENT_BUILTIN_TOOL_NAMES, getSubagentByName } from "./registry";
@@ -46,6 +62,9 @@ export interface RunSubagentOpts {
   toolCallId: string;
   conversationId?: string;
   parentApiConfig: ParentApiConfig;
+  resolveApiKey?: GeneratorOptions["resolveApiKey"];
+  /** Current saved connections; lets each child choose a model for its own task. */
+  providerRouterSettings?: ProviderRouterSettings;
   parentCustomToolSet: ToolSet;
   parentCombinedToolHandler: NonNullable<GeneratorOptions["customToolHandler"]>;
   parentCustomSystemPrompt: string;
@@ -61,6 +80,8 @@ export interface RunSubagentOpts {
 
 export interface CreateDispatcherOpts {
   getApiConfig: () => ParentApiConfig;
+  getResolveApiKey?: () => GeneratorOptions["resolveApiKey"];
+  getProviderRouterSettings?: () => ProviderRouterSettings;
   getCustomToolSet: () => ToolSet;
   getCombinedToolHandler: () => NonNullable<
     GeneratorOptions["customToolHandler"]
@@ -176,7 +197,23 @@ export async function runSubagent(
     return { text: JSON.stringify(failure) };
   }
 
+  await waitForTaskJournalHydration();
   const runId = store.init(opts.toolCallId, def.name, checkedTask.task);
+  const journalTaskId = opts.conversationId
+    ? `${opts.conversationId}:subagent:${runId}`
+    : undefined;
+  if (journalTaskId) {
+    useTaskJournalStore.getState().startTask({
+      id: journalTaskId,
+      conversationId: opts.conversationId!,
+      kind: "subagent",
+      label: def.name,
+      externalId: opts.toolCallId,
+    });
+  }
+  const finishJournal = (status: "completed" | "failed" | "aborted" | "needs_attention") => {
+    if (journalTaskId) useTaskJournalStore.getState().finishTask(journalTaskId, status);
+  };
   const startedAt = Date.now();
 
   let settled = false;
@@ -225,6 +262,7 @@ export async function runSubagent(
 
   if (opts.signal.aborted) {
     settleLiveProgress();
+    finishJournal("aborted");
     store.markStatus(opts.toolCallId, "aborted", "Aborted before start", runId);
     const aborted: SubagentToolResult = {
       ok: false,
@@ -253,17 +291,84 @@ export async function runSubagent(
     opts.parentCombinedToolHandler,
     whitelist,
   );
-  const apiConfig = resolveApiConfig(opts.parentApiConfig, def.modelOverride);
+  let apiConfig = resolveApiConfig(opts.parentApiConfig, def.modelOverride);
+  let resolveApiKey = opts.resolveApiKey;
+  let selectedProviderConnection: ApiProviderConnection | undefined;
+
+  // A role-pinned model override is deliberate and remains authoritative.
+  // Otherwise route the child task independently using the same connected
+  // providers as the parent chat (research and coding may need different models).
+  if (!def.modelOverride && opts.providerRouterSettings) {
+    try {
+      const route = await selectProviderForTask({
+        settings: opts.providerRouterSettings,
+        prompt: `${def.name}\n${checkedTask.task}`,
+        signal: opts.signal,
+      });
+      opts.signal.throwIfAborted();
+      if (route) {
+        selectedProviderConnection = route.connection;
+        apiConfig = {
+          apiType: route.connection.apiType,
+          apiBaseUrl: route.connection.apiBaseUrl,
+          apiKey: route.connection.apiKey,
+          model: route.model,
+        };
+        resolveApiKey =
+          route.connection.authMode === "kiloOAuth"
+            ? async () => (await import("../kilo-oauth")).getKiloOAuthAccessToken()
+            : undefined;
+      }
+    } catch (error) {
+      const isAbort =
+        (error as { name?: string })?.name === "AbortError" || opts.signal.aborted;
+      const message =
+        (error as { message?: string })?.message ?? "Provider routing failed";
+      settleLiveProgress();
+      finishJournal(isAbort ? "aborted" : "failed");
+      store.markStatus(
+        opts.toolCallId,
+        isAbort ? "aborted" : "failed",
+        isAbort ? undefined : message,
+        runId,
+      );
+      const failure: SubagentToolResult = {
+        ok: false,
+        subagent: def.name,
+        task: checkedTask.task,
+        status: isAbort ? "aborted" : "failed",
+        text: "",
+        events: [],
+        durationMs: Date.now() - startedAt,
+        error: isAbort ? "Aborted" : truncateSubagentText(message, SUBAGENT_LIMITS.maxErrorChars),
+      };
+      return { text: JSON.stringify(failure) };
+    }
+  }
 
   const effectiveSystemPrompt = buildSubagentSystemPrompt(
     def.systemPrompt,
     opts.parentCustomSystemPrompt,
     opts.parentForcedSkillsPrompt,
   );
+  // A child request is replayable only until it exposes text, calls a tool,
+  // invokes a provider-owned tool, or changes the delegated project files.
+  let hasObservableOutput = false;
 
   const events: GeneratorEvents = {
+    onModelResolved: () => {
+      if (isCurrentRun()) {
+        hasObservableOutput = true;
+        if (journalTaskId) {
+          useTaskJournalStore.getState().setPhase(journalTaskId, "executing");
+          useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "model_selected" });
+        }
+      }
+    },
     onText: (delta) => {
       if (!isCurrentRun()) return;
+      hasObservableOutput = true;
+      if (journalTaskId) useTaskJournalStore.getState().setPhase(journalTaskId, "executing");
       const last = pendingUpdates.at(-1);
       if (last?.kind === "text") last.text += delta;
       else pendingUpdates.push({ kind: "text", text: delta });
@@ -271,17 +376,30 @@ export async function runSubagent(
     },
     onThinking: (delta) => {
       if (!isCurrentRun()) return;
+      hasObservableOutput = true;
+      if (journalTaskId) useTaskJournalStore.getState().setPhase(journalTaskId, "executing");
       const last = pendingUpdates.at(-1);
       if (last?.kind === "thinking") last.text += delta;
       else pendingUpdates.push({ kind: "thinking", text: delta });
       scheduleFlush();
     },
+    onProviderToolCall: () => {
+      if (isCurrentRun()) hasObservableOutput = true;
+    },
     onToolCall: (name, innerId) => {
       if (!isCurrentRun()) return;
+      hasObservableOutput = true;
       flushPending();
       useSubagentStore
         .getState()
         .addToolCall(opts.toolCallId, name, innerId, runId);
+      if (journalTaskId) {
+        useTaskJournalStore.getState().setPhase(journalTaskId, "executing");
+        useTaskJournalStore.getState().recordEvent(journalTaskId, {
+          kind: "tool_started",
+          toolName: name,
+        });
+      }
     },
     onRetry: (attempt, maxAttempts, error) => {
       if (!isCurrentRun()) return;
@@ -295,6 +413,7 @@ export async function runSubagent(
           error.message,
           runId,
         );
+      if (journalTaskId) useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "retry" });
     },
     onLocalCliStatus: (status) => {
       if (!isCurrentRun()) return;
@@ -318,6 +437,7 @@ export async function runSubagent(
     },
     onToolResult: (name, args, result, innerId, output) => {
       if (!isCurrentRun()) return;
+      hasObservableOutput = true;
       flushPending();
       const safeOutput = sanitizeToolExecutionOutputForHistory(
         name,
@@ -342,6 +462,32 @@ export async function runSubagent(
             : undefined,
           runId,
         );
+      if (journalTaskId) {
+        useTaskJournalStore.getState().recordEvent(journalTaskId, {
+          kind: "tool_completed",
+          toolName: name,
+          success: output?.isError !== true,
+        });
+        useTaskJournalStore.getState().setPhase(journalTaskId, "executing");
+      }
+    },
+    onFileChange: () => {
+      if (isCurrentRun()) {
+        hasObservableOutput = true;
+        if (journalTaskId) useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "project_changed" });
+      }
+    },
+    onTemplateChange: () => {
+      if (isCurrentRun()) {
+        hasObservableOutput = true;
+        if (journalTaskId) useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "project_changed" });
+      }
+    },
+    onDependenciesChange: () => {
+      if (isCurrentRun()) {
+        hasObservableOutput = true;
+        if (journalTaskId) useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "project_changed" });
+      }
     },
     onError: () => {
       // Caught by outer try/catch.
@@ -354,6 +500,7 @@ export async function runSubagent(
     apiBaseUrl: apiConfig.apiBaseUrl,
     apiKey: apiConfig.apiKey,
     model: apiConfig.model,
+    resolveApiKey,
     systemPrompt: effectiveSystemPrompt,
     initialFiles: opts.files,
     maxIterations: def.maxIterations,
@@ -388,8 +535,11 @@ export async function runSubagent(
   };
 
   let inner: GenerationBackend | undefined;
+  let usageMessages: GenerateResult["messages"] | undefined;
+  let providerFailureAlreadyRecorded = false;
   const onAbort = () => {
     settleLiveProgress();
+    finishJournal("aborted");
     useSubagentStore
       .getState()
       .markStatus(opts.toolCallId, "aborted", undefined, runId);
@@ -406,11 +556,93 @@ export async function runSubagent(
       : new WebAppGenerator(generatorOptions, events);
     if (opts.signal.aborted) inner.abort();
     opts.signal.throwIfAborted();
-    const innerResult = await inner.generate(
+    const generationPrompt =
       policy === "scopedWrite"
         ? `${checkedTask.task}\n\nYour exclusive writePaths: ${JSON.stringify(opts.writePaths)}`
-        : checkedTask.task,
-    );
+        : checkedTask.task;
+    let innerResult: GenerateResult;
+    try {
+      innerResult = await inner.generate(generationPrompt);
+      usageMessages = innerResult.messages;
+    } catch (requestError) {
+      const failedConnection = selectedProviderConnection;
+      const failure = isProviderRequestFailure(requestError)
+        ? classifyGenerationError(requestError)
+        : null;
+      let failureKind: ProviderConnectionFailureKind | null = null;
+      if (failure?.kind === "auth") failureKind = "auth";
+      else if (failure?.kind === "network" || failure?.status === 408) failureKind = "network";
+      else if (failure?.status === 429) failureKind = "rate_limit";
+      else if ((failure?.status ?? 0) >= 500) failureKind = "server";
+
+      if (failedConnection && failureKind) {
+        recordProviderConnectionFailure(failedConnection, failureKind);
+        providerFailureAlreadyRecorded = true;
+      }
+
+      const routerSettings = opts.providerRouterSettings;
+      if (
+        !failedConnection ||
+        !routerSettings ||
+        !shouldAttemptAutomaticProviderFailover({
+          runtime: routerSettings.runtime,
+          modelSelectionMode: routerSettings.modelSelectionMode,
+          failureKind,
+          hasObservableOutput,
+          isInternalRun: false,
+        })
+      ) {
+        throw requestError;
+      }
+
+      let fallbackRoute;
+      try {
+        fallbackRoute = await selectProviderForTask({
+          settings: routerSettings,
+          prompt: `${def.name}\n${checkedTask.task}`,
+          signal: opts.signal,
+        });
+        opts.signal.throwIfAborted();
+      } catch (routingError) {
+        if (
+          opts.signal.aborted ||
+          (routingError as { name?: string })?.name === "AbortError"
+        ) {
+          throw routingError;
+        }
+        // Keep the real provider request error when no eligible backup exists.
+        throw requestError;
+      }
+
+      if (!fallbackRoute || fallbackRoute.connection.id === failedConnection.id) {
+        throw requestError;
+      }
+
+      selectedProviderConnection = fallbackRoute.connection;
+      providerFailureAlreadyRecorded = false;
+      generatorOptions.apiType = fallbackRoute.connection.apiType;
+      generatorOptions.apiBaseUrl = fallbackRoute.connection.apiBaseUrl;
+      generatorOptions.apiKey = fallbackRoute.connection.apiKey;
+      generatorOptions.model = fallbackRoute.model;
+      generatorOptions.resolveApiKey =
+        fallbackRoute.connection.authMode === "kiloOAuth"
+          ? async () => (await import("../kilo-oauth")).getKiloOAuthAccessToken()
+          : undefined;
+
+      inner = opts.createGenerator
+        ? await opts.createGenerator(generatorOptions, events)
+        : new WebAppGenerator(generatorOptions, events);
+      if (opts.signal.aborted) inner.abort();
+      opts.signal.throwIfAborted();
+      // The guard is deliberately not reset here: it was false at entry to
+      // failover and remains false because no externally visible work escaped.
+      innerResult = await inner.generate(generationPrompt);
+      usageMessages = innerResult.messages;
+    }
+    if (selectedProviderConnection && !innerResult.aborted) {
+      // A completed child request also proves the selected connection is healthy.
+      recordProviderConnectionSuccess(selectedProviderConnection);
+    }
     flushPending();
     const receivedText = opts.signal.aborted
       ? (currentProgress()?.text ?? "")
@@ -422,6 +654,7 @@ export async function runSubagent(
 
     if (innerResult.aborted || opts.signal.aborted) {
       settleLiveProgress();
+      finishJournal("aborted");
       useSubagentStore
         .getState()
         .markStatus(opts.toolCallId, "aborted", undefined, runId);
@@ -441,6 +674,9 @@ export async function runSubagent(
     const budgetError = innerResult.maxIterationsReached
       ? "The subagent reached its explicitly configured iteration limit before completing."
       : undefined;
+    if (budgetError) finishJournal("needs_attention");
+    else if (policy !== "scopedWrite") finishJournal("completed");
+    else if (journalTaskId) useTaskJournalStore.getState().setPhase(journalTaskId, "finalizing");
     const status = budgetError ? "failed" : "done";
     settleLiveProgress();
     if (policy === "readonly" || budgetError)
@@ -485,6 +721,7 @@ export async function runSubagent(
           useSubagentStore
             .getState()
             .markStatus(opts.toolCallId, status, error, runId);
+          finishJournal(status === "done" ? "completed" : status === "aborted" ? "aborted" : "failed");
           return JSON.stringify(result);
         },
       };
@@ -493,7 +730,23 @@ export async function runSubagent(
   } catch (err) {
     const isAbort =
       (err as { name?: string })?.name === "AbortError" || opts.signal.aborted;
+    if (
+      selectedProviderConnection &&
+      isProviderRequestFailure(err) &&
+      !providerFailureAlreadyRecorded
+    ) {
+      const failure = classifyGenerationError(err);
+      let failureKind: ProviderConnectionFailureKind | null = null;
+      if (failure.kind === "auth") failureKind = "auth";
+      else if (failure.kind === "network" || failure.status === 408) failureKind = "network";
+      else if (failure.status === 429) failureKind = "rate_limit";
+      else if ((failure.status ?? 0) >= 500) failureKind = "server";
+      if (failureKind) {
+        recordProviderConnectionFailure(selectedProviderConnection, failureKind);
+      }
+    }
     const status = isAbort ? "aborted" : "failed";
+    finishJournal(isAbort ? "aborted" : "failed");
     const message =
       (err as { message?: string })?.message ?? "Unknown subagent error";
     settleLiveProgress();
@@ -520,6 +773,22 @@ export async function runSubagent(
     };
     return { text: JSON.stringify(failure) };
   } finally {
+    try {
+      if (journalTaskId) {
+        const usage = aggregateModelUsage(
+          usageMessages ?? inner?.getMessages() ?? [],
+        );
+        if (usage.requests > 0) {
+          await waitForModelUsageLedgerHydration();
+          useModelUsageLedgerStore
+            .getState()
+            .recordSubagentUsage(journalTaskId, usage);
+          useTaskJournalStore.getState().recordUsage(journalTaskId, usage);
+        }
+      }
+    } catch {
+      // Usage is diagnostic telemetry and must never change a subagent outcome.
+    }
     settleLiveProgress();
     opts.signal.removeEventListener("abort", onAbort);
   }
@@ -548,6 +817,8 @@ export function createSubagentDispatcher(
       writePaths,
       authorizeWrite,
       parentApiConfig: opts.getApiConfig(),
+      resolveApiKey: opts.getResolveApiKey?.(),
+      providerRouterSettings: opts.getProviderRouterSettings?.(),
       parentCustomToolSet: opts.getCustomToolSet(),
       parentCombinedToolHandler: opts.getCombinedToolHandler(),
       parentCustomSystemPrompt: opts.getCustomSystemPrompt(),

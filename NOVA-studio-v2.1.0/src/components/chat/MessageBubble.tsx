@@ -29,6 +29,7 @@ import { useT } from "../../i18n";
 import { useInteractiveStore } from "../../store/interactive";
 import type {
   MergedMessage,
+  ProviderRouteHistoryEntry,
   TextBlock,
   ImageBlock,
   FileBlock,
@@ -142,6 +143,39 @@ export const MessageBubble = memo(function MessageBubble({
     const fileBlocks = message.blocks.filter(
       (b): b is FileBlock => b.type === "file",
     );
+    const providerRouteHistory = message.providerRouteHistory ?? [];
+    const formatProviderRouteHistoryEntry = (
+      entry: ProviderRouteHistoryEntry,
+    ) => {
+      const operation = t.chat.providerRoute.operations[entry.operation];
+      const method = t.chat.providerRoute.methods[entry.method];
+      const exclusions = entry.excludedProviders.map((excluded) => {
+        if (excluded.reason === "authentication") {
+          return `${excluded.providerName}: ${t.chat.providerRoute.reasons.authentication}`;
+        }
+        if (excluded.reason === "catalogue_unavailable") {
+          return `${excluded.providerName}: ${t.chat.providerRoute.reasons.catalogueUnavailable}`;
+        }
+        if (excluded.reason === "no_compatible_model") {
+          return `${excluded.providerName}: ${t.chat.providerRoute.reasons.noCompatibleModel}`;
+        }
+        const reason =
+          excluded.failureKind === "auth"
+            ? t.chat.providerRoute.reasons.authentication
+            : excluded.failureKind === "network"
+              ? t.chat.providerRoute.reasons.network
+              : excluded.failureKind === "rate_limit"
+                ? t.chat.providerRoute.reasons.rateLimit
+                : excluded.failureKind === "server"
+                  ? t.chat.providerRoute.reasons.server
+                  : t.chat.providerRoute.reasons.cooldown;
+        return `${excluded.providerName}: ${reason}`;
+      });
+      const base = `${operation}: ${entry.providerName} · ${entry.model} (${method})`;
+      return entry.selectionReason === "failover" && exclusions.length > 0
+        ? `${base} · ${t.chat.providerRoute.switchedAfter}: ${exclusions.join("; ")}`
+        : base;
+    };
 
     if (message.origin === "auto_qa" || message.origin === "design_auto_fix") {
       return (
@@ -210,6 +244,37 @@ export const MessageBubble = memo(function MessageBubble({
             />
           )}
         </div>
+        {providerRouteHistory.length > 0 && (
+          <div
+            role="note"
+            aria-label={t.chat.providerRoute.latest}
+            className="max-w-[80%] self-end px-1 text-[11px] text-muted-foreground"
+          >
+            <p>
+              {t.chat.providerRoute.latest}:{" "}
+              {formatProviderRouteHistoryEntry(
+                providerRouteHistory[providerRouteHistory.length - 1],
+              )}
+            </p>
+            {providerRouteHistory.length > 1 && (
+              <details className="mt-1">
+                <summary className="cursor-pointer select-none hover:text-foreground">
+                  {t.chat.providerRoute.history.replace(
+                    "{count}",
+                    String(providerRouteHistory.length - 1),
+                  )}
+                </summary>
+                <ol className="mt-1 space-y-1 pl-4">
+                  {providerRouteHistory.slice(0, -1).map((entry, index) => (
+                    <li key={`${entry.recordedAt}-${entry.operation}-${index}`}>
+                      {formatProviderRouteHistoryEntry(entry)}
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            )}
+          </div>
+        )}
         {statusLabel && (
           <p role="status" className="px-1 text-xs text-muted-foreground">
             {statusLabel}

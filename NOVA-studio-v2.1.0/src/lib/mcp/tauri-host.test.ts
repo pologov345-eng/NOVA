@@ -70,6 +70,43 @@ describe("desktop MCP fetch bridge", () => {
     );
   });
 
+  it("applies RequestInit overrides when the input is already a Request", async () => {
+    tauri.invoke.mockImplementation(async (command: string) => {
+      if (command === "mcp_remote_policy_epoch") return 8;
+      if (command === "mcp_remote_connect") {
+        tauri.listener?.({
+          payload: { type: "Connected", status: 204, headers: {} },
+        });
+        tauri.listener?.({ payload: { type: "Done" } });
+      }
+    });
+    const original = new Request("https://example.com/mcp", {
+      method: "POST",
+      headers: { "x-original": "discarded" },
+      body: "old-body",
+    });
+    const bridge = createTauriMcpFetch("server", ["https://example.com"]);
+
+    await bridge(original, {
+      method: "PUT",
+      headers: { "x-replacement": "kept" },
+      body: "new-body",
+    });
+
+    expect(tauri.invoke).toHaveBeenCalledWith(
+      "mcp_remote_connect",
+      expect.objectContaining({
+        method: "PUT",
+        headers: {
+          "x-replacement": "kept",
+          "content-type": "text/plain;charset=UTF-8",
+        },
+        body: Array.from(new TextEncoder().encode("new-body")),
+      }),
+    );
+    expect(original.bodyUsed).toBe(false);
+  });
+
   it("rejects an aborted request even when native code emits no response", async () => {
     const controller = new AbortController();
     controller.abort();

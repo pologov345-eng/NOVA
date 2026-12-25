@@ -20,6 +20,10 @@ export function AssetSearchTab({ form, setForm }: AssetSearchTabProps) {
   const t = useT();
   return (
     <>
+      <div className="nova-search-explainer">
+        <h3>{t.settings.assetSearchGuide.introTitle}</h3>
+        <p>{t.settings.assetSearchGuide.intro}</p>
+      </div>
       <div className="space-y-2">
         <Label htmlFor="assetEngine">
           <Images size={16} className="inline mr-1" />
@@ -50,7 +54,7 @@ export function AssetSearchTab({ form, setForm }: AssetSearchTabProps) {
         <div className="space-y-2">
           <Label htmlFor="pixabayApiKey">
             <Key size={16} className="inline mr-1" />
-            Pixabay API Key
+            {t.settings.assetSearchGuide.keyLabels.pixabay}
           </Label>
           <Input
             id="pixabayApiKey"
@@ -61,9 +65,8 @@ export function AssetSearchTab({ form, setForm }: AssetSearchTabProps) {
             }
             placeholder="..."
           />
-          <p className="text-xs text-muted-foreground">
-            {t.settings.pixabayKey.hint}
-          </p>
+          <p className="text-xs text-muted-foreground">{t.settings.pixabayKey.hint}</p>
+          <a className="nova-provider-link" href="https://pixabay.com/api/docs/" target="_blank" rel="noreferrer">{t.settings.assetSearchGuide.links.pixabay} ↗</a>
         </div>
       )}
 
@@ -71,7 +74,7 @@ export function AssetSearchTab({ form, setForm }: AssetSearchTabProps) {
         <div className="space-y-2">
           <Label htmlFor="unsplashApiKey">
             <Key size={16} className="inline mr-1" />
-            Unsplash API Key
+            {t.settings.assetSearchGuide.keyLabels.unsplash}
           </Label>
           <Input
             id="unsplashApiKey"
@@ -82,9 +85,8 @@ export function AssetSearchTab({ form, setForm }: AssetSearchTabProps) {
             }
             placeholder="..."
           />
-          <p className="text-xs text-muted-foreground">
-            {t.settings.unsplashKey.hint}
-          </p>
+          <p className="text-xs text-muted-foreground">{t.settings.unsplashKey.hint}</p>
+          <a className="nova-provider-link" href="https://unsplash.com/oauth/applications" target="_blank" rel="noreferrer">{t.settings.assetSearchGuide.links.unsplash} ↗</a>
         </div>
       )}
     </>

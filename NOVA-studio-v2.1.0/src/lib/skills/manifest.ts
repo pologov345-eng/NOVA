@@ -20,6 +20,12 @@ const SkillManifestEntrySchema = z
       .array(token.max(SKILL_IMPORT_LIMITS.maxTagChars))
       .max(SKILL_IMPORT_LIMITS.maxTags)
       .optional(),
+    license: token.max(512).optional(),
+    compatibility: token.max(512).optional(),
+    metadata: z
+      .record(z.string().min(1).max(64), z.string().max(512))
+      .refine((value) => Object.keys(value).length <= 32)
+      .optional(),
     entry: token.transform(assertSafePath),
     files: z
       .array(token.transform(assertSafePath))
@@ -129,32 +135,35 @@ export async function downloadManifestSkillFiles(
 ): Promise<Record<string, string>> {
   const paths = platform === "web" ? [manifest.entry] : manifest.files;
   const budget = { total: 0 };
-  const entries = await Promise.all(
-    paths.map(async (path) => {
-      const response = await fetcher(resolvePublicSkillUrl(path), {
-        headers: { Accept: "text/plain, */*" },
-      });
-      if (!response.ok) {
-        throw new Error(
-          `Failed to download skill file "${path}": ${response.status} ${response.statusText}`,
-        );
-      }
-      const maxBytes =
-        path === manifest.entry
-          ? SKILL_IMPORT_LIMITS.maxSkillMdBytes
-          : SKILL_IMPORT_LIMITS.maxFileBytes;
-      const bytes = await readResponseBytesWithLimit(response, maxBytes, path);
-      budget.total += bytes.byteLength;
-      if (budget.total > SKILL_IMPORT_LIMITS.maxTotalBytes) {
-        throw new Error("Downloaded skill exceeds total size limit.");
-      }
-      const prefix = `${manifest.id}/`;
-      const relativePath = path.slice(prefix.length);
-      return [
-        assertSafePath(relativePath),
-        new TextDecoder("utf-8", { fatal: false }).decode(bytes),
-      ] as const;
-    }),
-  );
+  const entries: Array<readonly [string, string]> = [];
+
+  // Download sequentially so the aggregate byte budget also bounds concurrent
+  // network and response-buffer usage, not just the final returned object.
+  for (const path of paths) {
+    const response = await fetcher(resolvePublicSkillUrl(path), {
+      headers: { Accept: "text/plain, */*" },
+    });
+    if (!response.ok) {
+      throw new Error(
+        `Failed to download skill file "${path}": ${response.status} ${response.statusText}`,
+      );
+    }
+    const maxBytes =
+      path === manifest.entry
+        ? SKILL_IMPORT_LIMITS.maxSkillMdBytes
+        : SKILL_IMPORT_LIMITS.maxFileBytes;
+    const bytes = await readResponseBytesWithLimit(response, maxBytes, path);
+    const nextTotal = budget.total + bytes.byteLength;
+    if (nextTotal > SKILL_IMPORT_LIMITS.maxTotalBytes) {
+      throw new Error("Downloaded skill exceeds total size limit.");
+    }
+    budget.total = nextTotal;
+    const prefix = `${manifest.id}/`;
+    const relativePath = path.slice(prefix.length);
+    entries.push([
+      assertSafePath(relativePath),
+      new TextDecoder("utf-8", { fatal: false }).decode(bytes),
+    ]);
+  }
   return Object.fromEntries(entries);
 }

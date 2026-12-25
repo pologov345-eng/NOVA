@@ -30,6 +30,9 @@ describe("settings persistence", () => {
   afterEach(() => {
     vi.clearAllMocks();
     vi.unstubAllGlobals();
+    if (typeof window !== "undefined") {
+      vi.stubGlobal("window", {});
+    }
     vi.resetModules();
   });
 
@@ -47,7 +50,10 @@ describe("settings persistence", () => {
     });
 
     await vi.waitFor(() => {
-      expect(records.get("open-builder-settings")).toContain(
+      expect(records.get("open-builder-settings")).not.toContain(
+        "sk-local-persistence-test",
+      );
+      expect(records.get("nova-api-secrets-v1")).toContain(
         "sk-local-persistence-test",
       );
     });
@@ -86,6 +92,9 @@ describe("settings persistence", () => {
     ).toEqual({ schemaVersion: 1, host: null, providers: {} });
     await vi.waitFor(() => {
       expect(records.get("open-builder-settings")).not.toContain(
+        "sk-local-persistence-test",
+      );
+      expect(records.get("nova-api-secrets-v1") ?? "").not.toContain(
         "sk-local-persistence-test",
       );
     });
@@ -164,6 +173,72 @@ describe("settings persistence", () => {
     expect(useSettingsStore.getState().isAIConfigured()).toBe(true);
   });
 
+  it("recognizes Kilo OAuth as configured only on the official native gateway", async () => {
+    const { storage } = createMemoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    vi.stubGlobal("window", { __TAURI_INTERNALS__: {} });
+    const { useSettingsStore } = await import("./index");
+
+    useSettingsStore.getState().setAI({
+      ...useSettingsStore.getState().ai,
+      runtime: "api",
+      apiType: "openai-compatible",
+      apiBaseUrl: "https://ai-gateway.kilo.ai/api/v1",
+      apiKey: "",
+      authMode: "kiloOAuth",
+      model: "",
+      modelSelectionMode: "automatic",
+    });
+    // The automatic model catalogue is enough to make this a usable route.
+    expect(useSettingsStore.getState().isAIConfigured()).toBe(true);
+
+    useSettingsStore.getState().setAI({
+      ...useSettingsStore.getState().ai,
+      apiBaseUrl: "https://api.example.com/v1",
+    });
+    expect(useSettingsStore.getState().isAIConfigured()).toBe(false);
+
+    Reflect.deleteProperty(window, "__TAURI_INTERNALS__");
+    useSettingsStore.getState().setAI({
+      ...useSettingsStore.getState().ai,
+      apiBaseUrl: "https://ai-gateway.kilo.ai/api/v1",
+    });
+    expect(useSettingsStore.getState().isAIConfigured()).toBe(false);
+  });
+
+  it("recognizes saved provider profiles as routes in automatic mode only", async () => {
+    const { storage } = createMemoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    const { useSettingsStore } = await import("./index");
+
+    useSettingsStore.getState().setAI({
+      ...useSettingsStore.getState().ai,
+      runtime: "api",
+      apiType: "openai-compatible",
+      apiBaseUrl: "",
+      apiKey: "",
+      model: "",
+      modelSelectionMode: "automatic",
+      apiProfiles: [
+        {
+          id: "saved-cloud",
+          name: "Saved cloud",
+          apiType: "openai-compatible",
+          apiBaseUrl: "https://api.example.com/v1",
+          apiKey: "profile-key",
+          model: "",
+        },
+      ],
+    });
+    expect(useSettingsStore.getState().isAIConfigured()).toBe(true);
+
+    useSettingsStore.getState().setAI({
+      ...useSettingsStore.getState().ai,
+      modelSelectionMode: "manual",
+    });
+    expect(useSettingsStore.getState().isAIConfigured()).toBe(false);
+  });
+
   it("normalizes image compression settings on set and same-version hydration", async () => {
     const { storage } = createMemoryStorage();
     vi.stubGlobal("localStorage", storage);
@@ -194,6 +269,46 @@ describe("settings persistence", () => {
     expect(useSettingsStore.getState().system).toMatchObject({
       imageCompressionEnabled: false,
       imageCompressionQuality: 0.85,
+    });
+  });
+
+  it("normalizes permission profiles and migrates legacy full-permissions settings", async () => {
+    const { storage } = createMemoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    const { useSettingsStore } = await import("./index");
+    const currentSystem = useSettingsStore.getState().system;
+
+    useSettingsStore.getState().setSystem({
+      ...currentSystem,
+      permissionProfile: "read_only",
+      permissionBrokerBypassEnabled: true,
+    });
+    expect(useSettingsStore.getState().system).toMatchObject({
+      permissionProfile: "read_only",
+      permissionBrokerBypassEnabled: false,
+    });
+
+    useSettingsStore.getState().setSystem({
+      ...currentSystem,
+      permissionProfile: "trusted_work",
+      permissionBrokerBypassEnabled: false,
+    });
+    expect(useSettingsStore.getState().system).toMatchObject({
+      permissionProfile: "trusted_work",
+      permissionBrokerBypassEnabled: true,
+    });
+
+    storage.setItem(
+      "open-builder-settings",
+      JSON.stringify({
+        state: { system: { permissionBrokerBypassEnabled: true } },
+        version: 24,
+      }),
+    );
+    await useSettingsStore.persist.rehydrate();
+    expect(useSettingsStore.getState().system).toMatchObject({
+      permissionProfile: "trusted_work",
+      permissionBrokerBypassEnabled: true,
     });
   });
 
@@ -230,9 +345,11 @@ describe("settings persistence", () => {
         ?.status,
     ).toBe("verificationRequired");
     expect(useSettingsStore.getState().isAIConfigured()).toBe(true);
-    expect(storage.getItem("open-builder-settings")).toContain(
-      "verificationRequired",
-    );
+    await vi.waitFor(() => {
+      expect(storage.getItem("open-builder-settings")).toContain(
+        "verificationRequired",
+      );
+    });
   });
 
   it("reuses a persisted host observation without invoking Tauri again", async () => {

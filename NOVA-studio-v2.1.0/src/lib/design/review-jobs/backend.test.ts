@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { GenerationBackend } from "../../ai/generator-types";
+import { aggregateModelUsage } from "../../ai/model-usage";
 
 const mocks = vi.hoisted(() => ({
   api: vi.fn(),
@@ -215,6 +216,41 @@ describe("isolated Design Review backend", () => {
       expect.stringContaining("Simplified Chinese"),
     );
     expect(onReport).toHaveBeenCalledOnce();
+  });
+
+  it("reports aggregate provider usage from all isolated review turns", async () => {
+    const files = { "src/App.tsx": "export default function App() {}" };
+    const backend = fakeBackend(files);
+    const messages = [
+      { role: "assistant", metadata: { modelUsage: {
+        runtime: "api", provider: "openai", inputTokens: 100, outputTokens: 20, totalTokens: 120,
+      } } },
+      { role: "assistant", metadata: { modelUsage: {
+        runtime: "api", provider: "openai", inputTokens: 40, outputTokens: 10, totalTokens: 50,
+      } } },
+    ];
+    vi.mocked(backend.getMessages).mockReturnValue(messages as never);
+    vi.mocked(backend.generate)
+      .mockResolvedValueOnce(generationResult(files, "The first analysis needs protocol repair."))
+      .mockResolvedValueOnce(
+        generationResult(files, `<design_review_report>${JSON.stringify(firstReport)}</design_review_report>`),
+      );
+    mocks.api.mockReturnValue(backend);
+    const onUsage = vi.fn();
+    const session = createIsolatedDesignReviewSession({
+      conversationId: "conversation",
+      locale: "en",
+      files,
+      screenshots: [screenshot],
+      provider: { runtime: "api", config: { apiKey: "secret", model: "review" } },
+      events: { onUsage },
+    });
+
+    await session.run();
+
+    expect(backend.generate).toHaveBeenCalledTimes(2);
+    expect(onUsage).toHaveBeenCalledOnce();
+    expect(onUsage).toHaveBeenCalledWith(aggregateModelUsage(messages as never));
   });
 
   it("creates a new non-resumable local CLI backend for every session", () => {

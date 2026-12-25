@@ -135,6 +135,53 @@ describe("mergeMessages", () => {
     }
   });
 
+  it("aggregates provider route history across adjacent user records", async () => {
+    const { mergeMessages } = await import("./merge-messages");
+    const routeHistory = [
+      {
+        operation: "generate" as const,
+        providerName: "OpenAI",
+        model: "gpt-4.1",
+        method: "automatic" as const,
+        selectionReason: "best_match" as const,
+        excludedProviders: [],
+        recordedAt: 1_000,
+      },
+      {
+        operation: "retry" as const,
+        providerName: "Qwen",
+        model: "qwen3-coder-480b",
+        method: "automatic" as const,
+        selectionReason: "failover" as const,
+        excludedProviders: [
+          {
+            providerName: "OpenAI",
+            reason: "cooldown" as const,
+            failureKind: "server" as const,
+          },
+        ],
+        recordedAt: 2_000,
+      },
+    ];
+    const merged = mergeMessages(
+      [
+        { role: "user", content: "Build the app" },
+        {
+          role: "user",
+          content: "Use the supplied references",
+          metadata: { providerRouteHistory: routeHistory },
+        },
+        { role: "assistant", content: "Done." },
+      ],
+      en,
+    );
+
+    expect(merged).toHaveLength(2);
+    expect(merged[0].blocks).toHaveLength(2);
+    expect(merged[0].providerRouteHistory).toEqual(routeHistory);
+    expect(merged[1].providerRouteHistory).toBeUndefined();
+  });
+
   it("keeps separately submitted updates as individual user messages", async () => {
     const { mergeMessages } = await import("./merge-messages");
     const messages: Message[] = [

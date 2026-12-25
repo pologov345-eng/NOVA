@@ -13,6 +13,7 @@ import {
   SandpackCodeEditor,
   SandpackPreview,
   SandpackConsole,
+  useSandpack,
 } from "@codesandbox/sandpack-react";
 import type { SandpackPredefinedTemplate } from "@codesandbox/sandpack-react";
 import { Terminal } from "lucide-react";
@@ -184,11 +185,27 @@ interface PendingDesignNavigation {
   removeAbortListener: () => void;
 }
 
+function SandpackRuntimeDiagnostics() {
+  const { sandpack } = useSandpack();
+  return (
+    <output
+      hidden
+      data-testid="sandpack-runtime-diagnostics"
+      data-status={sandpack.status}
+      data-init-mode={sandpack.initMode}
+      data-environment={sandpack.environment}
+      data-client-count={Object.keys(sandpack.clients).length}
+      data-error={sandpack.error?.message ?? ""}
+    />
+  );
+}
+
 const EMPTY_PROJECT_ASSETS: ProjectAssets = {};
 const EMPTY_CANVAS_REQUESTS: readonly CanvasPreviewRequest[] = [];
-// The iframe bundler avoids the static service-worker relay's stale responses
-// in desktop webviews. Keep this setup stable across file updates.
-const DESKTOP_STATIC_PREVIEW_SETUP = { environment: "parcel" } as const;
+// Use Parcel for static projects in both browser and desktop builds. The
+// Sandpack "static" preset depends on a wildcard-domain service-worker relay;
+// Parcel keeps the preview on the same bundled runtime as the desktop app.
+const STATIC_PARCEL_PREVIEW_SETUP = { environment: "parcel" } as const;
 
 function afterPreviewPaint(): Promise<void> {
   return new Promise((resolve) => {
@@ -844,13 +861,15 @@ export function CodeViewer({
     () => projectSandpackRuntime(assetPreviewFiles, previewEnabled, template),
     [assetPreviewFiles, previewEnabled, template],
   );
+  const usesParcelStaticPreview =
+    desktopMode && previewEnabled && template === "static";
   const staticPreviewProjection = useMemo(
     () =>
       projectStaticPreview(
         runtimePreviewProjection.files,
-        desktopMode && previewEnabled && template === "static",
+        usesParcelStaticPreview,
       ),
-    [runtimePreviewProjection.files, desktopMode, previewEnabled, template],
+    [runtimePreviewProjection.files, usesParcelStaticPreview],
   );
   const bridgeInjection = useMemo(
     () =>
@@ -3128,6 +3147,20 @@ export function CodeViewer({
                     }
                     onTokens={() => setDesignTokensOpen(true)}
                     onReview={onDesignReview ? openDesignReview : undefined}
+                    onAnnotate={(scope) => {
+                      deactivateDesignSelection();
+                      toast.dismiss(desktopActionToastId);
+                      setAnnotationScope(scope);
+                    }}
+                    annotationUnavailableReason={
+                      !bridgeInjection.supported
+                        ? t.annotation.unavailable
+                        : !annotationIntake.available
+                          ? t.chat.attachmentErrors.unavailable
+                          : annotationIntake.busy
+                            ? t.chat.attachmentErrors.busy
+                            : undefined
+                    }
                     onExport={
                       desktopMode
                         ? () => void handleExportDirectory()
@@ -3262,13 +3295,13 @@ export function CodeViewer({
                 }
                 customSetup={
                   reactPreviewProjection.customSetup ??
-                  (desktopMode && previewEnabled && template === "static"
-                    ? DESKTOP_STATIC_PREVIEW_SETUP
+                  (usesParcelStaticPreview
+                    ? STATIC_PARCEL_PREVIEW_SETUP
                     : undefined)
                 }
                 theme={isDark ? "dark" : "light"}
                 files={sandpackFiles}
-                options={{ activeFile: sandpackCurrentFile }}
+                options={{ activeFile: sandpackCurrentFile, initMode: "immediate" }}
                 style={{
                   height: "100%",
                   display: "flex",
@@ -3293,6 +3326,7 @@ export function CodeViewer({
                   onFileChange={handleSandpackFileChange}
                 />
                 <SandpackLayout style={{ flex: 1, minHeight: 0 }}>
+                  <SandpackRuntimeDiagnostics />
                   {/* Preview */}
                   {previewEnabled && assetProjectionStatus === "ready" && (
                     <div

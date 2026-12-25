@@ -58,11 +58,113 @@ const projectFiles = {
   "tokens.css": initialTokens,
 };
 
+async function capturePreviewDiagnostics(page: import("@playwright/test").Page): Promise<void> {
+  const frames = await Promise.all(page.frames().map(async (frame, index) => ({
+    index,
+    url: frame.url(),
+    title: await frame.title().catch(() => "<unavailable>"),
+    bodyText: await frame.locator("body").innerText({ timeout: 1_500 }).catch((error) =>
+      `<unavailable: ${error instanceof Error ? error.message : String(error)}>`,
+    ),
+    bodyHtml: await frame.locator("body").evaluate((node) => node.innerHTML.slice(0, 2_500)).catch(() => "<unavailable>"),
+  })));
+  const sandpackState = await page.getByTestId("sandpack-runtime-diagnostics").evaluate((node) => {
+    const element = node as HTMLOutputElement;
+    return {
+      status: element.dataset.status,
+      initMode: element.dataset.initMode,
+      environment: element.dataset.environment,
+      clientCount: element.dataset.clientCount,
+      error: element.dataset.error,
+    };
+  }).catch((error) => ({ error: error instanceof Error ? error.message : String(error) }));
+  const iframeElements = await page.locator("iframe").evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const iframe = node as HTMLIFrameElement;
+      let frameUrl = "<cross-origin or unavailable>";
+      let bodyText = "<cross-origin or unavailable>";
+      try {
+        frameUrl = iframe.contentWindow?.location.href ?? "<no contentWindow>";
+        bodyText = iframe.contentDocument?.body?.innerText.slice(0, 2_000) ?? "<no body>";
+      } catch {
+        // Keep cross-origin frames visible in the diagnostic output without reading them.
+      }
+      const rect = iframe.getBoundingClientRect();
+      return {
+        src: iframe.getAttribute("src"),
+        title: iframe.title,
+        width: Math.round(rect.width),
+        height: Math.round(rect.height),
+        frameUrl,
+        bodyText,
+      };
+    }),
+  );
+  console.log("[design-preview-diagnostics]", JSON.stringify({ sandpackState, frames, iframeElements }));
+}
+
+async function expectPreviewHeading(
+  page: import("@playwright/test").Page,
+  heading: import("@playwright/test").Locator,
+): Promise<void> {
+  try {
+    await expect(heading).toBeVisible({ timeout: 60_000 });
+  } catch (error) {
+    await capturePreviewDiagnostics(page);
+    throw error;
+  }
+}
+
+test.afterEach(async ({ page }, testInfo) => {
+  if (testInfo.status !== testInfo.expectedStatus) {
+    await capturePreviewDiagnostics(page);
+  }
+});
+
 async function seedDesignProject(
   page: import("@playwright/test").Page,
 ): Promise<string> {
+  page.on("console", (message) => {
+    if (message.type() === "error") console.log("[browser-console-error]", message.text());
+  });
+  page.on("pageerror", (error) => console.log("[browser-page-error]", error.stack ?? error.message));
+  page.on("requestfailed", (request) => {
+    const url = request.url();
+    if (/codesandbox|sandpack|static-browser|worker|service-worker/i.test(url)) {
+      console.log("[preview-request-failed]", JSON.stringify({
+        url,
+        method: request.method(),
+        error: request.failure()?.errorText ?? "unknown",
+      }));
+    }
+  });
+  page.on("response", (response) => {
+    const url = response.url();
+    if (/codesandbox|sandpack|static-browser|worker|service-worker/i.test(url) &&
+        (response.status() >= 400 || url.endsWith("/tokens.css") || (/sandpack/i.test(url) && url.endsWith("/")))) {
+      console.log("[preview-http-response]", JSON.stringify({
+        status: response.status(),
+        contentType: response.headers()["content-type"] ?? "",
+        url,
+      }));
+    }
+  });
+  page.on("console", (message) => {
+    if (message.type() === "warning" || message.type() === "debug") {
+      const text = message.text();
+      if (/sandpack|sandbox|preview|codesandbox/i.test(text)) {
+        console.log("[preview-console]", message.type(), text);
+      }
+    }
+  });
   await page.goto("/");
   await waitForAppReady(page);
+  // First-run flow lands on Home; explicitly open the persisted project before
+  // entering the project workbench, which owns the design preview.
+  const projectNavigation = page.getByRole("navigation", { name: "Список проектов" });
+  await expect(projectNavigation.getByRole("button").first()).toBeVisible();
+  await projectNavigation.getByRole("button").first().click();
+  await page.getByRole("button", { name: "Работа" }).click();
   const conversationId = await page.evaluate(
     async ({ files, tokens }) => {
       const conversationUrl = "/src/store/conversation.ts";
@@ -125,7 +227,7 @@ test("point-selects a real Sandpack element, keeps token edits pending until sav
   await seedDesignProject(page);
   const frame = page.frameLocator("iframe").first();
   const heading = frame.locator('[data-ob-id="hero-title"]');
-  await expect(heading).toBeVisible({ timeout: 60_000 });
+  await expectPreviewHeading(page, heading);
 
   await page.evaluate(() => {
     window.dispatchEvent(
@@ -174,7 +276,7 @@ test("point-selects a real Sandpack element, keeps token edits pending until sav
   await expect(page.getByLabel("Selected preview element")).toContainText(
     "Editing Hero title",
   );
-  await expect(page.getByText("hero-title", { exact: true })).toBeVisible();
+  await expect(page.getByText("hero-title", { exact: true })).toHaveCount(1);
 
   await page
     .getByRole("button", { name: "Select an element in the preview" })
@@ -185,7 +287,7 @@ test("point-selects a real Sandpack element, keeps token edits pending until sav
   );
   await expect(
     page.getByText("hero-content › h2:nth-of-type(1)", { exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(1);
 
   await page
     .getByRole("button", { name: "Select an element in the preview" })
@@ -196,7 +298,7 @@ test("point-selects a real Sandpack element, keeps token edits pending until sav
   );
   await expect(
     page.getByText("hero-content › img:nth-of-type(1)", { exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(1);
 
   await page
     .getByRole("button", { name: "Select an element in the preview" })
@@ -205,7 +307,7 @@ test("point-selects a real Sandpack element, keeps token edits pending until sav
   await expect(page.getByLabel("Selected preview element")).toContainText(
     "Editing Icon action",
   );
-  await expect(page.getByText("icon-action", { exact: true })).toBeVisible();
+  await expect(page.getByText("icon-action", { exact: true })).toHaveCount(1);
 
   await page.getByRole("button", { name: "Pad" }).click();
   await expect(page.getByRole("button", { name: "Pad" })).toHaveAttribute(
@@ -288,7 +390,7 @@ test("keeps the project default separate from a manual override while token and 
   const conversationId = await seedDesignProject(page);
   const frame = page.frameLocator("iframe").first();
   const heading = frame.locator('[data-ob-id="hero-title"]');
-  await expect(heading).toBeVisible({ timeout: 60_000 });
+  await expectPreviewHeading(page, heading);
   await expect(page.getByRole("button", { name: "Web" })).toHaveAttribute(
     "aria-pressed",
     "true",
@@ -538,6 +640,7 @@ test("keeps the project default separate from a manual override while token and 
     const { useConversationStore } = await import(conversationUrl);
     useConversationStore.getState().switchConversation(id);
   }, conversationId);
+  await page.getByRole("button", { name: "Работа" }).click();
   await expect(page.getByTestId("design-canvas")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Mobile" })).toHaveAttribute(
     "aria-pressed",

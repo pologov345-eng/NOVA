@@ -4,12 +4,34 @@ import type { GeneratorEvents, GeneratorOptions } from "../generator-types";
 import { runSubagent, type RunSubagentOpts } from "./runner";
 import * as registry from "./registry";
 import { useSubagentStore } from "../../../store/subagent";
+import { useModelUsageLedgerStore, waitForModelUsageLedgerHydration } from "../../../store/model-usage-ledger";
+import { useTaskJournalStore, waitForTaskJournalHydration } from "../../../store/task-journal";
 
-const { streamTextMock } = vi.hoisted(() => ({ streamTextMock: vi.fn() }));
+const {
+  streamTextMock,
+  selectProviderForTaskMock,
+  recordProviderConnectionFailureMock,
+  recordProviderConnectionSuccessMock,
+} = vi.hoisted(() => ({
+  streamTextMock: vi.fn(),
+  selectProviderForTaskMock: vi.fn(),
+  recordProviderConnectionFailureMock: vi.fn(),
+  recordProviderConnectionSuccessMock: vi.fn(),
+}));
 
 vi.mock("ai", async (importOriginal) => {
   const actual = await importOriginal<typeof import("ai")>();
   return { ...actual, streamText: streamTextMock };
+});
+
+vi.mock("../provider-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../provider-router")>();
+  return {
+    ...actual,
+    selectProviderForTask: selectProviderForTaskMock,
+    recordProviderConnectionFailure: recordProviderConnectionFailureMock,
+    recordProviderConnectionSuccess: recordProviderConnectionSuccessMock,
+  };
 });
 
 function streamParts(parts: readonly unknown[]) {
@@ -27,6 +49,7 @@ function options(): RunSubagentOpts {
     files: { "index.html": "<h1>Project</h1>" },
     signal: new AbortController().signal,
     toolCallId: "subagent-1",
+    conversationId: "conversation-1",
     parentApiConfig: {
       apiType: "openai-compatible",
       apiBaseUrl: "https://example.test/v1",
@@ -42,15 +65,420 @@ function options(): RunSubagentOpts {
   };
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await Promise.all([
+    waitForTaskJournalHydration(),
+    waitForModelUsageLedgerHydration(),
+  ]);
+  useTaskJournalStore.setState({ tasks: {}, _hasHydrated: true });
+  useModelUsageLedgerStore.setState({
+    subagentTotals: {
+      requests: 0,
+      apiRequests: 0,
+      localCliRequests: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      cachedInputTokens: 0,
+      reasoningTokens: 0,
+    },
+    recordedSubagentTaskIds: [],
+    _hasHydrated: true,
+  });
   useSubagentStore.setState({ progress: {} });
+  selectProviderForTaskMock.mockReset();
+  selectProviderForTaskMock.mockResolvedValue(null);
+  recordProviderConnectionFailureMock.mockReset();
+  recordProviderConnectionSuccessMock.mockReset();
 });
 afterEach(() => {
   streamTextMock.mockReset();
+  selectProviderForTaskMock.mockReset();
+  recordProviderConnectionFailureMock.mockReset();
+  recordProviderConnectionSuccessMock.mockReset();
   vi.restoreAllMocks();
 });
 
 describe("subagent iteration policy", () => {
+  it("routes a child coding task to the most suitable saved provider", async () => {
+    const settings = {
+      runtime: "api" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://parent.example.com/v1",
+      apiKey: "parent-key",
+      model: "parent-model",
+      modelSelectionMode: "automatic" as const,
+      apiProfiles: [],
+    };
+    selectProviderForTaskMock.mockResolvedValue({
+      connection: {
+        id: "qwen-profile",
+        name: "Qwen Cloud",
+        source: "profile",
+        apiType: "openai-compatible",
+        apiBaseUrl: "https://qwen.example.com/v1",
+        apiKey: "qwen-profile-key",
+        model: "qwen3-coder-480b",
+        authMode: "apiKey",
+      },
+      model: "qwen3-coder-480b",
+      method: "automatic",
+      task: "coding",
+    });
+    let receivedOptions: GeneratorOptions | undefined;
+    const run = await runSubagent({
+      ...options(),
+      task: "Implement the assigned component and update its tests.",
+      providerRouterSettings: settings,
+      createGenerator: (config, events) => {
+        receivedOptions = config;
+        const generator = new WebAppGenerator(config, events);
+        vi.spyOn(generator, "generate").mockResolvedValue({
+          files: config.initialFiles ?? {},
+          messages: [{
+            role: "assistant",
+            content: "Implemented with the routed model.",
+            metadata: {
+              modelUsage: {
+                runtime: "api",
+                provider: "openai-compatible",
+                model: "qwen3-coder-480b",
+                inputTokens: 70,
+                outputTokens: 18,
+                totalTokens: 88,
+              },
+            },
+          }],
+          text: "Implemented with the routed model.",
+          aborted: false,
+          maxIterationsReached: false,
+        });
+        return generator;
+      },
+    });
+
+    expect(selectProviderForTaskMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        settings,
+        prompt: expect.stringContaining("Implement the assigned component"),
+        signal: expect.any(AbortSignal),
+      }),
+    );
+    expect(receivedOptions).toMatchObject({
+      apiBaseUrl: "https://qwen.example.com/v1",
+      apiKey: "qwen-profile-key",
+      model: "qwen3-coder-480b",
+    });
+    expect(recordProviderConnectionSuccessMock).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "qwen-profile", apiBaseUrl: "https://qwen.example.com/v1" }),
+    );
+    expect(useModelUsageLedgerStore.getState().subagentTotals).toMatchObject({
+      requests: 1,
+      apiRequests: 1,
+      localCliRequests: 0,
+      inputTokens: 70,
+      outputTokens: 18,
+      totalTokens: 88,
+    });
+    expect(JSON.parse(run.text)).toMatchObject({
+      ok: true,
+      status: "done",
+      text: "Implemented with the routed model.",
+    });
+    expect(useTaskJournalStore.getState().getTasksForConversation("conversation-1")).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          kind: "subagent",
+          label: "code-explorer",
+          status: "completed",
+          usage: {
+            requests: 1,
+            apiRequests: 1,
+            localCliRequests: 0,
+            inputTokens: 70,
+            outputTokens: 18,
+            totalTokens: 88,
+            cachedInputTokens: 0,
+            reasoningTokens: 0,
+          },
+        }),
+      ]),
+    );
+  });
+
+  it("records an API authentication failure for a routed child provider", async () => {
+    const settings = {
+      runtime: "api" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://parent.example.com/v1",
+      apiKey: "parent-key",
+      model: "parent-model",
+      modelSelectionMode: "automatic" as const,
+    };
+    const connection = {
+      id: "qwen-profile",
+      name: "Qwen Cloud",
+      source: "profile" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://qwen.example.com/v1",
+      apiKey: "qwen-profile-key",
+      model: "qwen3-coder-480b",
+      authMode: "apiKey" as const,
+    };
+    selectProviderForTaskMock.mockResolvedValue({
+      connection,
+      model: connection.model,
+      method: "automatic",
+      task: "coding",
+    });
+    const providerError = Object.assign(new Error("Invalid API key"), {
+      statusCode: 401,
+    });
+    streamTextMock.mockReturnValue(
+      streamParts([{ type: "error", error: providerError }]),
+    );
+
+    const run = await runSubagent({
+      ...options(),
+      providerRouterSettings: settings,
+      createGenerator: (config, events) =>
+        new WebAppGenerator({ ...config, maxRetries: 0 }, events),
+    });
+
+    expect(recordProviderConnectionFailureMock).toHaveBeenCalledWith(
+      connection,
+      "auth",
+    );
+    expect(recordProviderConnectionSuccessMock).not.toHaveBeenCalled();
+    expect(JSON.parse(run.text)).toMatchObject({
+      ok: false,
+      subagent: "code-explorer",
+      status: "failed",
+      error: "Invalid API key",
+    });
+  });
+
+  it("fails over a child to another provider when the first request fails before output", async () => {
+    const settings = {
+      runtime: "api" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://primary.example.com/v1",
+      apiKey: "primary-key",
+      model: "primary-model",
+      modelSelectionMode: "automatic" as const,
+      apiProfiles: [],
+    };
+    const primaryConnection = {
+      id: "primary",
+      name: "Primary",
+      source: "active" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://primary.example.com/v1",
+      apiKey: "primary-key",
+      model: "primary-model",
+      authMode: "apiKey" as const,
+    };
+    const backupConnection = {
+      id: "backup",
+      name: "Backup",
+      source: "profile" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://backup.example.com/v1",
+      apiKey: "backup-key",
+      model: "backup-model",
+      authMode: "apiKey" as const,
+    };
+    selectProviderForTaskMock
+      .mockResolvedValueOnce({
+        connection: primaryConnection,
+        model: "primary-model",
+        method: "automatic",
+        task: "coding",
+      })
+      .mockResolvedValueOnce({
+        connection: backupConnection,
+        model: "backup-model",
+        method: "automatic",
+        task: "coding",
+        selectionReason: "failover",
+      });
+    streamTextMock
+      .mockReturnValueOnce(
+        streamParts([
+          {
+            type: "error",
+            error: Object.assign(new Error("Primary provider timed out"), {
+              statusCode: 503,
+              isRetryable: false,
+            }),
+          },
+        ]),
+      )
+      .mockReturnValueOnce(
+        streamParts([{ type: "text-delta", text: "Completed through backup." }]),
+      );
+    const configs: GeneratorOptions[] = [];
+
+    const result = await runSubagent({
+      ...options(),
+      providerRouterSettings: settings,
+      createGenerator: (config, events) => {
+        configs.push({ ...config });
+        return new WebAppGenerator({ ...config, maxRetries: 0 }, events);
+      },
+    });
+
+    expect(selectProviderForTaskMock).toHaveBeenCalledTimes(2);
+    expect(configs).toHaveLength(2);
+    expect(configs[0]).toMatchObject({
+      apiBaseUrl: primaryConnection.apiBaseUrl,
+      model: "primary-model",
+    });
+    expect(configs[1]).toMatchObject({
+      apiBaseUrl: backupConnection.apiBaseUrl,
+      apiKey: "backup-key",
+      model: "backup-model",
+    });
+    expect(recordProviderConnectionFailureMock).toHaveBeenCalledWith(
+      primaryConnection,
+      "server",
+    );
+    expect(recordProviderConnectionSuccessMock).toHaveBeenCalledWith(
+      backupConnection,
+    );
+    expect(result.text).not.toContain("backup-key");
+    expect(JSON.parse(result.text)).toMatchObject({
+      ok: true,
+      status: "done",
+      text: "Completed through backup.",
+    });
+  });
+
+  it("does not replay a child after partial output has become visible", async () => {
+    const settings = {
+      runtime: "api" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://primary.example.com/v1",
+      apiKey: "primary-key",
+      model: "primary-model",
+      modelSelectionMode: "automatic" as const,
+      apiProfiles: [],
+    };
+    const primaryConnection = {
+      id: "primary",
+      name: "Primary",
+      source: "active" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://primary.example.com/v1",
+      apiKey: "primary-key",
+      model: "primary-model",
+      authMode: "apiKey" as const,
+    };
+    const backupConnection = {
+      id: "backup",
+      name: "Backup",
+      source: "profile" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://backup.example.com/v1",
+      apiKey: "backup-key",
+      model: "backup-model",
+      authMode: "apiKey" as const,
+    };
+    selectProviderForTaskMock
+      .mockResolvedValueOnce({
+        connection: primaryConnection,
+        model: "primary-model",
+        method: "automatic",
+        task: "coding",
+      })
+      .mockResolvedValueOnce({
+        connection: backupConnection,
+        model: "backup-model",
+        method: "automatic",
+        task: "coding",
+      });
+    streamTextMock.mockReturnValueOnce(
+      streamParts([
+        { type: "text-delta", text: "Partial work is visible." },
+        {
+          type: "error",
+          error: Object.assign(new Error("Primary provider timed out"), {
+            statusCode: 503,
+            isRetryable: false,
+          }),
+        },
+      ]),
+    );
+
+    const result = await runSubagent({
+      ...options(),
+      providerRouterSettings: settings,
+      createGenerator: (config, events) =>
+        new WebAppGenerator({ ...config, maxRetries: 0 }, events),
+    });
+
+    expect(selectProviderForTaskMock).toHaveBeenCalledOnce();
+    expect(recordProviderConnectionFailureMock).toHaveBeenCalledWith(
+      primaryConnection,
+      "server",
+    );
+    expect(recordProviderConnectionSuccessMock).not.toHaveBeenCalled();
+    expect(JSON.parse(result.text)).toMatchObject({
+      ok: false,
+      status: "failed",
+      text: "Partial work is visible.",
+    });
+  });
+
+  it("resolves rotating OAuth tokens for a child routed to Kilo", async () => {
+    const settings = {
+      runtime: "api" as const,
+      apiType: "openai-compatible" as const,
+      apiBaseUrl: "https://parent.example.com/v1",
+      apiKey: "parent-key",
+      model: "parent-model",
+      modelSelectionMode: "automatic" as const,
+    };
+    selectProviderForTaskMock.mockResolvedValue({
+      connection: {
+        id: "active",
+        name: "Kilo",
+        source: "active",
+        apiType: "openai-compatible",
+        apiBaseUrl: "https://ai-gateway.kilo.ai/api/v1",
+        apiKey: "short-lived-access-token",
+        model: "qwen3-coder-480b",
+        authMode: "kiloOAuth",
+      },
+      model: "qwen3-coder-480b",
+      method: "automatic",
+      task: "coding",
+    });
+    let receivedOptions: GeneratorOptions | undefined;
+    await runSubagent({
+      ...options(),
+      providerRouterSettings: settings,
+      createGenerator: (config, events) => {
+        receivedOptions = config;
+        const generator = new WebAppGenerator(config, events);
+        vi.spyOn(generator, "generate").mockResolvedValue({
+          files: config.initialFiles ?? {},
+          messages: [],
+          text: "Completed through Kilo.",
+          aborted: false,
+          maxIterationsReached: false,
+        });
+        return generator;
+      },
+    });
+
+    expect(receivedOptions).toMatchObject({
+      apiBaseUrl: "https://ai-gateway.kilo.ai/api/v1",
+      model: "qwen3-coder-480b",
+    });
+    expect(receivedOptions?.resolveApiKey).toEqual(expect.any(Function));
+  });
+
   it("flushes received output on Stop and rejects output before the backend settles", async () => {
     const controller = new AbortController();
     let callbacks: GeneratorEvents;

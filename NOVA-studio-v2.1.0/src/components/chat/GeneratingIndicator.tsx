@@ -22,6 +22,15 @@ export function GeneratingIndicator() {
   const [visibleLength, setVisibleLength] = useState(0);
   const [deleting, setDeleting] = useState(false);
   const [reducedMotion, setReducedMotion] = useState(prefersReducedMotion);
+  const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  useEffect(() => {
+    const startedAt = Date.now();
+    const update = () => setElapsedSeconds(Math.floor((Date.now() - startedAt) / 1000));
+    update();
+    const interval = window.setInterval(update, 1000);
+    return () => window.clearInterval(interval);
+  }, []);
+  const elapsedLabel = `${String(Math.floor(elapsedSeconds / 60)).padStart(2, "0")}:${String(elapsedSeconds % 60).padStart(2, "0")}`;
   const target = `${verbs[index] ?? verbs[0] ?? ""}…`;
 
   useEffect(() => {
@@ -78,6 +87,7 @@ export function GeneratingIndicator() {
       <Loader2 size={14} className="animate-spin" aria-hidden="true" />
       <span aria-hidden="true">{target.slice(0, visibleLength)}</span>
       <span className="sr-only">{target}</span>
+      <span className="ml-auto font-mono text-xs tabular-nums" aria-label="Время выполнения">{elapsedLabel}</span>
     </div>
   );
 }

@@ -1,13 +1,16 @@
 import type { StateCreator } from "zustand";
 import {
   DEFAULT_OPENAI_MODEL,
+  supportsModelCatalog,
   type ApiType,
 } from "../../lib/ai/provider-config";
+import { getRoutableProviderConnections } from "../../lib/ai/provider-router";
 import {
   queryLocalAgentSupport,
   resetLocalAgentSupportCache,
 } from "../../lib/local-agent/tauri";
 import { localCliRuntime } from "../../lib/local-agent/runtime";
+import { isNativeDesktopHost } from "../../lib/secure-storage";
 import {
   createEmptyLocalCliObservationCache,
   createLocalCliObservationCoordinator,
@@ -39,12 +42,27 @@ export interface LocalAgentSettings {
   preferences: Record<LocalAgentProvider, LocalAgentProviderSettings>;
 }
 
+export interface ApiConnectionProfile {
+  id: string;
+  name: string;
+  apiType: ApiType;
+  apiBaseUrl: string;
+  model: string;
+  apiKey?: string;
+  authMode?: "apiKey" | "kiloOAuth";
+}
+
 export interface AISettings {
   runtime: GenerationRuntime;
   apiType: ApiType;
   apiKey: string;
   apiBaseUrl: string;
   model: string;
+  /** How the active provider authenticates; OAuth tokens are held only in the OS Keychain. */
+  authMode?: "apiKey" | "kiloOAuth";
+  modelSelectionMode?: "automatic" | "manual";
+  /** Saved connection presets. API keys are persisted by the secret-aware settings storage. */
+  apiProfiles?: ApiConnectionProfile[];
   localAgent: LocalAgentSettings;
 }
 
@@ -54,6 +72,8 @@ export const aiDefaults: AISettings = {
   apiKey: "",
   apiBaseUrl: "",
   model: DEFAULT_OPENAI_MODEL,
+  authMode: "apiKey",
+  modelSelectionMode: "automatic",
   localAgent: {
     provider: "codex",
     preferences: {
@@ -206,7 +226,33 @@ export const createAISlice: StateCreator<AISlice, [], [], AISlice> = (
       if (ai.runtime === "localCli") {
         return isLocalAgentProvider(ai.localAgent.provider);
       }
-      return !!(ai.apiKey && ai.apiBaseUrl && ai.model);
+      const nativeHost = isNativeDesktopHost();
+      const routableSettings: AISettings = {
+        ...ai,
+        // Kilo OAuth credentials live only in the macOS Keychain. A browser
+        // session must not mistake a desktop-only profile for a usable route.
+        ...(ai.authMode === "kiloOAuth" && !nativeHost
+          ? { authMode: "apiKey" as const }
+          : {}),
+        apiProfiles: (ai.apiProfiles ?? []).filter(
+          (profile) => profile.authMode !== "kiloOAuth" || nativeHost,
+        ),
+      };
+      const connections = getRoutableProviderConnections(routableSettings);
+      if ((ai.modelSelectionMode ?? "automatic") === "manual") {
+        return Boolean(
+          connections.find((connection) => connection.source === "active")
+            ?.model.trim(),
+        );
+      }
+      // In automatic mode an authenticated provider with a model catalogue is
+      // ready even before a default model has been chosen. Saved profiles are
+      // routable too, so they count as configuration when the active slot is empty.
+      return connections.some(
+        (connection) =>
+          Boolean(connection.model.trim()) ||
+          supportsModelCatalog(connection.apiType, connection.apiBaseUrl),
+      );
     },
   };
 };

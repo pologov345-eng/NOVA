@@ -72,7 +72,7 @@ export async function buildMcpRuntimeBundle(
           ...selected.definition.annotations,
         });
       }
-      tools[selected.alias] = {
+      const modelTool = {
         description:
           `[MCP: ${selected.serverName} / ${selected.definition.title || selected.toolName}] ` +
           (selected.definition.description ||
@@ -81,6 +81,12 @@ export async function buildMcpRuntimeBundle(
           validate,
         }),
       };
+      if (selected.definition.annotations) {
+        Object.assign(modelTool, {
+          annotations: { ...selected.definition.annotations },
+        });
+      }
+      tools[selected.alias] = modelTool;
     } catch (error) {
       warnings.push(
         `${selected.serverName} / ${selected.toolName}: input schema is unsupported (${error instanceof Error ? error.message : String(error)})`,
