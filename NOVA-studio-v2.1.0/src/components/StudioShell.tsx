@@ -210,6 +210,7 @@ export function StudioShell({
   const journalHydrated = useTaskJournalStore((state) => state._hasHydrated);
   const usageLedgerHydrated = useModelUsageLedgerStore((state) => state._hasHydrated);
   const subagentUsageTotals = useModelUsageLedgerStore((state) => state.subagentTotals);
+  const auxiliaryUsageTotals = useModelUsageLedgerStore((state) => state.auxiliaryTotals);
   const recentTasks = useMemo(
     () => Object.values(journalTasks)
       .filter((task) => conversations[task.conversationId] && !conversations[task.conversationId].archived)
@@ -235,9 +236,12 @@ export function StudioShell({
       Object.values(conversations).flatMap((conversation) =>
         conversationBranchStates(conversation).flatMap((branch) => branch.messages),
       ),
-      [{ kind: "subagent", usage: subagentUsageTotals }],
+      [
+        { kind: "subagent", usage: subagentUsageTotals },
+        { kind: "auxiliary", usage: auxiliaryUsageTotals },
+      ],
     ),
-    [conversations, subagentUsageTotals],
+    [conversations, subagentUsageTotals, auxiliaryUsageTotals],
   );
   const tokenFormatter = new Intl.NumberFormat("ru-RU", {
     notation: "compact",
@@ -517,7 +521,8 @@ export function StudioShell({
                   <strong>{formattedModelTokens}</strong>
                   {modelUsage.requests > 0 ? (
                     <>
-                      <small>Учтено ответов: {modelUsage.requests} · API: {modelUsage.apiRequests} · локально: {modelUsage.localCliRequests}</small>
+                      <small>Учтено запросов: {modelUsage.requests} · служебных: {auxiliaryUsageTotals.requests}</small>
+                      <small>API: {modelUsage.apiRequests} · Local CLI: {modelUsage.localCliRequests}</small>
                       <small className="nova-model-usage-detail">Вход: {formattedInputTokens} · выход: {formattedOutputTokens}</small>
                       <small className="nova-model-usage-detail">Стоимость не рассчитана</small>
                     </>

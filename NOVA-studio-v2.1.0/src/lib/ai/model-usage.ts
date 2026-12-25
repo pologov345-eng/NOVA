@@ -184,7 +184,7 @@ export function aggregateModelUsage(
   }
 
   for (const task of subagentTasks) {
-    if (task.kind !== "subagent") continue;
+    if (task.kind !== "subagent" && task.kind !== "auxiliary") continue;
     const usage = sanitizeModelUsageTotals(task.usage);
     if (!usage) continue;
     totals.requests = boundedSum(totals.requests, usage.requests);

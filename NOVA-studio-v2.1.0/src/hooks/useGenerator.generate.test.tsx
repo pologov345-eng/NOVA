@@ -7,6 +7,7 @@ import { DEFAULT_TITLE, useConversationStore } from "../store/conversation";
 import { useSnapshotStore } from "../store/snapshot";
 import { useInteractiveStore } from "../store/interactive";
 import { useTaskJournalStore, waitForTaskJournalHydration } from "../store/task-journal";
+import { useModelUsageLedgerStore, waitForModelUsageLedgerHydration } from "../store/model-usage-ledger";
 import { useSettingsStore } from "../store/settings";
 import { createSkillActiveContext } from "../lib/skills/active-context";
 import type { Message, ProjectFiles, GenerateResult } from "../lib/ai/generator-types";
@@ -14,6 +15,7 @@ import type { ToolSet } from "ai";
 import { useGenerator } from "./useGenerator";
 
 const generateSmartTitle = vi.hoisted(() => vi.fn());
+const utilityGenerateTextMock = vi.hoisted(() => vi.fn());
 const createOpenAIGeneratorMock = vi.hoisted(() => vi.fn());
 const generateBackendMock = vi.hoisted(() => vi.fn());
 const isSkillsAvailableMock = vi.hoisted(() => vi.fn(() => true));
@@ -23,6 +25,10 @@ const getSkillRegistryMock = vi.hoisted(() => vi.fn(async () => ({
   prepareForcedSkills: prepareForcedSkillsMock,
 })));
 
+vi.mock("ai", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("ai")>();
+  return { ...actual, generateText: utilityGenerateTextMock };
+});
 vi.mock("../lib/utils/smart-title", () => ({ generateSmartTitle }));
 vi.mock("../lib/ai/client", () => ({
   createOpenAIGenerator: createOpenAIGeneratorMock,
@@ -108,7 +114,24 @@ function deferred() {
 describe("useGenerator optimistic request lifecycle", () => {
   beforeEach(async () => {
     await waitForTaskJournalHydration();
+    await waitForModelUsageLedgerHydration();
     useTaskJournalStore.setState({ tasks: {}, _hasHydrated: true });
+    useModelUsageLedgerStore.setState({
+      subagentTotals: {
+        requests: 0, apiRequests: 0, localCliRequests: 0,
+        inputTokens: 0, outputTokens: 0, totalTokens: 0,
+        cachedInputTokens: 0, reasoningTokens: 0,
+      },
+      recordedSubagentTaskIds: [],
+      auxiliaryTotals: {
+        requests: 0, apiRequests: 0, localCliRequests: 0,
+        inputTokens: 0, outputTokens: 0, totalTokens: 0,
+        cachedInputTokens: 0, reasoningTokens: 0,
+      },
+      recordedAuxiliaryUsageIds: [],
+      _hasHydrated: true,
+    });
+    utilityGenerateTextMock.mockReset();
     generateBackendMock.mockReset();
     generateBackendMock.mockImplementation((_prompt: string | undefined, defaultResult: GenerateResult) => defaultResult);
     generateSmartTitle.mockReset();
@@ -532,6 +555,50 @@ describe("useGenerator optimistic request lifecycle", () => {
     });
 
     expect(generateSmartTitle).toHaveBeenCalledOnce();
+  });
+
+  it("records provider token usage from the hidden smart-title request", async () => {
+    const conversationId = useConversationStore.getState().createConversation();
+    generateSmartTitle.mockImplementation(
+      async (_messages, _config, generateTextOverride) => {
+        await generateTextOverride("Title instructions", "user: Build a dashboard");
+        return "Dashboard title";
+      },
+    );
+    utilityGenerateTextMock.mockResolvedValue({
+      text: "Dashboard title",
+      response: { modelId: "gpt-4.1" },
+      usage: {
+        inputTokens: 17,
+        outputTokens: 5,
+        totalTokens: 22,
+        inputTokenDetails: { cacheReadTokens: 3 },
+        outputTokenDetails: { reasoningTokens: 1 },
+      },
+    });
+
+    const hook = renderGenerator();
+    await act(async () => {
+      await hook.result.current.generate("Build a dashboard");
+    });
+
+    await vi.waitFor(() => {
+      expect(useModelUsageLedgerStore.getState().auxiliaryTotals.totalTokens).toBe(22);
+    });
+    expect(utilityGenerateTextMock).toHaveBeenCalledOnce();
+    expect(useModelUsageLedgerStore.getState().auxiliaryTotals).toMatchObject({
+      requests: 1,
+      apiRequests: 1,
+      localCliRequests: 0,
+      inputTokens: 17,
+      outputTokens: 5,
+      totalTokens: 22,
+      cachedInputTokens: 3,
+      reasoningTokens: 1,
+    });
+    expect(useModelUsageLedgerStore.getState().recordedAuxiliaryUsageIds).toHaveLength(1);
+    expect(useConversationStore.getState().conversations[conversationId].messages)
+      .not.toContainEqual(expect.objectContaining({ content: "Title instructions" }));
   });
 
   it("does not apply a late smart title after withdrawing the first request", async () => {

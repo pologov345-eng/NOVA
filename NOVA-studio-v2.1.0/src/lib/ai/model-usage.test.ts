@@ -161,6 +161,27 @@ describe("model usage accounting", () => {
     });
   });
 
+  it("includes safe auxiliary utility and Design Review usage totals", () => {
+    const totals = aggregateModelUsage(
+      [{ role: "assistant", metadata: { modelUsage: {
+        runtime: "api", provider: "openai", inputTokens: 10, outputTokens: 5, totalTokens: 15,
+      } } }],
+      [{
+        kind: "auxiliary",
+        usage: {
+          requests: 2, apiRequests: 1, localCliRequests: 1,
+          inputTokens: 40, outputTokens: 10, totalTokens: 50,
+          cachedInputTokens: 5, reasoningTokens: 2,
+        },
+      }],
+    );
+    expect(totals).toEqual({
+      requests: 3, apiRequests: 2, localCliRequests: 1,
+      inputTokens: 50, outputTokens: 15, totalTokens: 65,
+      cachedInputTokens: 5, reasoningTokens: 2,
+    });
+  });
+
   it("does not invent a total when a provider only reports cache details", () => {
     const totals = aggregateModelUsage([{
       role: "assistant",

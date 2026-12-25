@@ -347,7 +347,8 @@ describe("StudioShell chat-first workspace", () => {
 
     const usageMetric = screen.getByTestId("nova-model-usage");
     expect(usageMetric).toHaveTextContent("215");
-    expect(usageMetric).toHaveTextContent("Учтено ответов: 3");
+    expect(usageMetric).toHaveTextContent("Учтено запросов: 3");
+    expect(usageMetric).toHaveTextContent("служебных: 0");
     expect(usageMetric).toHaveTextContent("Вход: 148");
     expect(usageMetric).toHaveTextContent("выход: 67");
     expect(usageMetric).toHaveTextContent("Стоимость не рассчитана");
@@ -429,7 +430,8 @@ describe("StudioShell chat-first workspace", () => {
 
     const usageMetric = screen.getByTestId("nova-model-usage");
     expect(usageMetric).toHaveTextContent("100");
-    expect(usageMetric).toHaveTextContent("Учтено ответов: 2");
+    expect(usageMetric).toHaveTextContent("Учтено запросов: 2");
+    expect(usageMetric).toHaveTextContent("служебных: 0");
     expect(usageMetric).toHaveTextContent("Вход: 50");
     expect(usageMetric).toHaveTextContent("выход: 50");
   });
@@ -455,7 +457,8 @@ describe("StudioShell chat-first workspace", () => {
 
     const usageMetric = screen.getByTestId("nova-model-usage");
     expect(usageMetric.querySelector("strong")).toHaveTextContent("—");
-    expect(usageMetric).toHaveTextContent("Учтено ответов: 1");
+    expect(usageMetric).toHaveTextContent("Учтено запросов: 1");
+    expect(usageMetric).toHaveTextContent("служебных: 0");
   });
 
   it("migrates recent subagent usage from the task journal into the durable ledger", async () => {

@@ -4,7 +4,7 @@ import localforage from "localforage";
 import { sanitizeModelUsageTotals, type ModelUsageTotals } from "../lib/ai/model-usage";
 import { createLocalforageStorage } from "./utils/localforage-storage";
 
-const MAX_RECORDED_SUBAGENT_RUNS = 20_000;
+const MAX_RECORDED_USAGE_OPERATIONS = 20_000;
 
 const emptyTotals = (): ModelUsageTotals => ({
   requests: 0,
@@ -36,7 +36,7 @@ function safeTaskIds(value: unknown): string[] {
     const id = safeTaskId(candidate);
     if (id) unique.add(id);
   }
-  return [...unique].slice(-MAX_RECORDED_SUBAGENT_RUNS);
+  return [...unique].slice(-MAX_RECORDED_USAGE_OPERATIONS);
 }
 
 function boundedSum(current: number, addition: number): number {
@@ -59,6 +59,8 @@ function addTotals(current: ModelUsageTotals, addition: ModelUsageTotals): Model
 export interface PersistedModelUsageLedger {
   subagentTotals: ModelUsageTotals;
   recordedSubagentTaskIds: string[];
+  auxiliaryTotals: ModelUsageTotals;
+  recordedAuxiliaryUsageIds: string[];
 }
 
 export function sanitizePersistedModelUsageLedger(value: unknown): PersistedModelUsageLedger {
@@ -66,12 +68,15 @@ export function sanitizePersistedModelUsageLedger(value: unknown): PersistedMode
   return {
     subagentTotals: sanitizeModelUsageTotals(raw?.subagentTotals) ?? emptyTotals(),
     recordedSubagentTaskIds: safeTaskIds(raw?.recordedSubagentTaskIds),
+    auxiliaryTotals: sanitizeModelUsageTotals(raw?.auxiliaryTotals) ?? emptyTotals(),
+    recordedAuxiliaryUsageIds: safeTaskIds(raw?.recordedAuxiliaryUsageIds),
   };
 }
 
 interface ModelUsageLedgerState extends PersistedModelUsageLedger {
   _hasHydrated: boolean;
   recordSubagentUsage: (taskId: string, usage: ModelUsageTotals) => void;
+  recordAuxiliaryUsage: (operationId: string, usage: ModelUsageTotals) => void;
 }
 
 const persistentLedgerStorage = createLocalforageStorage(
@@ -108,15 +113,37 @@ export function waitForModelUsageLedgerHydration(): Promise<void> {
 }
 
 /**
- * Long-lived, idempotent aggregate for delegated model usage.
+ * Long-lived, idempotent aggregates for delegated and auxiliary model usage.
  * The task journal remains bounded for UI history; this ledger survives its pruning.
- * Only provider-reported counters and opaque run IDs are persisted.
+ * Only provider-reported counters and opaque operation IDs are persisted.
  */
 export const useModelUsageLedgerStore = create<ModelUsageLedgerState>()(
   persist(
     (set, get) => ({
       ...sanitizePersistedModelUsageLedger(undefined),
       _hasHydrated: false,
+
+      recordAuxiliaryUsage: (operationId, usage) => {
+        const state = get();
+        const safeId = safeTaskId(operationId);
+        const safeUsage = sanitizeModelUsageTotals(usage);
+        if (
+          !state._hasHydrated ||
+          !safeId ||
+          !safeUsage ||
+          safeUsage.requests === 0 ||
+          state.recordedAuxiliaryUsageIds.includes(safeId)
+        ) return;
+        set((current) => {
+          if (current.recordedAuxiliaryUsageIds.includes(safeId)) return current;
+          return {
+            auxiliaryTotals: addTotals(current.auxiliaryTotals, safeUsage),
+            recordedAuxiliaryUsageIds: [
+              ...current.recordedAuxiliaryUsageIds, safeId,
+            ].slice(-MAX_RECORDED_USAGE_OPERATIONS),
+          };
+        });
+      },
 
       recordSubagentUsage: (taskId, usage) => {
         const state = get();
@@ -137,7 +164,7 @@ export const useModelUsageLedgerStore = create<ModelUsageLedgerState>()(
             recordedSubagentTaskIds: [
               ...current.recordedSubagentTaskIds,
               safeId,
-            ].slice(-MAX_RECORDED_SUBAGENT_RUNS),
+            ].slice(-MAX_RECORDED_USAGE_OPERATIONS),
           };
         });
       },
@@ -149,6 +176,8 @@ export const useModelUsageLedgerStore = create<ModelUsageLedgerState>()(
       partialize: (state) => ({
         subagentTotals: state.subagentTotals,
         recordedSubagentTaskIds: state.recordedSubagentTaskIds,
+        auxiliaryTotals: state.auxiliaryTotals,
+        recordedAuxiliaryUsageIds: state.recordedAuxiliaryUsageIds,
       }),
       merge: (persisted, current) => ({
         ...current,

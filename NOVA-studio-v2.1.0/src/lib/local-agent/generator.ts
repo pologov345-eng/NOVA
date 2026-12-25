@@ -1,6 +1,6 @@
 import type { ToolSet } from "ai";
 import { WebAppGenerator } from "../ai/generator";
-import { normalizeModelUsage } from "../ai/model-usage";
+import { aggregateModelUsage, normalizeModelUsage, type ModelUsageTotals } from "../ai/model-usage";
 import type {
   FileChange,
   GenerateResult,
@@ -2065,6 +2065,7 @@ export async function runLocalUtilityText(
     timeoutMs?: number;
     signal?: AbortSignal;
     onPrepared?: NonNullable<GeneratorEvents["onLocalCliPrepared"]>;
+    onUsage?: (usage: ModelUsageTotals) => void;
     utilityEffortPolicy?: LocalAgentStartRequest["utilityEffortPolicy"];
   } = {},
 ): Promise<string> {
@@ -2094,7 +2095,24 @@ export async function runLocalUtilityText(
       systemPrompt: instructions,
     },
   );
-  const generation = generator.generate(prompt);
+  const reportUsage = (messages: Message[]) => {
+    try {
+      const usage = aggregateModelUsage(messages);
+      if (usage.requests > 0) options.onUsage?.(usage);
+    } catch {
+      // Usage telemetry is best-effort and must not affect utility output.
+    }
+  };
+  const generation = generator.generate(prompt).then(
+    (result) => {
+      reportUsage(generator.getMessages());
+      return result;
+    },
+    (error) => {
+      reportUsage(generator.getMessages());
+      throw error;
+    },
+  );
   const timeoutMs = options.timeoutMs;
   const signal = options.signal;
   let timeoutId: ReturnType<typeof globalThis.setTimeout> | undefined;

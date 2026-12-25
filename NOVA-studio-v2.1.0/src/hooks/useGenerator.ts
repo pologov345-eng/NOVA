@@ -3,6 +3,7 @@ import type { Dispatch, SetStateAction } from "react";
 import type { ToolSet } from "ai";
 import bundledDesignSkills from "virtual:bundled-design-skills";
 import { isProviderRequestFailure } from "../lib/ai/generator";
+import { aggregateModelUsage, normalizeModelUsage, type ModelUsageTotals } from "../lib/ai/model-usage";
 import type {
   GenerateResult,
   GenerationBackend,
@@ -36,6 +37,7 @@ import { useSettingsStore } from "../store/settings";
 import { useInteractiveStore } from "../store/interactive";
 import { useSubagentStore } from "../store/subagent";
 import { useTaskJournalStore, waitForTaskJournalHydration } from "../store/task-journal";
+import { useModelUsageLedgerStore, waitForModelUsageLedgerHydration } from "../store/model-usage-ledger";
 import { useSandpackStore } from "../store/sandpack";
 import { filterMemoryMessages } from "../lib/utils/memory-filter";
 import { findWithdrawableUserMessageIndex } from "../lib/utils/merge-messages";
@@ -1414,6 +1416,15 @@ export function useGenerator({
     };
   }, [settings]);
 
+  const recordAuxiliaryModelUsage = useCallback((usage: ModelUsageTotals) => {
+    const operationId = `utility:${crypto.randomUUID()}`;
+    void waitForModelUsageLedgerHydration()
+      .then(() => {
+        useModelUsageLedgerStore.getState().recordAuxiliaryUsage(operationId, usage);
+      })
+      .catch(() => undefined);
+  }, []);
+
   const generateLocalUtilityText = useCallback(
     async (
       instructions: string,
@@ -1437,6 +1448,7 @@ export function useGenerator({
                 .getState()
                 .mergeLocalCliPreparedMetadata(preparedProvider, metadata);
             },
+            onUsage: recordAuxiliaryModelUsage,
           },
         );
       } catch (error) {
@@ -1447,7 +1459,7 @@ export function useGenerator({
         throw error;
       }
     },
-    [settings.localAgent],
+    [recordAuxiliaryModelUsage, settings.localAgent],
   );
 
   const generateLocalTitleText = useCallback(
@@ -1498,6 +1510,22 @@ export function useGenerator({
           abortSignal: options?.signal,
           timeout: options?.timeoutMs,
         });
+        try {
+          const modelUsage = normalizeModelUsage(
+            "api",
+            providerRoute.connection.apiType,
+            result.response?.modelId || providerRoute.model,
+            result.usage,
+          );
+          if (modelUsage) {
+            const totals = aggregateModelUsage([
+              { role: "assistant", metadata: { modelUsage } },
+            ]);
+            if (totals.requests > 0) recordAuxiliaryModelUsage(totals);
+          }
+        } catch {
+          // Usage telemetry is best-effort and must not affect the utility result.
+        }
         recordProviderConnectionSuccess(providerRoute.connection);
         return result.text.trim();
       } catch (error) {
@@ -1508,7 +1536,7 @@ export function useGenerator({
         throw error;
       }
     },
-    [generateLocalUtilityText, settings.runtime],
+    [generateLocalUtilityText, recordAuxiliaryModelUsage, settings.runtime],
   );
 
   const { triggerSmartTitle, compressContext } = useTitleAndCompression({

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useDesignReviewStore } from "../../../store/design-review";
+import { useModelUsageLedgerStore, waitForModelUsageLedgerHydration } from "../../../store/model-usage-ledger";
 import type { DesignReviewReport } from "../review";
 import type { createIsolatedDesignReviewSession } from "./backend";
 import { DesignReviewJobRunner } from "./runner";
@@ -81,7 +82,23 @@ function deferredSessionFactory() {
 }
 
 describe("DesignReviewJobRunner", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await waitForModelUsageLedgerHydration();
+    useModelUsageLedgerStore.setState({
+      subagentTotals: {
+        requests: 0, apiRequests: 0, localCliRequests: 0,
+        inputTokens: 0, outputTokens: 0, totalTokens: 0,
+        cachedInputTokens: 0, reasoningTokens: 0,
+      },
+      recordedSubagentTaskIds: [],
+      auxiliaryTotals: {
+        requests: 0, apiRequests: 0, localCliRequests: 0,
+        inputTokens: 0, outputTokens: 0, totalTokens: 0,
+        cachedInputTokens: 0, reasoningTokens: 0,
+      },
+      recordedAuxiliaryUsageIds: [],
+      _hasHydrated: true,
+    });
     useDesignReviewStore.getState().reset();
     useDesignReviewStore.getState().clearRuns();
   });
@@ -110,6 +127,34 @@ describe("DesignReviewJobRunner", () => {
     ).toBe("succeeded");
 
     fake.sessions[1].resolve(report);
+    await vi.waitFor(() => expect(runner.getActiveRunId()).toBeNull());
+  });
+
+  it("persists isolated Review token usage once under the run identity", async () => {
+    const fake = deferredSessionFactory();
+    const runner = new DesignReviewJobRunner(fake.factory);
+    const run = runner.start(input("conversation-usage"));
+    const onUsage = fake.factory.mock.calls[0][0].events?.onUsage;
+    expect(onUsage).toBeTypeOf("function");
+
+    onUsage?.({
+      requests: 2,
+      apiRequests: 2,
+      localCliRequests: 0,
+      inputTokens: 90,
+      outputTokens: 20,
+      totalTokens: 110,
+      cachedInputTokens: 5,
+      reasoningTokens: 4,
+    });
+    fake.sessions[0].resolve(report);
+
+    await vi.waitFor(() => {
+      expect(useModelUsageLedgerStore.getState().auxiliaryTotals.totalTokens).toBe(110);
+    });
+    expect(useModelUsageLedgerStore.getState().recordedAuxiliaryUsageIds).toEqual([
+      `design-review:${run.id}`,
+    ]);
     await vi.waitFor(() => expect(runner.getActiveRunId()).toBeNull());
   });
 

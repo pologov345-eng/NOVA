@@ -1074,6 +1074,39 @@ describe("LocalAgentGenerator", () => {
     );
   });
 
+  it("reports provider-reported token totals from a local utility call", async () => {
+    const onUsage = vi.fn();
+    localAgentMocks.start.mockImplementation(
+      async (
+        _request: LocalAgentStartRequest,
+        onEvent: (event: LocalAgentEvent) => void,
+      ) => {
+        onEvent({ type: "usage", inputTokens: 8, outputTokens: 2, cachedInputTokens: 1 });
+        queueMicrotask(() => completeRun(onEvent, "run-utility-usage"));
+        return "run-utility-usage";
+      },
+    );
+
+    await runLocalUtilityText(
+      { provider: "codex", model: "", effort: "" },
+      "Create a title",
+      "Original request",
+      { onUsage },
+    );
+
+    await vi.waitFor(() => expect(onUsage).toHaveBeenCalledOnce());
+    expect(onUsage).toHaveBeenCalledWith({
+      requests: 1,
+      apiRequests: 0,
+      localCliRequests: 1,
+      inputTokens: 8,
+      outputTokens: 2,
+      totalTokens: 10,
+      cachedInputTokens: 1,
+      reasoningTokens: 0,
+    });
+  });
+
   it("aborts a local utility title call when its timeout expires", async () => {
     localAgentMocks.start.mockResolvedValue("utility-timeout-run");
 
