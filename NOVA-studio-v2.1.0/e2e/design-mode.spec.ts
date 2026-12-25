@@ -141,7 +141,7 @@ async function seedDesignProject(
   page.on("response", (response) => {
     const url = response.url();
     if (/codesandbox|sandpack|static-browser|worker|service-worker/i.test(url) &&
-        (response.status() >= 400 || /tokens\\.css$|sandpack.*\\/$/.test(url))) {
+        (response.status() >= 400 || url.endsWith("/tokens.css") || (/sandpack/i.test(url) && url.endsWith("/")))) {
       console.log("[preview-http-response]", JSON.stringify({
         status: response.status(),
         contentType: response.headers()["content-type"] ?? "",
