@@ -2524,10 +2524,16 @@ export function useGenerator({
           if (!isCurrentCandidate()) return;
           runHasObservableOutputRef.current = true;
           setFiles(newFiles);
-          if (activeToolProfileRef.current !== "design_review") {
-            createSnapshotForCurrentState(getT().message.toolCheckpoint);
-          }
           const journalTaskId = logicalRunIdRef.current;
+          if (activeToolProfileRef.current !== "design_review") {
+            const snapshot = createSnapshotForCurrentState(
+              getT().message.toolCheckpoint,
+              generatorConversationId,
+            );
+            if (journalTaskId && snapshot) {
+              useTaskJournalStore.getState().recordSnapshot(journalTaskId, snapshot.id);
+            }
+          }
           if (journalTaskId) useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "project_changed" });
         },
         onTemplateChange: (tmpl, newFiles) => {
@@ -2535,18 +2541,34 @@ export function useGenerator({
           runHasObservableOutputRef.current = true;
           setTemplate(tmpl);
           setFiles(newFiles);
+          const journalTaskId = logicalRunIdRef.current;
           if (activeToolProfileRef.current !== "design_review") {
-            createSnapshotForCurrentState(getT().message.toolCheckpoint);
+            const snapshot = createSnapshotForCurrentState(
+              getT().message.toolCheckpoint,
+              generatorConversationId,
+            );
+            if (journalTaskId && snapshot) {
+              useTaskJournalStore.getState().recordSnapshot(journalTaskId, snapshot.id);
+            }
           }
+          if (journalTaskId) useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "project_changed" });
           restartSandpack();
         },
         onDependenciesChange: (newFiles) => {
           if (!isCurrentCandidate()) return;
           runHasObservableOutputRef.current = true;
           setFiles(newFiles);
+          const journalTaskId = logicalRunIdRef.current;
           if (activeToolProfileRef.current !== "design_review") {
-            createSnapshotForCurrentState(getT().message.toolCheckpoint);
+            const snapshot = createSnapshotForCurrentState(
+              getT().message.toolCheckpoint,
+              generatorConversationId,
+            );
+            if (journalTaskId && snapshot) {
+              useTaskJournalStore.getState().recordSnapshot(journalTaskId, snapshot.id);
+            }
           }
+          if (journalTaskId) useTaskJournalStore.getState().recordEvent(journalTaskId, { kind: "project_changed" });
           restartSandpack();
         },
         onComplete: (result) => {
@@ -2581,7 +2603,11 @@ export function useGenerator({
             ]);
           }
           if (activeToolProfileRef.current !== "design_review") {
-            createSnapshotForCurrentState();
+            const snapshot = createSnapshotForCurrentState(undefined, generatorConversationId);
+            const journalTaskId = logicalRunIdRef.current;
+            if (journalTaskId && snapshot) {
+              useTaskJournalStore.getState().recordSnapshot(journalTaskId, snapshot.id);
+            }
           }
         },
         onError: (error) => {

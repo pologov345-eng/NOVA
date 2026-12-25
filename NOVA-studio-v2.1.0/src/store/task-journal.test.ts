@@ -103,6 +103,7 @@ describe("persistent task journal", () => {
         startedAt: 1,
         updatedAt: 2,
         finishedAt: 2,
+        lastSnapshotId: "snapshot-validated",
         prompt: "PRIVATE PROMPT",
         apiKey: "PRIVATE KEY",
         events: [{
@@ -128,6 +129,7 @@ describe("persistent task journal", () => {
     });
 
     expect(Object.keys(sanitized)).toEqual(["task-good"]);
+    expect(sanitized["task-good"].lastSnapshotId).toBe("snapshot-validated");
     expect(sanitized["task-good"].events[0]).toMatchObject({
       kind: "tool_completed",
       toolName: "run_tests",
@@ -146,6 +148,29 @@ describe("persistent task journal", () => {
     const task = useTaskJournalStore.getState().tasks["task-bounded"];
     expect(task.events).toHaveLength(120);
     expect(task.events.at(-1)?.kind).toBe("retry");
+  });
+
+  it("preserves the latest verified snapshot reference when a task is resumed", () => {
+    const store = useTaskJournalStore.getState();
+    store.startTask({
+      id: "task-resume-snapshot",
+      conversationId: "conversation-1",
+      kind: "conversation",
+    });
+    store.recordSnapshot("task-resume-snapshot", "snapshot-verified");
+    store.finishTask("task-resume-snapshot", "interrupted");
+
+    store.resumeTask({
+      id: "task-resume-snapshot",
+      conversationId: "conversation-1",
+      kind: "conversation",
+    });
+
+    const task = useTaskJournalStore.getState().tasks["task-resume-snapshot"];
+    expect(task.status).toBe("running");
+    expect(task.lastSnapshotId).toBe("snapshot-verified");
+    expect(task.events.map((event) => event.kind)).toContain("snapshot_saved");
+    expect(task.events.at(-1)?.kind).toBe("resumed");
   });
 
   it("resumes an interrupted task without discarding previous events", () => {

@@ -14,7 +14,7 @@ export type JournalEventKind =
   | "started" | "resumed" | "phase_changed" | "model_selected"
   | "tool_started" | "tool_completed" | "project_changed"
   | "verification_started" | "verification_passed" | "verification_failed"
-  | "retry" | "completed" | "failed" | "aborted" | "interrupted" | "needs_attention";
+  | "snapshot_saved" | "retry" | "completed" | "failed" | "aborted" | "interrupted" | "needs_attention";
 
 export interface JournalTaskEvent {
   id: string;
@@ -23,6 +23,7 @@ export interface JournalTaskEvent {
   phase?: JournalTaskPhase;
   toolName?: string;
   success?: boolean;
+  snapshotId?: string;
 }
 
 export interface JournalTask {
@@ -35,6 +36,7 @@ export interface JournalTask {
   status: JournalTaskStatus;
   phase: JournalTaskPhase;
   currentTool?: string;
+  lastSnapshotId?: string;
   startedAt: number;
   updatedAt: number;
   finishedAt?: number;
@@ -65,7 +67,7 @@ const JOURNAL_PHASES = new Set<JournalTaskPhase>([
 ]);
 const JOURNAL_EVENT_KINDS = new Set<JournalEventKind>([
   "started", "resumed", "phase_changed", "model_selected", "tool_started",
-  "tool_completed", "project_changed", "verification_started", "verification_passed",
+  "tool_completed", "project_changed", "snapshot_saved", "verification_started", "verification_passed",
   "verification_failed", "retry", "completed", "failed", "aborted",
   "interrupted", "needs_attention",
 ]);
@@ -118,6 +120,7 @@ function sanitizeToolName(value: unknown): string | undefined {
 
 function appendEvent(task: JournalTask, input: TaskEventInput, now: number): JournalTaskEvent[] {
   const toolName = sanitizeToolName(input.toolName);
+  const snapshotId = safeStoredIdentifier(input.snapshotId);
   const event: JournalTaskEvent = {
     id: crypto.randomUUID(),
     at: now,
@@ -125,6 +128,7 @@ function appendEvent(task: JournalTask, input: TaskEventInput, now: number): Jou
     ...(input.phase ? { phase: input.phase } : {}),
     ...(toolName ? { toolName } : {}),
     ...(input.success !== undefined ? { success: input.success } : {}),
+    ...(snapshotId ? { snapshotId } : {}),
   };
   return [...task.events, event].slice(-MAX_EVENTS_PER_TASK);
 }
@@ -183,6 +187,7 @@ function sanitizePersistedEvent(value: unknown, taskId: string, index: number, f
     ? event.phase as JournalTaskPhase
     : undefined;
   const toolName = sanitizeToolName(event.toolName);
+  const snapshotId = safeStoredIdentifier(event.snapshotId);
   return {
     id,
     at: finiteTimestamp(event.at, fallbackTime),
@@ -190,6 +195,7 @@ function sanitizePersistedEvent(value: unknown, taskId: string, index: number, f
     ...(phase ? { phase } : {}),
     ...(toolName ? { toolName } : {}),
     ...(typeof event.success === "boolean" ? { success: event.success } : {}),
+    ...(snapshotId ? { snapshotId } : {}),
   };
 }
 
@@ -219,6 +225,7 @@ export function sanitizePersistedTasks(value: unknown): Record<string, JournalTa
     const parentTaskId = safeStoredIdentifier(raw.parentTaskId);
     const externalId = safeStoredIdentifier(raw.externalId);
     const currentTool = sanitizeToolName(raw.currentTool);
+    const lastSnapshotId = safeStoredIdentifier(raw.lastSnapshotId);
     const finishedAt = raw.finishedAt === undefined
       ? undefined
       : finiteTimestamp(raw.finishedAt, updatedAt);
@@ -233,6 +240,7 @@ export function sanitizePersistedTasks(value: unknown): Record<string, JournalTa
       status: raw.status as JournalTaskStatus,
       phase: raw.phase as JournalTaskPhase,
       ...(currentTool ? { currentTool } : {}),
+      ...(lastSnapshotId ? { lastSnapshotId } : {}),
       startedAt,
       updatedAt,
       ...(finishedAt !== undefined ? { finishedAt } : {}),
@@ -250,6 +258,7 @@ interface TaskJournalState {
   resumeTask: (input: StartJournalTaskInput) => void;
   setPhase: (id: string, phase: JournalTaskPhase) => void;
   recordEvent: (id: string, event: TaskEventInput) => void;
+  recordSnapshot: (id: string, snapshotId: string) => void;
   finishTask: (id: string, status: Exclude<JournalTaskStatus, "running">) => void;
   interruptIfRunning: (id: string) => void;
   getTasksForConversation: (conversationId: string) => JournalTask[];
@@ -301,6 +310,9 @@ export const useTaskJournalStore = create<TaskJournalState>()(
           ...(label ? { label } : {}),
           ...(parentTaskId ? { parentTaskId } : {}),
           ...(externalId ? { externalId } : {}),
+          ...(safeStoredIdentifier(existing.lastSnapshotId)
+            ? { lastSnapshotId: safeStoredIdentifier(existing.lastSnapshotId)! }
+            : {}),
           status: "running",
           phase: existing.phase,
           updatedAt: now,
@@ -336,6 +348,9 @@ export const useTaskJournalStore = create<TaskJournalState>()(
           ...(event.phase ? { phase: event.phase } : {}),
           ...(safeToolName ? { toolName: safeToolName } : {}),
           ...(event.success !== undefined ? { success: event.success } : {}),
+          ...(safeStoredIdentifier(event.snapshotId)
+            ? { snapshotId: safeStoredIdentifier(event.snapshotId)! }
+            : {}),
         };
         const updated: JournalTask = {
           ...current,
@@ -345,6 +360,24 @@ export const useTaskJournalStore = create<TaskJournalState>()(
                 : current.currentTool,
           updatedAt: now,
           events: appendEvent(current, normalizedEvent, now),
+        };
+        set((state) => ({ tasks: { ...state.tasks, [id]: updated } }));
+      },
+
+      recordSnapshot: (id, snapshotId) => {
+        const current = get().tasks[id];
+        const safeSnapshotId = safeStoredIdentifier(snapshotId);
+        if (!current || current.status !== "running" || !safeSnapshotId ||
+          current.lastSnapshotId === safeSnapshotId) return;
+        const now = Date.now();
+        const updated: JournalTask = {
+          ...current,
+          lastSnapshotId: safeSnapshotId,
+          updatedAt: now,
+          events: appendEvent(current, {
+            kind: "snapshot_saved",
+            snapshotId: safeSnapshotId,
+          }, now),
         };
         set((state) => ({ tasks: { ...state.tasks, [id]: updated } }));
       },

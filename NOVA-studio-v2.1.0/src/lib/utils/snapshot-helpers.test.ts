@@ -46,8 +46,9 @@ describe("createSnapshotForCurrentState", () => {
     };
     mocks.snapshotState = { createSnapshot, renameSnapshot, getSnapshots };
 
-    createSnapshotForCurrentState("Tool action checkpoint");
+    const result = createSnapshotForCurrentState("Tool action checkpoint");
 
+    expect(result).toEqual({ id: "snapshot-2" });
     expect(createSnapshot).toHaveBeenCalledWith(
       "conversation-1",
       "assistant-assistant-1",
@@ -92,6 +93,42 @@ describe("createSnapshotForCurrentState", () => {
       "conversation-1",
       "snapshot-empty",
       "Tool action checkpoint",
+    );
+  });
+
+  it("snapshots the requested project even when another project is active", () => {
+    const files = { "src/Worker.ts": "export const worker = true;" };
+    const snapshot = { id: "snapshot-target" };
+    const createSnapshot = vi.fn().mockReturnValue(snapshot);
+    const renameSnapshot = vi.fn();
+    const getSnapshots = vi.fn().mockReturnValue([{ id: "previous" }]);
+    mocks.conversationState = {
+      activeId: "conversation-active",
+      conversations: {
+        "conversation-active": {
+          id: "conversation-active",
+          files: { "src/Active.ts": "active" },
+          assets: {},
+          messages: [{ id: "active-message", role: "assistant", content: "Active" }],
+        },
+        "conversation-target": {
+          id: "conversation-target",
+          files,
+          assets: {},
+          messages: [{ id: "target-message", role: "assistant", content: "Target" }],
+        },
+      },
+    };
+    mocks.snapshotState = { createSnapshot, renameSnapshot, getSnapshots };
+
+    const result = createSnapshotForCurrentState("Recovery checkpoint", "conversation-target");
+
+    expect(result).toBe(snapshot);
+    expect(createSnapshot).toHaveBeenCalledWith(
+      "conversation-target",
+      "assistant-target-message",
+      files,
+      {},
     );
   });
 
