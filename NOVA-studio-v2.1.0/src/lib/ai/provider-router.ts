@@ -10,7 +10,7 @@ import {
   supportsModelCatalog,
   isCloudflareWorkersAIBaseUrl,
 } from "./provider-config";
-import type { ApiAuthMode, ApiType, ModelTask } from "./provider-config";
+import type { ApiAuthMode, ApiModelMetadata, ApiType, ModelTask } from "./provider-config";
 
 export interface ProviderRouterProfile {
   id: string;
@@ -551,12 +551,25 @@ export async function selectProviderForTask(input: {
   // Do not probe a provider while its cooldown is active. Retry will
   // automatically consider it again after the earliest cooldown expires.
   const connectionsToEvaluate = healthyConnections;
+  const capabilityRoutingActive =
+    hasRequirements && connections.some((connection) =>
+      isOpenRouterBaseUrl(connection.apiType, connection.apiBaseUrl),
+    );
 
   const evaluated = await mapWithConcurrency(
     connectionsToEvaluate,
     PROVIDER_CATALOG_CONCURRENCY,
     signal,
     async (connection, index) => {
+      const connectionHasCapabilityCatalog =
+        hasRequirements && isOpenRouterBaseUrl(connection.apiType, connection.apiBaseUrl);
+      if (capabilityRoutingActive && !connectionHasCapabilityCatalog) {
+        // Do not bypass an explicit capability requirement by silently routing
+        // to a provider whose model metadata cannot verify the requested feature.
+        excludeProvider(connection, "no_compatible_model");
+        return null;
+      }
+
       let resolvedConnection: ApiProviderConnection;
       try {
         resolvedConnection = await resolveConnectionCredentials(
@@ -581,8 +594,7 @@ export async function selectProviderForTask(input: {
       let catalogAvailable = false;
       let catalogRequestFailed = false;
       let catalogFailureKind: ProviderConnectionFailureKind | null = null;
-      const capabilityCatalogRequired =
-        hasRequirements && isOpenRouterBaseUrl(resolvedConnection.apiType, resolvedConnection.apiBaseUrl);
+      const capabilityCatalogRequired = connectionHasCapabilityCatalog;
 
       if (capabilityCatalogRequired) {
         try {
