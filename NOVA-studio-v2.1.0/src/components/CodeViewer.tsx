@@ -3300,7 +3300,7 @@ export function CodeViewer({
                 }
                 theme={isDark ? "dark" : "light"}
                 files={sandpackFiles}
-                options={{ activeFile: sandpackCurrentFile }}
+                options={{ activeFile: sandpackCurrentFile, initMode: "immediate" }}
                 style={{
                   height: "100%",
                   display: "flex",
