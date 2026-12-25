@@ -33,19 +33,38 @@ concurrency:
 
 jobs:
   macos-native:
-    # Build and test directly on an Apple Silicon M1 runner for the native target.
-    runs-on: macos-15
+    name: macOS ARM64 (${{ matrix.build_mode }})
+    # Keep a real M1 build as the authoritative native validation. The Intel
+    # lane cross-compiles the exact same ARM64 target so a capacity incident in
+    # the hosted ARM pool does not block creation of a testable Mac package.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            build_mode: native-m1
+            host_arch: arm64
+          - runner: macos-15-intel
+            build_mode: cross-compiled-intel
+            host_arch: x86_64
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     env:
-      # The standard M1 runner has 7 GB RAM; cap Cargo parallelism to avoid OOM.
+      # Keep Cargo memory use conservative on both hosted macOS runner sizes.
       CARGO_BUILD_JOBS: "2"
     steps:
-      - name: Диагностика окружения Apple Silicon
+      - name: Диагностика окружения сборки Apple Silicon
+        env:
+          EXPECTED_HOST_ARCH: ${{ matrix.host_arch }}
+          BUILD_MODE: ${{ matrix.build_mode }}
         run: |
           set -e
           sw_vers
           uname -a
-          test "$(uname -m)" = "arm64"
+          printf 'Build mode: %s\n' "$BUILD_MODE"
+          test "$(uname -m)" = "$EXPECTED_HOST_ARCH"
+          xcodebuild -version
+          python3 --version
           xcodebuild -version
           python3 --version
 
@@ -83,13 +102,10 @@ jobs:
       - name: Проверить актуальность Cargo.lock
         run: cargo metadata --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --format-version 1 --locked > /dev/null
 
-      - name: Проверить архитектуру Apple Silicon перед сборкой
-        run: test "$(uname -m)" = "arm64"
-
-      - name: Проверить нативную сборку для Apple Silicon
+      - name: Проверить компиляцию целевой архитектуры Apple Silicon
         run: cargo check --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --lib --target aarch64-apple-darwin --locked
 
-      - name: Запустить Rust unit tests на macOS Intel (host)
+      - name: Запустить Rust unit tests на архитектуре текущего runner
         run: cargo test --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --lib --locked
 
       - name: Подготовить подпись и notarization macOS (если заданы Secrets)
@@ -124,7 +140,7 @@ jobs:
       - name: Сохранить готовые пакеты macOS
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6 # v4
         with:
-          name: NOVA-macOS-aarch64
+          name: NOVA-macOS-aarch64-${{ matrix.build_mode }}
           path: NOVA-studio-v2.1.0/src-tauri/target/aarch64-apple-darwin/release/bundle/**
           if-no-files-found: error
           retention-days: 14
