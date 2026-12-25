@@ -88,7 +88,10 @@ describe("provider config helpers", () => {
     expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "sambanova")?.baseUrl).toBe("https://api.sambanova.ai/v1");
     expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "zai")?.baseUrl).toBe("https://api.z.ai/api/paas/v4");
     expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "qwen-model-studio")?.baseUrl).toBe("https://dashscope-intl.aliyuncs.com/compatible-mode/v1");
-    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "kilo")?.baseUrl).toBe("https://ai-gateway.kilo.ai/api/v1");
+    expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "kilo")).toMatchObject({
+      baseUrl: "https://ai-gateway.kilo.ai/api/v1",
+      apiKeyUrl: "https://app.kilo.ai/profile",
+    });
     expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "zro-moonmath")?.baseUrl).toBe("https://zro.moonmath.ai/v1");
     expect(API_PROVIDER_PRESETS.find((preset) => preset.id === "huggingface")).toMatchObject({
       baseUrl: "https://router.huggingface.co/v1",
