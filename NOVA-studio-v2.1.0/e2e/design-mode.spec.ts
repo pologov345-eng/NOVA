@@ -68,6 +68,16 @@ async function capturePreviewDiagnostics(page: import("@playwright/test").Page):
     ),
     bodyHtml: await frame.locator("body").evaluate((node) => node.innerHTML.slice(0, 2_500)).catch(() => "<unavailable>"),
   })));
+  const sandpackState = await page.getByTestId("sandpack-runtime-diagnostics").evaluate((node) => {
+    const element = node as HTMLOutputElement;
+    return {
+      status: element.dataset.status,
+      initMode: element.dataset.initMode,
+      environment: element.dataset.environment,
+      clientCount: element.dataset.clientCount,
+      error: element.dataset.error,
+    };
+  }).catch((error) => ({ error: error instanceof Error ? error.message : String(error) }));
   const iframeElements = await page.locator("iframe").evaluateAll((nodes) =>
     nodes.map((node) => {
       const iframe = node as HTMLIFrameElement;
@@ -90,7 +100,7 @@ async function capturePreviewDiagnostics(page: import("@playwright/test").Page):
       };
     }),
   );
-  console.log("[design-preview-diagnostics]", JSON.stringify({ frames, iframeElements }));
+  console.log("[design-preview-diagnostics]", JSON.stringify({ sandpackState, frames, iframeElements }));
 }
 
 async function expectPreviewHeading(

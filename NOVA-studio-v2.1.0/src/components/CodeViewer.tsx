@@ -13,6 +13,7 @@ import {
   SandpackCodeEditor,
   SandpackPreview,
   SandpackConsole,
+  useSandpack,
 } from "@codesandbox/sandpack-react";
 import type { SandpackPredefinedTemplate } from "@codesandbox/sandpack-react";
 import { Terminal } from "lucide-react";
@@ -182,6 +183,21 @@ interface PendingDesignNavigation {
   reject: (error: Error) => void;
   timeout: number;
   removeAbortListener: () => void;
+}
+
+function SandpackRuntimeDiagnostics() {
+  const { sandpack } = useSandpack();
+  return (
+    <output
+      hidden
+      data-testid="sandpack-runtime-diagnostics"
+      data-status={sandpack.status}
+      data-init-mode={sandpack.initMode}
+      data-environment={sandpack.environment}
+      data-client-count={Object.keys(sandpack.clients).length}
+      data-error={sandpack.error?.message ?? ""}
+    />
+  );
 }
 
 const EMPTY_PROJECT_ASSETS: ProjectAssets = {};
@@ -3309,6 +3325,7 @@ export function CodeViewer({
                   onFileChange={handleSandpackFileChange}
                 />
                 <SandpackLayout style={{ flex: 1, minHeight: 0 }}>
+                  <SandpackRuntimeDiagnostics />
                   {/* Preview */}
                   {previewEnabled && assetProjectionStatus === "ready" && (
                     <div
