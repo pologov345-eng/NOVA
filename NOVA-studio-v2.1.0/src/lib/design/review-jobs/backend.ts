@@ -1,5 +1,6 @@
 import type { ToolSet } from "ai";
 import { prepareScreenshot } from "../../images/screenshot";
+import { aggregateModelUsage, type ModelUsageTotals } from "../../ai/model-usage";
 import { createOpenAIGenerator } from "../../ai/client";
 import type {
   GenerationBackend,
@@ -43,6 +44,7 @@ export interface IsolatedDesignReviewEvents {
   onRetry?: (attempt: number, maxAttempts: number, error: Error) => void;
   onToolCall?: (name: string) => void;
   onReport?: (report: DesignReviewReport) => void;
+  onUsage?: (usage: ModelUsageTotals) => void;
 }
 
 export interface IsolatedDesignReviewOptions {
