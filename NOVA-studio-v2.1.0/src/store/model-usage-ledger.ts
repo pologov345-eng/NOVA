@@ -74,9 +74,29 @@ interface ModelUsageLedgerState extends PersistedModelUsageLedger {
   recordSubagentUsage: (taskId: string, usage: ModelUsageTotals) => void;
 }
 
-const ledgerStorage = createLocalforageStorage(
+const persistentLedgerStorage = createLocalforageStorage(
   localforage.createInstance({ name: "nova-model-usage-ledger" }),
 );
+
+// Vitest/Node has no IndexedDB or LocalStorage backend. Keep the same async
+// storage contract there without attempting to initialize a browser database.
+// Tauri and browser builds always use the durable LocalForage adapter.
+const inMemoryLedgerValues = new Map<string, string>();
+const inMemoryLedgerStorage = {
+  getItem: async (name: string): Promise<string | null> =>
+    inMemoryLedgerValues.get(name) ?? null,
+  setItem: async (name: string, value: string): Promise<void> => {
+    inMemoryLedgerValues.set(name, value);
+  },
+  removeItem: async (name: string): Promise<void> => {
+    inMemoryLedgerValues.delete(name);
+  },
+};
+
+const ledgerStorage =
+  typeof window === "undefined"
+    ? inMemoryLedgerStorage
+    : persistentLedgerStorage;
 
 let resolveHydration!: () => void;
 const hydrationPromise = new Promise<void>((resolve) => {
