@@ -76,6 +76,7 @@ import {
   recordProviderConnectionSuccess,
   selectProviderForTask,
 } from "../lib/ai/provider-router";
+import { shouldAttemptAutomaticProviderFailover } from "../lib/ai/provider-failover";
 import type {
   ApiProviderConnection,
   ProviderConnectionFailureKind,
@@ -965,6 +966,9 @@ export function useGenerator({
   const outputSchedulerRef = useRef<AdaptiveOutputScheduler | null>(null);
   const runConversationIdRef = useRef<string | null>(null);
   const providerSelectionAbortRef = useRef<AbortController | null>(null);
+  // A provider can be retried automatically only before any answer, tool call,
+  // or project mutation has escaped into the current run.
+  const runHasObservableOutputRef = useRef(false);
   const runIdentityRef = useRef<ConversationIdentity | null>(null);
   const generationRunEpochRef = useRef(0);
   const forcedSkillsPromptRef = useRef("");
@@ -2366,6 +2370,7 @@ export function useGenerator({
       const generatorEvents = {
         onModelResolved: (modelId) => {
           if (!isCurrentCandidate() || !modelId.trim()) return;
+          runHasObservableOutputRef.current = true;
           setSelectedModelSummary((current) => {
             if (!current) return current;
             const parts = current.split(" · ");
@@ -2375,6 +2380,7 @@ export function useGenerator({
         },
         onText: (delta) => {
           if (!isCurrentCandidate()) return;
+          runHasObservableOutputRef.current = true;
           setRuntimeWaitMessage(null);
           setRunState("streaming");
           setIsThinkingStreaming(false);
@@ -2383,6 +2389,7 @@ export function useGenerator({
         },
         onThinking: (delta) => {
           if (!isCurrentCandidate()) return;
+          runHasObservableOutputRef.current = true;
           setRuntimeWaitMessage(null);
           setRunState("streaming");
           setIsThinkingStreaming(true);
@@ -2390,6 +2397,7 @@ export function useGenerator({
         },
         onToolCall: (name, id) => {
           if (!isCurrentCandidate()) return;
+          runHasObservableOutputRef.current = true;
           setRuntimeWaitMessage(null);
           setIsThinkingStreaming(false);
           setRunState(
@@ -2433,6 +2441,7 @@ export function useGenerator({
         },
         onToolResult: (_name, _args, result, _toolCallId, output) => {
           if (!isCurrentCandidate()) return;
+          runHasObservableOutputRef.current = true;
           const persistedArguments = serializeToolArgumentsForHistory(
             _name,
             _args,
@@ -2481,6 +2490,7 @@ export function useGenerator({
         },
         onFileChange: (newFiles) => {
           if (!isCurrentCandidate()) return;
+          runHasObservableOutputRef.current = true;
           setFiles(newFiles);
           if (activeToolProfileRef.current !== "design_review") {
             createSnapshotForCurrentState(getT().message.toolCheckpoint);
@@ -2488,6 +2498,7 @@ export function useGenerator({
         },
         onTemplateChange: (tmpl, newFiles) => {
           if (!isCurrentCandidate()) return;
+          runHasObservableOutputRef.current = true;
           setTemplate(tmpl);
           setFiles(newFiles);
           if (activeToolProfileRef.current !== "design_review") {
@@ -2497,6 +2508,7 @@ export function useGenerator({
         },
         onDependenciesChange: (newFiles) => {
           if (!isCurrentCandidate()) return;
+          runHasObservableOutputRef.current = true;
           setFiles(newFiles);
           if (activeToolProfileRef.current !== "design_review") {
             createSnapshotForCurrentState(getT().message.toolCheckpoint);
@@ -3950,6 +3962,7 @@ export function useGenerator({
       const providerSelectionController = new AbortController();
       providerSelectionAbortRef.current = providerSelectionController;
       const runEpoch = ++generationRunEpochRef.current;
+      runHasObservableOutputRef.current = false;
       const customSystemPromptSnapshot =
         useSettingsStore.getState().system.customSystemPrompt;
       logicalRunIdRef.current = crypto.randomUUID();
@@ -4181,16 +4194,139 @@ export function useGenerator({
         }
       } catch (err: any) {
         if (!isCurrentRun()) return;
+        const failedRoute = selectedProviderRoute;
         const failureKind = providerFailureKind(err);
-        if (selectedProviderRoute && failureKind) {
-          recordProviderConnectionFailure(
-            selectedProviderRoute.connection,
-            failureKind,
-          );
+        if (failedRoute && failureKind) {
+          recordProviderConnectionFailure(failedRoute.connection, failureKind);
         }
-        console.error("Error generating:", err);
-        if (err?.name !== "AbortError") {
-          appendGenerationError(err, {
+
+        let recoveredByFailover = false;
+        let errorToDisplay: unknown = err;
+        const currentAISettings = useSettingsStore.getState().ai;
+        if (
+          failedRoute &&
+          shouldAttemptAutomaticProviderFailover({
+            runtime: currentAISettings.runtime,
+            modelSelectionMode: currentAISettings.modelSelectionMode,
+            failureKind,
+            hasObservableOutput: runHasObservableOutputRef.current,
+            isInternalRun: Boolean(options.messageOrigin),
+          })
+        ) {
+          let fallbackRoute: ProviderRouteSelection | null = null;
+          try {
+            // The failed connection is now in cooldown. The router can choose
+            // another verified profile without repeating already-visible work.
+            fallbackRoute = await selectProviderForTask({
+              settings: currentAISettings,
+              prompt: content,
+              signal: providerSelectionController.signal,
+            });
+            if (!isCurrentRun()) return;
+            if (
+              fallbackRoute &&
+              fallbackRoute.connection.id !== failedRoute.connection.id
+            ) {
+              selectedProviderRoute = fallbackRoute;
+              persistProviderRouteHistory(
+                runConversationId,
+                currentRequest,
+                currentMessageIndex,
+                fallbackRoute,
+                "generate",
+              );
+              setSelectedModelSummary(formatProviderRouteSummary(fallbackRoute));
+
+              const activeConversation =
+                useConversationStore.getState().conversations[runConversationId];
+              if (!activeConversation) {
+                throw new Error("The project conversation is no longer available.");
+              }
+              const fallbackGenerator = await getGenerator(
+                fallbackRoute.model,
+                fallbackRoute.connection,
+              );
+              if (!isCurrentRun()) return;
+              if (!fallbackGenerator) {
+                throw new Error("NOVA could not initialize the backup AI provider.");
+              }
+
+              fallbackGenerator.setFiles(activeConversation.files);
+              configureDesignRun(activeConversation, {
+                expectedChangeModes:
+                  options.designExpectedChangeModes ??
+                  getLastDesignExpectedChangeModes(activeConversation.messages),
+                profile: runWorkspace.profile,
+              });
+              fallbackGenerator.syncMessages(
+                appendAgnesManifestToLastUserMessage(
+                  await getMessagesForAPI(activeConversation),
+                  agnesManifest,
+                ),
+              );
+              await applyDynamicGeneratorState(
+                fallbackGenerator,
+                getLastForcedSkillIds(activeConversation.messages),
+                {
+                  customSystemPromptSnapshot,
+                  promptWorkspaceMode: runWorkspace.promptWorkspaceMode,
+                  mode: runWorkspace.mode,
+                  profile: runWorkspace.profile,
+                  isCurrent: isCurrentRun,
+                },
+              );
+              if (!isCurrentRun()) return;
+
+              // Reset the guard for the backup attempt. Any new text, tool
+              // request/result or file change makes another failover unsafe.
+              runHasObservableOutputRef.current = false;
+              let fallbackResult = await fallbackGenerator.retry();
+              fallbackResult = await continueDesignTasks(
+                fallbackGenerator,
+                fallbackResult,
+                isCurrentRun,
+              );
+              fallbackResult = await settleUserInstructions(
+                fallbackGenerator,
+                fallbackResult,
+                runConversationId,
+                runEpoch,
+                !options.skipAutoQa,
+              );
+              if (!isCurrentRun()) return;
+
+              recordProviderConnectionSuccess(fallbackRoute.connection);
+              scheduleAutomaticDesignReview(
+                fallbackResult,
+                runConversationId,
+                modelPrompt,
+                options,
+              );
+              recoveredByFailover = true;
+              errorToDisplay = null;
+            }
+          } catch (fallbackError) {
+            if (!isCurrentRun()) return;
+            if (fallbackRoute) {
+              const fallbackFailureKind = providerFailureKind(fallbackError);
+              if (fallbackFailureKind) {
+                recordProviderConnectionFailure(
+                  fallbackRoute.connection,
+                  fallbackFailureKind,
+                );
+              }
+              errorToDisplay = fallbackError;
+            } else {
+              // No alternate verified route was available. Preserve the
+              // original provider error instead of hiding it with a routing error.
+              console.warn("Automatic provider failover was unavailable:", fallbackError);
+            }
+          }
+        }
+
+        if (!recoveredByFailover && (errorToDisplay as any)?.name !== "AbortError") {
+          console.error("Error generating:", errorToDisplay);
+          appendGenerationError(errorToDisplay, {
             replaceExisting: true,
             ...(options.messageOrigin ? { retryable: false } : {}),
           });
