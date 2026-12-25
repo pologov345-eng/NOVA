@@ -17,6 +17,8 @@ import {
   fetchCloudflareWorkersAIModelCatalog,
   fetchOllamaModelCatalog,
   parseOllamaModelCapabilities,
+  fetchLMStudioModelCatalog,
+  parseLMStudioModelCatalog,
   supportsModelCapabilityCatalog,
   fetchOpenRouterKeyLimits,
   parseOpenRouterKeyLimits,
@@ -652,6 +654,105 @@ describe("provider config helpers", () => {
       "openai-compatible",
       "https://remote.example.com:11434/v1",
       "",
+    )).resolves.toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("parses LM Studio v1 model capabilities and excludes non-LLM models", () => {
+    expect(parseLMStudioModelCatalog({
+      models: [
+        {
+          type: "llm",
+          key: "google/gemma-4-26b-a4b",
+          max_context_length: 262144,
+          capabilities: {
+            vision: true,
+            trained_for_tool_use: true,
+            reasoning: { allowed_options: ["off", "on"], default: "on" },
+          },
+        },
+        {
+          type: "llm",
+          key: "deepseek-r1",
+          max_context_length: 131072,
+          capabilities: {
+            vision: false,
+            trained_for_tool_use: true,
+            reasoning: { allowed_options: ["on"], default: "on" },
+          },
+        },
+        { type: "embedding", key: "nomic-embed", max_context_length: 2048 },
+      ],
+    })).toEqual([
+      {
+        id: "google/gemma-4-26b-a4b",
+        inputModalities: ["text", "image"],
+        supportedParameters: ["tools", "reasoning"],
+        contextLength: 262144,
+      },
+      {
+        id: "deepseek-r1",
+        supportedParameters: ["tools", "reasoning"],
+        contextLength: 131072,
+      },
+    ]);
+  });
+
+  it("reads LM Studio v1 capabilities only from the local endpoint and uses an optional bearer token", async () => {
+    let capturedUrl = "";
+    let capturedHeaders = new Headers();
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedHeaders = new Headers(init?.headers);
+      return Response.json({
+        models: [{
+          type: "llm",
+          key: "google/gemma-4-26b-a4b",
+          max_context_length: 262144,
+          capabilities: { vision: true, trained_for_tool_use: true },
+        }],
+      });
+    }));
+
+    expect(supportsModelCapabilityCatalog("openai-compatible", "http://localhost:1234/v1")).toBe(true);
+    expect(supportsModelCapabilityCatalog("openai-compatible", "http://127.0.0.1:1234")).toBe(true);
+    expect(supportsModelCapabilityCatalog("openai-compatible", "https://localhost:1234/v1")).toBe(false);
+    expect(supportsModelCapabilityCatalog("openai-compatible", "http://remote.example:1234/v1")).toBe(false);
+    expect(supportsModelCapabilityCatalog("openai-compatible", "http://localhost:4321/v1")).toBe(false);
+
+    await expect(fetchLMStudioModelCatalog(
+      "openai-compatible",
+      "http://localhost:1234/v1",
+      "lm-studio-token",
+    )).resolves.toEqual([{
+      id: "google/gemma-4-26b-a4b",
+      inputModalities: ["text", "image"],
+      supportedParameters: ["tools"],
+      contextLength: 262144,
+    }]);
+
+    expect(capturedUrl).toBe("http://localhost:1234/api/v1/models");
+    expect(capturedHeaders.get("authorization")).toBe("Bearer lm-studio-token");
+    await expect(fetchLMStudioModelCatalog(
+      "openai-compatible",
+      "http://localhost:1234/v1",
+      "",
+    )).resolves.toEqual([{
+      id: "google/gemma-4-26b-a4b",
+      inputModalities: ["text", "image"],
+      supportedParameters: ["tools"],
+      contextLength: 262144,
+    }]);
+    expect(capturedHeaders.has("authorization")).toBe(false);
+  });
+
+  it("does not fetch LM Studio metadata from a remote host", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(fetchLMStudioModelCatalog(
+      "openai-compatible",
+      "https://remote.example.com:1234/v1",
+      "local-secret",
     )).resolves.toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
   });

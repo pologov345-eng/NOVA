@@ -127,3 +127,12 @@ Rust tests, подписание и создание macOS DMG пока не в�
 - Обнаружение ограничено loopback Ollama endpoint, максимум 64 модели и 4 параллельных запроса. Для каждой модели, у которой /api/show не ответил, capabilities остаются неизвестными; одна ошибка не отменяет каталог остальных моделей.
 - Добавлены тесты парсинга, loopback allowlist и выбора vision+tools модели; реальные smoke-тесты на установленном сервере Ollama остаются отдельным пунктом.
 - Источники: https://docs.ollama.com/api/show и https://docs.ollama.com/capabilities/thinking.
+
+
+## Дополнение 25 декабря 2026 — локальный LM Studio capability adapter
+
+- Добавлен запрос к актуальному native REST API LM Studio `GET /api/v1/models`; устаревший `/api/v0/models` не используется.
+- NOVA читает per-model `capabilities.vision`, `capabilities.trained_for_tool_use`, `capabilities.reasoning.allowed_options` и `max_context_length`; non-LLM entries исключаются из выбора чата.
+- Адаптер ограничен HTTP loopback на стандартном порту 1234 и базовым `/v1` endpoint. API token добавляется только как Bearer header, если пользователь настроил его; пустой токен не отправляется.
+- Добавлены parser, auth/allowlist tests и routing test для выбора vision+tools модели; физический smoke test на установленном LM Studio остаётся отдельной задачей.
+- Источники: https://lmstudio.ai/docs/developer/rest/list и https://lmstudio.ai/docs/developer/rest.

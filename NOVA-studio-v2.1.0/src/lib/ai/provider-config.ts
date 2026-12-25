@@ -500,7 +500,8 @@ export function supportsModelCapabilityCatalog(apiType: ApiType, apiBaseUrl: str
     isAnthropicBaseUrl(apiType, apiBaseUrl) ||
     (apiType === "openai-compatible" && (
       Boolean(getCloudflareWorkersAIAccountId(apiBaseUrl)) ||
-      isOllamaEndpoint(apiBaseUrl)
+      isOllamaEndpoint(apiBaseUrl) ||
+      isLMStudioEndpoint(apiBaseUrl)
     ));
 }
 
@@ -510,6 +511,20 @@ function isOllamaEndpoint(apiBaseUrl: string): boolean {
     return (
       (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]") &&
       (url.port === "11434" || url.port === "")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function isLMStudioEndpoint(apiBaseUrl: string): boolean {
+  try {
+    const url = new URL(apiBaseUrl);
+    return (
+      url.protocol === "http:" &&
+      (url.hostname === "localhost" || url.hostname === "127.0.0.1" || url.hostname === "[::1]") &&
+      (url.port === "1234" || url.port === "") &&
+      (url.pathname === "/" || url.pathname === "/v1" || url.pathname === "/v1/")
     );
   } catch {
     return false;
@@ -907,6 +922,78 @@ export async function fetchOllamaModelCatalog(
   return results.sort((left, right) => left.id.localeCompare(right.id));
 }
 
+/** Parse the current LM Studio v1 model catalogue, keeping unsupported fields unknown. */
+export function parseLMStudioModelCatalog(payload: unknown): ApiModelMetadata[] {
+  const result: ApiModelMetadata[] = [];
+  const seen = new Set<string>();
+  for (const item of readModelArray(payload, "models")) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const record = item as Record<string, unknown>;
+    if (record.type !== "llm") continue;
+    const id = normalizeModelId(record.key ?? record.id);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+
+    const capabilities =
+      record.capabilities && typeof record.capabilities === "object" && !Array.isArray(record.capabilities)
+        ? record.capabilities as Record<string, unknown>
+        : {};
+    const inputModalities = capabilities.vision === true ? ["text", "image"] : undefined;
+    const supportedParameters: string[] = [];
+    if (capabilities.trained_for_tool_use === true) supportedParameters.push("tools");
+
+    const reasoning =
+      capabilities.reasoning && typeof capabilities.reasoning === "object" && !Array.isArray(capabilities.reasoning)
+        ? capabilities.reasoning as Record<string, unknown>
+        : {};
+    const reasoningOptions = readBoundedStringArray(reasoning.allowed_options);
+    if (
+      reasoningOptions?.some((option) => option !== "off") ||
+      (typeof reasoning.default === "string" && reasoning.default !== "off")
+    ) {
+      supportedParameters.push("reasoning");
+    }
+
+    const maxContextLength = record.max_context_length;
+    const contextLength =
+      typeof maxContextLength === "number" &&
+      Number.isSafeInteger(maxContextLength) &&
+      maxContextLength > 0 &&
+      maxContextLength <= 100_000_000
+        ? maxContextLength
+        : undefined;
+
+    result.push({
+      id,
+      ...(inputModalities ? { inputModalities } : {}),
+      ...(supportedParameters.length > 0 ? { supportedParameters } : {}),
+      ...(contextLength !== undefined ? { contextLength } : {}),
+    });
+    if (result.length >= MODEL_LIST_LIMITS.maxModels) break;
+  }
+  return result;
+}
+
+/** Discover local LM Studio model capabilities through its current native v1 API. */
+export async function fetchLMStudioModelCatalog(
+  apiType: ApiType,
+  apiBaseUrl: string,
+  apiKey: string,
+  signal?: AbortSignal,
+): Promise<ApiModelMetadata[]> {
+  if (apiType !== "openai-compatible" || !isLMStudioEndpoint(apiBaseUrl)) return [];
+  const nativeBase = new URL(apiBaseUrl).origin;
+  const key = apiKey.trim();
+  const headers: Record<string, string> = {};
+  if (key) headers.Authorization = `Bearer ${key}`;
+  const payload = await fetchJsonWithTimeout(
+    `${nativeBase}/api/v1/models`,
+    { headers },
+    signal,
+  );
+  return parseLMStudioModelCatalog(payload);
+}
+
 /** Fetch Workers AI model capabilities using Cloudflare's documented OpenRouter marketplace response format. */
 export async function fetchCloudflareWorkersAIModelCatalog(
   apiType: ApiType,
@@ -946,6 +1033,9 @@ export async function fetchProviderModelCapabilities(
   }
   if (apiType === "openai-compatible" && isOllamaEndpoint(apiBaseUrl)) {
     return fetchOllamaModelCatalog(apiType, apiBaseUrl, apiKey, signal);
+  }
+  if (apiType === "openai-compatible" && isLMStudioEndpoint(apiBaseUrl)) {
+    return fetchLMStudioModelCatalog(apiType, apiBaseUrl, apiKey, signal);
   }
   return [];
 }

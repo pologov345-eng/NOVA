@@ -59,6 +59,45 @@ describe("provider task router", () => {
     expect(connections[0]?.name).toBe("Cloudflare Workers AI");
   });
 
+  it("routes local LM Studio image requests only to models with explicit vision and tool support", async () => {
+    const settings = createSettings({
+      apiType: "openai-compatible",
+      apiBaseUrl: "http://localhost:1234/v1",
+      apiKey: "",
+      model: "text-model",
+      apiProfiles: [],
+    });
+    const fetchModels = vi.fn();
+    const fetchModelCapabilities = vi.fn(async (): Promise<ApiModelMetadata[]> => [
+      { id: "text-model", contextLength: 32768 },
+      {
+        id: "vision-model",
+        inputModalities: ["text", "image"],
+        supportedParameters: ["tools"],
+        contextLength: 262144,
+      },
+    ]);
+
+    const route = await selectProviderForTask({
+      settings,
+      prompt: "Посмотри на скриншот",
+      requirements: {
+        inputModalities: ["image"],
+        requiredParameters: ["tools"],
+      },
+      fetchModels,
+      fetchModelCapabilities,
+    });
+
+    expect(route).toMatchObject({
+      connection: { id: "active", apiType: "openai-compatible" },
+      model: "vision-model",
+      method: "automatic",
+    });
+    expect(fetchModelCapabilities).toHaveBeenCalledOnce();
+    expect(fetchModels).not.toHaveBeenCalled();
+  });
+
   it("routes local Ollama image requests only to models with explicit vision and tool capabilities", async () => {
     const settings = createSettings({
       apiType: "openai-compatible",
