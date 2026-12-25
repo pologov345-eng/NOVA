@@ -222,7 +222,7 @@ describe("App Sandpack synchronization", () => {
       desktop: false,
       template: "static",
       previewMode: "sandpack",
-      environment: "static",
+      environment: "parcel",
     },
     {
       desktop: true,

@@ -186,9 +186,10 @@ interface PendingDesignNavigation {
 
 const EMPTY_PROJECT_ASSETS: ProjectAssets = {};
 const EMPTY_CANVAS_REQUESTS: readonly CanvasPreviewRequest[] = [];
-// The iframe bundler avoids the static service-worker relay's stale responses
-// in desktop webviews. Keep this setup stable across file updates.
-const DESKTOP_STATIC_PREVIEW_SETUP = { environment: "parcel" } as const;
+// Use Parcel for static projects in both browser and desktop builds. The
+// Sandpack "static" preset depends on a wildcard-domain service-worker relay;
+// Parcel keeps the preview on the same bundled runtime as the desktop app.
+const STATIC_PARCEL_PREVIEW_SETUP = { environment: "parcel" } as const;
 
 function afterPreviewPaint(): Promise<void> {
   return new Promise((resolve) => {
@@ -844,13 +845,14 @@ export function CodeViewer({
     () => projectSandpackRuntime(assetPreviewFiles, previewEnabled, template),
     [assetPreviewFiles, previewEnabled, template],
   );
+  const usesParcelStaticPreview = previewEnabled && template === "static";
   const staticPreviewProjection = useMemo(
     () =>
       projectStaticPreview(
         runtimePreviewProjection.files,
-        desktopMode && previewEnabled && template === "static",
+        usesParcelStaticPreview,
       ),
-    [runtimePreviewProjection.files, desktopMode, previewEnabled, template],
+    [runtimePreviewProjection.files, usesParcelStaticPreview],
   );
   const bridgeInjection = useMemo(
     () =>
@@ -3276,8 +3278,8 @@ export function CodeViewer({
                 }
                 customSetup={
                   reactPreviewProjection.customSetup ??
-                  (desktopMode && previewEnabled && template === "static"
-                    ? DESKTOP_STATIC_PREVIEW_SETUP
+                  (usesParcelStaticPreview
+                    ? STATIC_PARCEL_PREVIEW_SETUP
                     : undefined)
                 }
                 theme={isDark ? "dark" : "light"}
