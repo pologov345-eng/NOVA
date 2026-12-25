@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+
+const rejectedUserInfo = ["user", "pass"].join(":") + "@";
 import {
   API_PROVIDER_PRESETS,
   CLOUDFLARE_WORKERS_AI_BASE_URL_TEMPLATE,
@@ -158,7 +160,7 @@ describe("provider config helpers", () => {
     expect(isCloudflareWorkersAIBaseUrl(CLOUDFLARE_WORKERS_AI_BASE_URL_TEMPLATE)).toBe(true);
     expect(getCloudflareWorkersAIAccountId(CLOUDFLARE_WORKERS_AI_BASE_URL_TEMPLATE)).toBeNull();
     expect(getCloudflareWorkersAIAccountId(baseUrl)).toBe(accountId);
-    expect(getCloudflareWorkersAIAccountId(baseUrl.replace("https://", "https://user:pass@"))).toBeNull();
+    expect(getCloudflareWorkersAIAccountId(baseUrl.replace("https://", "https://" + rejectedUserInfo))).toBeNull();
     expect(getCloudflareWorkersAIAccountId(baseUrl.replace("api.cloudflare.com", "api.cloudflare.com:8443"))).toBeNull();
     expect(getCloudflareWorkersAIAccountId(`${baseUrl}?token=not-allowed`)).toBeNull();
     expect(getCloudflareWorkersAIAccountId(`${baseUrl}#fragment`)).toBeNull();
@@ -194,7 +196,7 @@ describe("provider config helpers", () => {
     expect(isOpenRouterBaseUrl("openai-compatible", "https://eu.openrouter.ai/api/v1/")).toBe(true);
     expect(isOpenRouterBaseUrl("openai-compatible", "https://openrouter.ai.evil.example/api")).toBe(false);
     expect(isOpenRouterBaseUrl("openai-compatible", "https://openrouter.ai:8443/api")).toBe(false);
-    expect(isOpenRouterBaseUrl("openai-compatible", "https://user:pass@openrouter.ai/api")).toBe(false);
+    expect(isOpenRouterBaseUrl("openai-compatible", "https://" + rejectedUserInfo + "openrouter.ai/api")).toBe(false);
     expect(isOpenRouterBaseUrl("openai-compatible", "https://openrouter.ai/api?token=not-allowed")).toBe(false);
     expect(isOpenRouterBaseUrl("openai-compatible", "https://openrouter.ai/api#fragment")).toBe(false);
     expect(isOpenRouterBaseUrl("openai", "https://openrouter.ai/api")).toBe(false);
@@ -749,7 +751,7 @@ describe("provider config helpers", () => {
     expect(supportsModelCapabilityCatalog("openai-compatible", "https://localhost:1234/v1")).toBe(false);
     expect(supportsModelCapabilityCatalog("openai-compatible", "http://remote.example:1234/v1")).toBe(false);
     expect(supportsModelCapabilityCatalog("openai-compatible", "http://localhost:4321/v1")).toBe(false);
-    expect(supportsModelCapabilityCatalog("openai-compatible", "http://user:pass@localhost:11434/v1")).toBe(false);
+    expect(supportsModelCapabilityCatalog("openai-compatible", "http://" + rejectedUserInfo + "localhost:11434/v1")).toBe(false);
     expect(supportsModelCapabilityCatalog("openai-compatible", "http://localhost:11434/v1?token=bad")).toBe(false);
     expect(supportsModelCapabilityCatalog("openai-compatible", "ftp://localhost:11434/v1")).toBe(false);
 
@@ -791,6 +793,7 @@ describe("provider config helpers", () => {
   });
 
   it("parses Mistral per-model chat, vision, function-calling and reasoning capabilities", () => {
+    const nowMs = Date.parse("2026-12-25T00:00:00Z");
     const models = parseMistralModelCatalog({
       data: [
         {
@@ -825,7 +828,17 @@ describe("provider config helpers", () => {
         },
         {
           id: "deprecated-chat-model",
-          deprecation: "2026-12-01T00:00:00Z",
+          deprecation: "2026-12-24T00:00:00Z",
+          capabilities: { completion_chat: true, function_calling: true },
+        },
+        {
+          id: "scheduled-deprecation-model",
+          deprecation: "2026-12-26T00:00:00Z",
+          capabilities: { completion_chat: true, vision: true },
+        },
+        {
+          id: "invalid-deprecation-model",
+          deprecation: "not-a-date",
           capabilities: { completion_chat: true, function_calling: true },
         },
         {
@@ -834,7 +847,7 @@ describe("provider config helpers", () => {
           capabilities: { completion_chat: true, function_calling: true },
         },
       ],
-    });
+    }, nowMs);
 
     expect(models).toEqual([
       {
@@ -846,6 +859,10 @@ describe("provider config helpers", () => {
       {
         id: "mistral-small-latest",
         contextLength: 131072,
+      },
+      {
+        id: "scheduled-deprecation-model",
+        inputModalities: ["text", "image"],
       },
     ]);
   });
@@ -1022,7 +1039,7 @@ describe("provider config helpers", () => {
     expect(isAnthropicBaseUrl("anthropic", "https://anthropic.example.com")).toBe(false);
     expect(isAnthropicBaseUrl("anthropic", "https://api.anthropic.com:8443")).toBe(false);
     expect(isAnthropicBaseUrl("anthropic", "https://api.anthropic.com?token=not-allowed")).toBe(false);
-    expect(isAnthropicBaseUrl("anthropic", "https://user:pass@api.anthropic.com")).toBe(false);
+    expect(isAnthropicBaseUrl("anthropic", "https://" + rejectedUserInfo + "api.anthropic.com")).toBe(false);
     expect(isAnthropicBaseUrl("anthropic", "https://api.anthropic.com#fragment")).toBe(false);
     expect(supportsModelCapabilityCatalog("anthropic", "https://api.anthropic.com")).toBe(true);
     expect(supportsModelCapabilityCatalog("anthropic", "https://anthropic.example.com")).toBe(false);

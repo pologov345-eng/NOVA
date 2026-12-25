@@ -992,18 +992,26 @@ export async function fetchOllamaModelCatalog(
 }
 
 /** Parse only documented Mistral model capabilities; non-chat and archived models are excluded. */
-export function parseMistralModelCatalog(payload: unknown): ApiModelMetadata[] {
+export function parseMistralModelCatalog(
+  payload: unknown,
+  nowMs: number = Date.now(),
+): ApiModelMetadata[] {
   const items = Array.isArray(payload) ? payload : readModelArray(payload, "data");
   const result: ApiModelMetadata[] = [];
   const seen = new Set<string>();
   for (const item of items) {
     if (!item || typeof item !== "object" || Array.isArray(item)) continue;
     const record = item as Record<string, unknown>;
-    if (
-      record.archived === true ||
-      record.internal === true ||
-      (typeof record.deprecation === "string" && record.deprecation.trim().length > 0)
-    ) continue;
+    const deprecation = record.deprecation;
+    const deprecationDate =
+      typeof deprecation === "string" ? Date.parse(deprecation.trim()) : Number.NaN;
+    const hasDeprecation = deprecation !== null && deprecation !== undefined;
+    const isDeprecated = hasDeprecation && (
+      typeof deprecation !== "string" ||
+      !Number.isFinite(deprecationDate) ||
+      deprecationDate <= nowMs
+    );
+    if (record.archived === true || record.internal === true || isDeprecated) continue;
     const capabilities =
       record.capabilities && typeof record.capabilities === "object" && !Array.isArray(record.capabilities)
         ? record.capabilities as Record<string, unknown>
