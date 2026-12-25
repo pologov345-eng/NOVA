@@ -270,6 +270,5 @@ export function createIsolatedDesignReviewSession(
         }
       }
     },
-    },
   };
 }
