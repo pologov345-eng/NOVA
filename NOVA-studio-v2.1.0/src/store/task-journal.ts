@@ -14,7 +14,7 @@ export type JournalEventKind =
   | "started" | "resumed" | "phase_changed" | "model_selected"
   | "tool_started" | "tool_completed" | "project_changed"
   | "verification_started" | "verification_passed" | "verification_failed"
-  | "retry" | "completed" | "failed" | "aborted" | "interrupted";
+  | "retry" | "completed" | "failed" | "aborted" | "interrupted" | "needs_attention";
 
 export interface JournalTaskEvent {
   id: string;
