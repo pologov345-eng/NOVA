@@ -56,7 +56,7 @@ import {
 type ApiConnectionProfile = NonNullable<AISettings["apiProfiles"]>[number];
 
 function normalizedProfileUrl(value: string): string {
-  return value.trim().replace(/\\/+$/, "");
+  return value.trim().replace(/\/+$/, "");
 }
 
 function createApiProfileId(): string {
