@@ -77,6 +77,69 @@ describe("provider task router", () => {
     expect(connections[0]?.name).toBe("Cloudflare Workers AI");
   });
 
+  it("routes DeepInfra chat models for agent tasks when the catalogue advertises the chat tag", async () => {
+    const settings = createSettings({
+      apiType: "openai-compatible",
+      apiBaseUrl: "https://api.deepinfra.com/v1/openai",
+      apiKey: "deepinfra-secret",
+      model: "meta-llama/Meta-Llama-4-Scout-17B-16E-Instruct",
+      apiProfiles: [],
+    });
+    const fetchModels = vi.fn();
+    const fetchModelCapabilities = vi.fn(async (): Promise<ApiModelMetadata[]> => [
+      {
+        id: "deepseek-ai/DeepSeek-V4.1-Flash",
+        inputModalities: ["text", "image"],
+        supportedParameters: ["tools", "reasoning"],
+        contextLength: 1048576,
+      },
+      {
+        id: "meta-llama/Meta-Llama-4-Scout-17B-16E-Instruct",
+        supportedParameters: ["tools"],
+        contextLength: 327680,
+      },
+    ]);
+
+    const route = await selectProviderForTask({
+      settings,
+      prompt: "Implement and test the requested change",
+      requirements: { requiredParameters: ["tools"] },
+      fetchModels,
+      fetchModelCapabilities,
+    });
+
+    expect(route).toMatchObject({
+      connection: { id: "active", apiType: "openai-compatible" },
+      model: "meta-llama/Meta-Llama-4-Scout-17B-16E-Instruct",
+      method: "automatic",
+    });
+    expect(fetchModelCapabilities).toHaveBeenCalledOnce();
+    expect(fetchModels).not.toHaveBeenCalled();
+  });
+
+  it("does not route DeepInfra chat models to image tasks without an explicit vision modality", async () => {
+    const settings = createSettings({
+      apiType: "openai-compatible",
+      apiBaseUrl: "https://api.deepinfra.com/v1/openai",
+      apiKey: "deepinfra-secret",
+      model: "meta-llama/Meta-Llama-4-Scout-17B-16E-Instruct",
+      apiProfiles: [],
+    });
+    await expect(selectProviderForTask({
+      settings,
+      prompt: "Inspect this screenshot",
+      requirements: {
+        inputModalities: ["image"],
+        requiredParameters: ["tools"],
+      },
+      fetchModelCapabilities: vi.fn(async (): Promise<ApiModelMetadata[]> => [{
+        id: "meta-llama/Meta-Llama-4-Scout-17B-16E-Instruct",
+        supportedParameters: ["tools"],
+        contextLength: 327680,
+      }]),
+    })).rejects.toThrow("could not verify a connected model");
+  });
+
   it("routes image requests to Mistral only when its official catalogue confirms vision and function calling", async () => {
     const settings = createSettings({
       apiType: "openai-compatible",

@@ -24,6 +24,9 @@ import {
   fetchMistralModelCatalog,
   parseMistralModelCatalog,
   isMistralBaseUrl,
+  fetchDeepInfraModelCatalog,
+  parseDeepInfraModelCatalog,
+  isDeepInfraBaseUrl,
   supportsModelCapabilityCatalog,
   fetchOpenRouterKeyLimits,
   parseOpenRouterKeyLimits,
@@ -913,6 +916,107 @@ describe("provider config helpers", () => {
     await expect(fetchMistralModelCatalog(
       "openai-compatible",
       "https://api.mistral.ai.evil.example/v1",
+      "key",
+    )).resolves.toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("parses DeepInfra's metadata catalogue without guessing model capabilities", () => {
+    expect(parseDeepInfraModelCatalog({
+      data: [
+        {
+          id: "deepseek-ai/DeepSeek-V4.1-Flash",
+          metadata: {
+            tags: ["chat", "vision", "reasoning"],
+            context_length: 1048576,
+            pricing: { input_tokens: "0.07", output_tokens: "0.28" },
+          },
+        },
+        {
+          id: "meta-llama/Meta-Llama-4-Scout-17B-16E-Instruct",
+          metadata: { tags: ["chat"], context_length: 327680 },
+        },
+        {
+          id: "Qwen/Qwen3-Embedding-8B",
+          metadata: { tags: ["embed"], context_length: 32768 },
+        },
+        {
+          id: "org/image-generation-model",
+          metadata: { tags: ["image", "text-to-image"] },
+        },
+        {
+          id: "org/audio-model",
+          metadata: { tags: ["stt", "audio"] },
+        },
+        {
+          id: "org/unknown-model",
+          metadata: { tags: ["vision"], context_length: 8192 },
+        },
+      ],
+    })).toEqual([
+      {
+        id: "deepseek-ai/DeepSeek-V4.1-Flash",
+        inputModalities: ["text", "image"],
+        supportedParameters: ["tools", "reasoning"],
+        contextLength: 1048576,
+      },
+      {
+        id: "meta-llama/Meta-Llama-4-Scout-17B-16E-Instruct",
+        supportedParameters: ["tools"],
+        contextLength: 327680,
+      },
+    ]);
+  });
+
+  it("fetches DeepInfra metadata only from its official endpoint and never places the key in the URL", async () => {
+    expect(isDeepInfraBaseUrl("openai-compatible", "https://api.deepinfra.com/v1/openai")).toBe(true);
+    expect(isDeepInfraBaseUrl("openai-compatible", "https://api.deepinfra.com/v1/openai/")).toBe(true);
+    expect(isDeepInfraBaseUrl("openai-compatible", "https://api.deepinfra.com")).toBe(false);
+    expect(isDeepInfraBaseUrl("openai-compatible", "http://api.deepinfra.com/v1/openai")).toBe(false);
+    expect(isDeepInfraBaseUrl("openai-compatible", "https://api.deepinfra.com:8443/v1/openai")).toBe(false);
+    expect(isDeepInfraBaseUrl("openai-compatible", "https://api.deepinfra.com.evil.example/v1/openai")).toBe(false);
+    expect(isDeepInfraBaseUrl("openai-compatible", "https://attacker@api.deepinfra.com/v1/openai")).toBe(false);
+    expect(isDeepInfraBaseUrl("openai-compatible", "https://api.deepinfra.com/v1/openai?token=bad")).toBe(false);
+    expect(supportsModelCapabilityCatalog("openai-compatible", "https://api.deepinfra.com/v1/openai")).toBe(true);
+
+    let capturedUrl = "";
+    let capturedHeaders = new Headers();
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedHeaders = new Headers(init?.headers);
+      return Response.json({
+        data: [{
+          id: "deepseek-ai/DeepSeek-V4.1-Flash",
+          metadata: {
+            tags: ["chat", "vision", "reasoning"],
+            context_length: 1048576,
+          },
+        }],
+      });
+    }));
+
+    await expect(fetchDeepInfraModelCatalog(
+      "openai-compatible",
+      "https://api.deepinfra.com/v1/openai",
+      "deepinfra-private-key",
+    )).resolves.toEqual([{
+      id: "deepseek-ai/DeepSeek-V4.1-Flash",
+      inputModalities: ["text", "image"],
+      supportedParameters: ["tools", "reasoning"],
+      contextLength: 1048576,
+    }]);
+
+    expect(capturedUrl).toBe("https://api.deepinfra.com/v1/openai/models?filter=with_meta&sort_by=maf");
+    expect(capturedUrl).not.toContain("deepinfra-private-key");
+    expect(capturedHeaders.get("authorization")).toBe("Bearer deepinfra-private-key");
+  });
+
+  it("does not fetch DeepInfra metadata from custom compatible hosts", async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(fetchDeepInfraModelCatalog(
+      "openai-compatible",
+      "https://deepinfra.example/v1/openai",
       "key",
     )).resolves.toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();

@@ -523,11 +523,96 @@ export function supportsModelCapabilityCatalog(apiType: ApiType, apiBaseUrl: str
   return isOpenRouterBaseUrl(apiType, apiBaseUrl) ||
     isAnthropicBaseUrl(apiType, apiBaseUrl) ||
     isMistralBaseUrl(apiType, apiBaseUrl) ||
+    isDeepInfraBaseUrl(apiType, apiBaseUrl) ||
     (apiType === "openai-compatible" && (
       Boolean(getCloudflareWorkersAIAccountId(apiBaseUrl)) ||
       isOllamaEndpoint(apiBaseUrl) ||
       isLMStudioEndpoint(apiBaseUrl)
     ));
+}
+
+/** True only for DeepInfra's official OpenAI-compatible catalogue endpoint. */
+export function isDeepInfraBaseUrl(apiType: ApiType, apiBaseUrl: string): boolean {
+  if (apiType !== "openai-compatible") return false;
+  try {
+    const url = new URL(resolveBaseURL(apiBaseUrl, apiType));
+    const pathname = url.pathname.endsWith("/") ? url.pathname.slice(0, -1) : url.pathname;
+    return url.protocol === "https:" &&
+      url.hostname.toLowerCase() === "api.deepinfra.com" &&
+      pathname === "/v1/openai" &&
+      !url.port &&
+      !url.username &&
+      !url.password &&
+      !url.search &&
+      !url.hash;
+  } catch {
+    return false;
+  }
+}
+
+/** Parse the metadata-rich catalogue, retaining only explicitly tagged chat models. */
+export function parseDeepInfraModelCatalog(payload: unknown): ApiModelMetadata[] {
+  const result: ApiModelMetadata[] = [];
+  const seen = new Set<string>();
+  for (const item of readModelArray(payload, "data")) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) continue;
+    const record = item as Record<string, unknown>;
+    const metadata =
+      record.metadata && typeof record.metadata === "object" && !Array.isArray(record.metadata)
+        ? record.metadata as Record<string, unknown>
+        : {};
+    const tags = Array.isArray(metadata.tags)
+      ? new Set(metadata.tags.filter((tag): tag is string => typeof tag === "string")
+        .map((tag) => tag.trim().toLowerCase()))
+      : new Set<string>();
+    if (!tags.has("chat")) continue;
+
+    const id = normalizeModelId(record.id);
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+
+    const inputModalities = tags.has("vision") ? ["text", "image"] : undefined;
+    const supportedParameters = ["tools"];
+    if (tags.has("reasoning")) supportedParameters.push("reasoning");
+    const rawContextLength = metadata.context_length;
+    const contextLength =
+      typeof rawContextLength === "number" &&
+      Number.isSafeInteger(rawContextLength) &&
+      rawContextLength > 0 &&
+      rawContextLength <= 100_000_000
+        ? rawContextLength
+        : undefined;
+
+    // DeepInfra documents function tools for chat models. The chat tag alone
+    // does not imply vision; that modality requires the explicit "vision" tag.
+    result.push({
+      id,
+      ...(inputModalities ? { inputModalities } : {}),
+      supportedParameters,
+      ...(contextLength !== undefined ? { contextLength } : {}),
+    });
+    if (result.length >= MODEL_LIST_LIMITS.maxModels) break;
+  }
+  return result;
+}
+
+/** Fetch DeepInfra metadata from the fixed official catalogue endpoint. */
+export async function fetchDeepInfraModelCatalog(
+  apiType: ApiType,
+  apiBaseUrl: string,
+  apiKey: string,
+  signal?: AbortSignal,
+): Promise<ApiModelMetadata[]> {
+  if (!isDeepInfraBaseUrl(apiType, apiBaseUrl)) return [];
+  const key = apiKey.trim();
+  if (!key) throw new Error("DeepInfra requires an API key to read model capabilities.");
+  const baseURL = resolveBaseURL(apiBaseUrl, apiType);
+  const payload = await fetchJsonWithTimeout(
+    `${baseURL}/models?filter=with_meta&sort_by=maf`,
+    { headers: { Authorization: `Bearer ${key}` } },
+    signal,
+  );
+  return parseDeepInfraModelCatalog(payload);
 }
 
 /** True only for Mistral's official public model catalogue endpoint. */
@@ -1174,6 +1259,9 @@ export async function fetchProviderModelCapabilities(
   }
   if (isMistralBaseUrl(apiType, apiBaseUrl)) {
     return fetchMistralModelCatalog(apiType, apiBaseUrl, apiKey, signal);
+  }
+  if (isDeepInfraBaseUrl(apiType, apiBaseUrl)) {
+    return fetchDeepInfraModelCatalog(apiType, apiBaseUrl, apiKey, signal);
   }
   if (apiType === "openai-compatible" && getCloudflareWorkersAIAccountId(apiBaseUrl)) {
     return fetchCloudflareWorkersAIModelCatalog(apiType, apiBaseUrl, apiKey, signal);

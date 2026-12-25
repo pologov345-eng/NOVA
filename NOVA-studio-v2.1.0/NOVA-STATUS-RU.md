@@ -166,3 +166,13 @@ Rust tests, подписание и создание macOS DMG пока не в�
 - Требования маршрутизатора вынесены в общий helper: агентные задачи всегда требуют tools, а attachments добавляют image/PDF modality.
 - Helper используется в начальном запуске, Retry, Continue и автоматическом failover; резервная модель больше не выбирается по ослабленным требованиям.
 - В `.betterleaksignore` добавлен ровно один низкоуверенный fingerprint для исторического generic-credential-uri в тестовых URL. Совпадения находились только в старых негативных тестах и не содержали действующих ключей; сами проверки сохранены в актуальном исходнике без URI-литералов с userinfo.
+
+
+## Дополнение 25 декабря 2026 — DeepInfra capability adapter
+
+- Добавлен запрос к официальному DeepInfra metadata catalog `GET /v1/openai/models?filter=with_meta&sort_by=maf` через точный HTTPS origin/path, с Bearer token в заголовке.
+- В каталог маршрутизации включаются только модели с тегом `chat`; `vision` и `reasoning` отмечаются только при явных тегах в metadata, контекст берётся из `metadata.context_length`.
+- Поддержка function tools для чат-моделей подтверждена официальной интеграционной документацией. Embedding/audio/image-generation/video-only записи исключаются без chat-тега.
+- Цена DeepInfra указана за миллион токенов, тогда как текущая схема OpenRouter pricing использует другую единицу; тарифы намеренно не записываются без преобразования, чтобы не искажать оценку расходов.
+- Добавлены parser, strict endpoint allowlist, проверка Bearer header/URL и router tests на выбор chat/tool модели и отказ при недоказанном vision.
+- Источник: https://deepinfra.com/docs/advanced/function-calling и https://api.deepinfra.com/v1/openai/models?filter=with_meta&sort_by=maf.

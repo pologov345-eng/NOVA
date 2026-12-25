@@ -63,7 +63,7 @@
 - Каждая завершённая задача должна иметь коммит, тесты и краткое описание ограничений.
 
 
-- OpenRouter, Anthropic, Cloudflare Workers AI, Ollama, LM Studio и Mistral: capability-aware routing по официальным каталогам/API; остальные провайдеры пока требуют отдельных metadata adapters.
+- OpenRouter, Anthropic, Cloudflare Workers AI, Ollama, LM Studio, Mistral и DeepInfra: capability-aware routing по официальным каталогам/API; для DeepInfra учитываются chat/vision/reasoning tags и context length. Остальные провайдеры пока требуют отдельных metadata adapters.
 
 
 - OpenRouter: ручной просмотр usage, per-key limit и effective budget из официального `GET /api/v1/key`.
@@ -74,3 +74,5 @@
 
 
 - [x] Единые capability requirements для initial run, Retry, Continue и failover: каждая агентная задача требует tools, изображения/PDF учитываются по MIME вложений.
+
+- [x] DeepInfra: подключён официальный `models?filter=with_meta&sort_by=maf` catalog; используются только `chat`, `vision`, `reasoning` tags и `context_length`. Цена за миллион токенов не подставляется в per-token схему без отдельной нормализации.
