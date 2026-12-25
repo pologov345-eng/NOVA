@@ -4061,6 +4061,7 @@ export function useGenerator({
 
       let selectedProviderRoute: ProviderRouteSelection | null = null;
       let clearAgnesAttachments = () => {};
+      let agnesManifest = "";
       try {
         designRunRef.current = null;
         await options.prepareRun?.();
@@ -4100,7 +4101,7 @@ export function useGenerator({
           runConversationId,
           resolvedAttachments,
         );
-        const agnesManifest = isAgnesImageToolAvailable()
+        agnesManifest = isAgnesImageToolAvailable()
           ? formatAgnesAttachmentManifest(resolvedAttachments)
           : "";
         if (!isCurrentRun()) return;
