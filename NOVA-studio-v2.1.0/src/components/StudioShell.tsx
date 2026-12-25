@@ -4,6 +4,7 @@ import {
 } from "lucide-react";
 import type { Conversation } from "../types";
 import { aggregateModelUsage } from "../lib/ai/model-usage";
+import { useModelUsageLedgerStore } from "../store/model-usage-ledger";
 import {
   buildProjectWorkContext,
   formatProjectWorkContext,
@@ -206,6 +207,8 @@ export function StudioShell({
 
   const journalTasks = useTaskJournalStore((state) => state.tasks);
   const journalHydrated = useTaskJournalStore((state) => state._hasHydrated);
+  const usageLedgerHydrated = useModelUsageLedgerStore((state) => state._hasHydrated);
+  const subagentUsageTotals = useModelUsageLedgerStore((state) => state.subagentTotals);
   const recentTasks = useMemo(
     () => Object.values(journalTasks)
       .filter((task) => conversations[task.conversationId] && !conversations[task.conversationId].archived)
@@ -213,12 +216,25 @@ export function StudioShell({
       .slice(0, 6),
     [journalTasks, conversations],
   );
+  // Migrate summaries from the bounded task journal into the durable ledger.
+  // This preserves totals from installations that stored child usage before the
+  // long-lived ledger existed, without counting runs twice.
+  useEffect(() => {
+    if (!journalHydrated || !usageLedgerHydrated) return;
+    const ledger = useModelUsageLedgerStore.getState();
+    for (const task of Object.values(journalTasks)) {
+      if (task.kind === "subagent" && task.usage) {
+        ledger.recordSubagentUsage(task.id, task.usage);
+      }
+    }
+  }, [journalTasks, journalHydrated, usageLedgerHydrated]);
+
   const modelUsage = useMemo(
     () => aggregateModelUsage(
       Object.values(conversations).flatMap((conversation) => conversation.messages),
-      Object.values(journalTasks),
+      [{ kind: "subagent", usage: subagentUsageTotals }],
     ),
-    [conversations, journalTasks],
+    [conversations, subagentUsageTotals],
   );
   const formattedModelTokens = new Intl.NumberFormat("ru-RU", {
     notation: "compact",

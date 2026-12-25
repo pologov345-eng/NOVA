@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useEffect, type ReactNode } from "react";
 import type { Conversation } from "../types";
+import { useModelUsageLedgerStore, waitForModelUsageLedgerHydration } from "../store/model-usage-ledger";
 import { useTaskJournalStore, waitForTaskJournalHydration, type JournalTask } from "../store/task-journal";
 import { StudioShell } from "./StudioShell";
 
@@ -54,8 +55,25 @@ function renderShell(
 
 describe("StudioShell chat-first workspace", () => {
   beforeEach(async () => {
-    await waitForTaskJournalHydration();
+    await Promise.all([
+      waitForTaskJournalHydration(),
+      waitForModelUsageLedgerHydration(),
+    ]);
     useTaskJournalStore.setState({ tasks: {}, _hasHydrated: true });
+    useModelUsageLedgerStore.setState({
+      subagentTotals: {
+        requests: 0,
+        apiRequests: 0,
+        localCliRequests: 0,
+        inputTokens: 0,
+        outputTokens: 0,
+        totalTokens: 0,
+        cachedInputTokens: 0,
+        reasoningTokens: 0,
+      },
+      recordedSubagentTaskIds: [],
+      _hasHydrated: true,
+    });
   });
 
   it("opens a restored project in chat mode after conversation hydration", async () => {
@@ -311,24 +329,19 @@ describe("StudioShell chat-first workspace", () => {
       ],
     } as Conversation;
 
-    const journal = useTaskJournalStore.getState();
-    journal.startTask({
-      id: "usage-subagent",
-      conversationId: usageProject.id,
-      kind: "subagent",
-      label: "code-explorer",
-    });
-    journal.finishTask("usage-subagent", "completed");
-    journal.recordUsage("usage-subagent", {
-      requests: 1,
-      apiRequests: 1,
-      localCliRequests: 0,
-      inputTokens: 20,
-      outputTokens: 10,
-      totalTokens: 30,
-      cachedInputTokens: 0,
-      reasoningTokens: 0,
-    });
+    useModelUsageLedgerStore.getState().recordSubagentUsage(
+      `${usageProject.id}:subagent:usage-test-run`,
+      {
+        requests: 1,
+        apiRequests: 1,
+        localCliRequests: 0,
+        inputTokens: 20,
+        outputTokens: 10,
+        totalTokens: 30,
+        cachedInputTokens: 0,
+        reasoningTokens: 0,
+      },
+    );
 
     renderShell(null, { [usageProject.id]: usageProject });
 
@@ -336,6 +349,36 @@ describe("StudioShell chat-first workspace", () => {
     expect(usageMetric).toHaveTextContent("215");
     expect(usageMetric).toHaveTextContent("3 ответов");
     expect(usageMetric).toHaveTextContent("стоимость не рассчитана");
+  });
+
+  it("migrates recent subagent usage from the task journal into the durable ledger", async () => {
+    const journal = useTaskJournalStore.getState();
+    journal.startTask({
+      id: "legacy-subagent-usage",
+      conversationId: savedProject.id,
+      kind: "subagent",
+      label: "code-explorer",
+    });
+    journal.finishTask("legacy-subagent-usage", "completed");
+    journal.recordUsage("legacy-subagent-usage", {
+      requests: 1,
+      apiRequests: 1,
+      localCliRequests: 0,
+      inputTokens: 25,
+      outputTokens: 15,
+      totalTokens: 40,
+      cachedInputTokens: 0,
+      reasoningTokens: 0,
+    });
+
+    renderShell(null, { [savedProject.id]: savedProject });
+
+    await waitFor(() => {
+      expect(screen.getByTestId("nova-model-usage")).toHaveTextContent("40");
+    });
+    expect(useModelUsageLedgerStore.getState().recordedSubagentTaskIds).toContain(
+      "legacy-subagent-usage",
+    );
   });
 
   it("explains the task history when no tasks have been recorded", () => {

@@ -4,6 +4,7 @@ import type { GeneratorEvents, GeneratorOptions } from "../generator-types";
 import { runSubagent, type RunSubagentOpts } from "./runner";
 import * as registry from "./registry";
 import { useSubagentStore } from "../../../store/subagent";
+import { useModelUsageLedgerStore, waitForModelUsageLedgerHydration } from "../../../store/model-usage-ledger";
 import { useTaskJournalStore, waitForTaskJournalHydration } from "../../../store/task-journal";
 
 const {
@@ -65,8 +66,25 @@ function options(): RunSubagentOpts {
 }
 
 beforeEach(async () => {
-  await waitForTaskJournalHydration();
+  await Promise.all([
+    waitForTaskJournalHydration(),
+    waitForModelUsageLedgerHydration(),
+  ]);
   useTaskJournalStore.setState({ tasks: {}, _hasHydrated: true });
+  useModelUsageLedgerStore.setState({
+    subagentTotals: {
+      requests: 0,
+      apiRequests: 0,
+      localCliRequests: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      cachedInputTokens: 0,
+      reasoningTokens: 0,
+    },
+    recordedSubagentTaskIds: [],
+    _hasHydrated: true,
+  });
   useSubagentStore.setState({ progress: {} });
   selectProviderForTaskMock.mockReset();
   selectProviderForTaskMock.mockResolvedValue(null);
@@ -154,6 +172,14 @@ describe("subagent iteration policy", () => {
     expect(recordProviderConnectionSuccessMock).toHaveBeenCalledWith(
       expect.objectContaining({ id: "qwen-profile", apiBaseUrl: "https://qwen.example.com/v1" }),
     );
+    expect(useModelUsageLedgerStore.getState().subagentTotals).toMatchObject({
+      requests: 1,
+      apiRequests: 1,
+      localCliRequests: 0,
+      inputTokens: 70,
+      outputTokens: 18,
+      totalTokens: 88,
+    });
     expect(JSON.parse(run.text)).toMatchObject({
       ok: true,
       status: "done",

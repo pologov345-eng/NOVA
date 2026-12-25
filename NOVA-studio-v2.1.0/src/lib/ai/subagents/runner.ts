@@ -21,6 +21,7 @@ import type { LocalToolAnnotations } from "../../local-agent/types";
 import { BUILTIN_TOOLS, BUILTIN_WRITE_TOOL_NAMES } from "../tools-schema";
 import type { ApiType } from "../provider";
 import { useSubagentStore } from "../../../store/subagent";
+import { useModelUsageLedgerStore, waitForModelUsageLedgerHydration } from "../../../store/model-usage-ledger";
 import { useTaskJournalStore, waitForTaskJournalHydration } from "../../../store/task-journal";
 import {
   recordProviderConnectionFailure,
@@ -778,6 +779,10 @@ export async function runSubagent(
           usageMessages ?? inner?.getMessages() ?? [],
         );
         if (usage.requests > 0) {
+          await waitForModelUsageLedgerHydration();
+          useModelUsageLedgerStore
+            .getState()
+            .recordSubagentUsage(journalTaskId, usage);
           useTaskJournalStore.getState().recordUsage(journalTaskId, usage);
         }
       }

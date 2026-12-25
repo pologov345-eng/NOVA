@@ -1,0 +1,143 @@
+import { create } from "zustand";
+import { persist, createJSONStorage } from "zustand/middleware";
+import localforage from "localforage";
+import { sanitizeModelUsageTotals, type ModelUsageTotals } from "../lib/ai/model-usage";
+import { createLocalforageStorage } from "./utils/localforage-storage";
+
+const MAX_RECORDED_SUBAGENT_RUNS = 20_000;
+
+const emptyTotals = (): ModelUsageTotals => ({
+  requests: 0,
+  apiRequests: 0,
+  localCliRequests: 0,
+  inputTokens: 0,
+  outputTokens: 0,
+  totalTokens: 0,
+  cachedInputTokens: 0,
+  reasoningTokens: 0,
+});
+
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+function safeTaskId(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const id = value.trim();
+  return /^[A-Za-z0-9][A-Za-z0-9:._-]{0,255}$/.test(id) ? id : undefined;
+}
+
+function safeTaskIds(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const unique = new Set<string>();
+  for (const candidate of value) {
+    const id = safeTaskId(candidate);
+    if (id) unique.add(id);
+  }
+  return [...unique].slice(-MAX_RECORDED_SUBAGENT_RUNS);
+}
+
+function boundedSum(current: number, addition: number): number {
+  return Math.min(Number.MAX_SAFE_INTEGER, current + addition);
+}
+
+function addTotals(current: ModelUsageTotals, addition: ModelUsageTotals): ModelUsageTotals {
+  return {
+    requests: boundedSum(current.requests, addition.requests),
+    apiRequests: boundedSum(current.apiRequests, addition.apiRequests),
+    localCliRequests: boundedSum(current.localCliRequests, addition.localCliRequests),
+    inputTokens: boundedSum(current.inputTokens, addition.inputTokens),
+    outputTokens: boundedSum(current.outputTokens, addition.outputTokens),
+    totalTokens: boundedSum(current.totalTokens, addition.totalTokens),
+    cachedInputTokens: boundedSum(current.cachedInputTokens, addition.cachedInputTokens),
+    reasoningTokens: boundedSum(current.reasoningTokens, addition.reasoningTokens),
+  };
+}
+
+export interface PersistedModelUsageLedger {
+  subagentTotals: ModelUsageTotals;
+  recordedSubagentTaskIds: string[];
+}
+
+export function sanitizePersistedModelUsageLedger(value: unknown): PersistedModelUsageLedger {
+  const raw = asRecord(value);
+  return {
+    subagentTotals: sanitizeModelUsageTotals(raw?.subagentTotals) ?? emptyTotals(),
+    recordedSubagentTaskIds: safeTaskIds(raw?.recordedSubagentTaskIds),
+  };
+}
+
+interface ModelUsageLedgerState extends PersistedModelUsageLedger {
+  _hasHydrated: boolean;
+  recordSubagentUsage: (taskId: string, usage: ModelUsageTotals) => void;
+}
+
+const ledgerStorage = createLocalforageStorage(
+  localforage.createInstance({ name: "nova-model-usage-ledger" }),
+);
+
+let resolveHydration!: () => void;
+const hydrationPromise = new Promise<void>((resolve) => {
+  resolveHydration = resolve;
+});
+
+export function waitForModelUsageLedgerHydration(): Promise<void> {
+  return hydrationPromise;
+}
+
+/**
+ * Long-lived, idempotent aggregate for delegated model usage.
+ * The task journal remains bounded for UI history; this ledger survives its pruning.
+ * Only provider-reported counters and opaque run IDs are persisted.
+ */
+export const useModelUsageLedgerStore = create<ModelUsageLedgerState>()(
+  persist(
+    (set, get) => ({
+      ...sanitizePersistedModelUsageLedger(undefined),
+      _hasHydrated: false,
+
+      recordSubagentUsage: (taskId, usage) => {
+        const state = get();
+        const safeId = safeTaskId(taskId);
+        const safeUsage = sanitizeModelUsageTotals(usage);
+        if (
+          !state._hasHydrated ||
+          !safeId ||
+          !safeUsage ||
+          safeUsage.requests === 0 ||
+          state.recordedSubagentTaskIds.includes(safeId)
+        ) return;
+
+        set((current) => {
+          if (current.recordedSubagentTaskIds.includes(safeId)) return current;
+          return {
+            subagentTotals: addTotals(current.subagentTotals, safeUsage),
+            recordedSubagentTaskIds: [
+              ...current.recordedSubagentTaskIds,
+              safeId,
+            ].slice(-MAX_RECORDED_SUBAGENT_RUNS),
+          };
+        });
+      },
+    }),
+    {
+      name: "nova-model-usage-ledger",
+      version: 1,
+      storage: createJSONStorage(() => ledgerStorage),
+      partialize: (state) => ({
+        subagentTotals: state.subagentTotals,
+        recordedSubagentTaskIds: state.recordedSubagentTaskIds,
+      }),
+      merge: (persisted, current) => ({
+        ...current,
+        ...sanitizePersistedModelUsageLedger(persisted),
+      }),
+      onRehydrateStorage: () => () => {
+        useModelUsageLedgerStore.setState({ _hasHydrated: true });
+        resolveHydration();
+      },
+    },
+  ),
+);
