@@ -694,7 +694,7 @@ describe("ModelTab local-agent capability", () => {
 
   it("checks OpenRouter key spending limits only after an explicit click", async () => {
     const user = userEvent.setup();
-    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+    const limitsPayload = {
       data: {
         usage: 1.25,
         limit: 10,
@@ -709,7 +709,12 @@ describe("ModelTab local-agent capability", () => {
           resets_at: null,
         },
       },
-    }));
+    };
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).endsWith("/key")
+        ? Response.json(limitsPayload)
+        : Response.json({ data: [{ id: "openai/gpt-4.1-mini" }] }),
+    );
     vi.stubGlobal("fetch", fetchMock);
     useSettingsStore.setState({
       localCliObservationCache: hostCache("unsupported"),
@@ -739,7 +744,7 @@ describe("ModelTab local-agent capability", () => {
 
     await user.click(checkButton);
     expect(await screen.findByText(/Расход по этому ключу за всё время/)).toBeVisible();
-    expect(screen.getByText(/баланс всего аккаунта не ограничен/)).toBeVisible();
+    expect(screen.getByText(/Это лимиты и расход API-ключа, а не баланс аккаунта/)).toBeVisible();
     expect(fetchMock).toHaveBeenCalledWith(
       "https://openrouter.ai/api/v1/key",
       expect.objectContaining({

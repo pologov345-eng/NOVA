@@ -275,10 +275,20 @@ export function ModelTab({
     !localCliHostObservation,
   );
   const modelRequestControllerRef = useRef<AbortController | null>(null);
+  const openRouterLimitsRequestRef = useRef<AbortController | null>(null);
   const [profileName, setProfileName] = useState("");
   const [selectedProfileId, setSelectedProfileId] = useState("");
   const [cloudflareAccountIdInput, setCloudflareAccountIdInput] = useState("");
   const apiProfiles = formData.apiProfiles ?? [];
+
+  useEffect(() => {
+    openRouterLimitsRequestRef.current?.abort();
+    openRouterLimitsRequestRef.current = null;
+    setOpenRouterKeyLimits(null);
+    setOpenRouterKeyLimitsError(null);
+    setIsCheckingOpenRouterKeyLimits(false);
+    return () => openRouterLimitsRequestRef.current?.abort();
+  }, [formData.apiType, formData.apiBaseUrl, formData.apiKey]);
 
   const inspectLocalCliHost = useCallback(
     async (forceRefresh = false) => {
@@ -481,6 +491,9 @@ export function ModelTab({
 
   const checkOpenRouterKeyLimits = async () => {
     if (!isOpenRouterConnection || !formData.apiKey.trim() || isCheckingOpenRouterKeyLimits) return;
+    openRouterLimitsRequestRef.current?.abort();
+    const controller = new AbortController();
+    openRouterLimitsRequestRef.current = controller;
     setIsCheckingOpenRouterKeyLimits(true);
     setOpenRouterKeyLimitsError(null);
     setOpenRouterKeyLimits(null);
@@ -489,14 +502,20 @@ export function ModelTab({
         formData.apiType,
         formData.apiBaseUrl,
         formData.apiKey,
+        controller.signal,
       );
-      setOpenRouterKeyLimits(result);
+      if (!controller.signal.aborted) setOpenRouterKeyLimits(result);
     } catch (error) {
-      setOpenRouterKeyLimitsError(
-        error instanceof Error ? error.message : "Не удалось получить лимиты ключа OpenRouter.",
-      );
+      if (!controller.signal.aborted) {
+        setOpenRouterKeyLimitsError(
+          error instanceof Error ? error.message : "Не удалось получить лимиты ключа OpenRouter.",
+        );
+      }
     } finally {
-      setIsCheckingOpenRouterKeyLimits(false);
+      if (openRouterLimitsRequestRef.current === controller) {
+        openRouterLimitsRequestRef.current = null;
+        setIsCheckingOpenRouterKeyLimits(false);
+      }
     }
   };
 
