@@ -71,3 +71,6 @@
 
 - [x] Уточнено определение reasoning для Ollama по top-level `thinking.values/default`; Mistral catalogue фильтрует internal/deprecated/archived entries.
 - [ ] Провести реальные smoke-тесты Ollama и LM Studio на пользовательском Mac/локальном окружении; CI использует сетевые заглушки.
+
+
+- [x] Единые capability requirements для initial run, Retry, Continue и failover: каждая агентная задача требует tools, изображения/PDF учитываются по MIME вложений.

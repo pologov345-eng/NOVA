@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearProviderConnectionHealth,
   clearProviderModelCatalogCache,
+  createAgentProviderRouteRequirements,
   getRoutableProviderConnections,
   recordProviderConnectionFailure,
   recordProviderConnectionSuccess,
@@ -45,6 +46,22 @@ describe("provider task router", () => {
     // after this suite so tests in other files cannot inherit provider cooldowns.
     clearProviderModelCatalogCache();
     clearProviderConnectionHealth();
+  });
+
+  it("requires tool support for every agent run and exact image/PDF modalities from attachments", () => {
+    expect(createAgentProviderRouteRequirements()).toEqual({
+      inputModalities: [],
+      requiredParameters: ["tools"],
+    });
+    expect(createAgentProviderRouteRequirements([
+      { type: "image", mimeType: "image/png" },
+      { type: "file", mimeType: "application/pdf" },
+      { type: "file", mimeType: "text/plain" },
+      { type: "image", mimeType: "image/jpeg" },
+    ])).toEqual({
+      inputModalities: ["image", "file"],
+      requiredParameters: ["tools"],
+    });
   });
 
   it("labels account-specific Cloudflare Workers AI endpoints correctly", () => {

@@ -175,6 +175,28 @@ export interface ProviderRouteRequirements {
   requiredParameters?: readonly string[];
 }
 
+export interface ProviderRouteAttachmentMetadata {
+  type: string;
+  mimeType?: string | null;
+}
+
+/** Requirements shared by initial runs, retries, continuations and agent failover. */
+export function createAgentProviderRouteRequirements(
+  attachments: readonly ProviderRouteAttachmentMetadata[] = [],
+): ProviderRouteRequirements {
+  const inputModalities = new Set<string>();
+  for (const attachment of attachments) {
+    if (attachment.type === "image") inputModalities.add("image");
+    else if (attachment.mimeType?.toLowerCase() === "application/pdf") {
+      inputModalities.add("file");
+    }
+  }
+  return {
+    inputModalities: Array.from(inputModalities),
+    requiredParameters: ["tools"],
+  };
+}
+
 const MODEL_CATALOG_TTL_MS = 3 * 60 * 1000;
 const MAX_CACHED_CATALOGS = 64;
 const MAX_ROUTABLE_CONNECTIONS = 12;

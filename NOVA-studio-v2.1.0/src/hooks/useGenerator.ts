@@ -75,6 +75,7 @@ import {
   createProviderRouteHistoryEntry,
 } from "../lib/ai/provider-route-history";
 import {
+  createAgentProviderRouteRequirements,
   recordProviderConnectionFailure,
   recordProviderConnectionSuccess,
   selectProviderForTask,
@@ -4267,20 +4268,7 @@ export function useGenerator({
             ? await selectProviderForTask({
                 settings: currentAISettings,
                 prompt: content,
-                requirements: {
-                  inputModalities: Array.from(new Set(
-                    resolvedAttachments.flatMap((attachment) =>
-                      attachment.type === "image"
-                        ? ["image"]
-                        : attachment.mimeType.toLowerCase() === "application/pdf"
-                          ? ["file"]
-                          : [],
-                    ),
-                  )),
-                  // NOVA is an agent runtime: OpenRouter routes must explicitly
-                  // advertise the function/tool parameter before being selected.
-                  requiredParameters: ["tools"],
-                },
+                requirements: createAgentProviderRouteRequirements(resolvedAttachments),
                 signal: providerSelectionController.signal,
               })
             : null;
@@ -4395,6 +4383,7 @@ export function useGenerator({
             fallbackRoute = await selectProviderForTask({
               settings: currentAISettings,
               prompt: content,
+              requirements: createAgentProviderRouteRequirements(resolvedAttachmentsForRun),
               signal: providerSelectionController.signal,
             });
             if (!isCurrentRun()) return;
@@ -4786,6 +4775,9 @@ export function useGenerator({
           ? await selectProviderForTask({
               settings: retryAISettings,
               prompt: lastRunRequest ? userMessageTextForDraft(lastRunRequest) : "",
+              requirements: createAgentProviderRouteRequirements(
+                lastRunRequest?.metadata?.attachments ?? [],
+              ),
               signal: retryProviderSelectionController.signal,
             })
           : null;
@@ -5531,6 +5523,9 @@ export function useGenerator({
           ? await selectProviderForTask({
               settings: continueAISettings,
               prompt: lastUserRequest ? userMessageTextForDraft(lastUserRequest) : "",
+              requirements: createAgentProviderRouteRequirements(
+                lastUserRequest?.metadata?.attachments ?? [],
+              ),
               signal: continueProviderSelectionController.signal,
             })
           : null;

@@ -159,3 +159,10 @@ Rust tests, подписание и создание macOS DMG пока не в�
 - Mistral catalogue исключает не только archived, но также internal и deprecated модели.
 - README уточнён: при отказе Keychain секрет может оставаться только в памяти текущего сеанса, но plaintext backup в настройках не создаётся. Старые plaintext-секреты остаются только одноразовым источником миграции в Keychain с очисткой копии.
 - Источники: https://docs.ollama.com/capabilities/thinking, https://docs.mistral.ai/api/endpoint/models.
+
+
+## Дополнение 25 декабря 2026 — единые требования capability при повторном запуске
+
+- Требования маршрутизатора вынесены в общий helper: агентные задачи всегда требуют tools, а attachments добавляют image/PDF modality.
+- Helper используется в начальном запуске, Retry, Continue и автоматическом failover; резервная модель больше не выбирается по ослабленным требованиям.
+- В `.betterleaksignore` добавлен ровно один низкоуверенный fingerprint для исторического generic-credential-uri в тестовых URL. Совпадения находились только в старых негативных тестах и не содержали действующих ключей; сами проверки сохранены в актуальном исходнике без URI-литералов с userinfo.
