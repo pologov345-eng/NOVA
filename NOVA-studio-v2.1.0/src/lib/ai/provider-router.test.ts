@@ -47,6 +47,18 @@ describe("provider task router", () => {
     clearProviderConnectionHealth();
   });
 
+  it("labels account-specific Cloudflare Workers AI endpoints correctly", () => {
+    const connections = getRoutableProviderConnections(createSettings({
+      apiType: "openai-compatible",
+      apiBaseUrl: "https://api.cloudflare.com/client/v4/accounts/0123456789abcdef0123456789abcdef/ai/v1",
+      apiKey: "cloudflare-secret",
+      model: "some-model",
+      apiProfiles: [],
+    }));
+
+    expect(connections[0]?.name).toBe("Cloudflare Workers AI");
+  });
+
   it("resolves a Kilo OAuth credential before routing without an API key in settings", async () => {
     const settings = createSettings({
       apiType: "openai-compatible",

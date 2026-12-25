@@ -6,6 +6,7 @@ import {
   recommendModel,
   scoreModelForTask,
   supportsModelCatalog,
+  isCloudflareWorkersAIBaseUrl,
 } from "./provider-config";
 import type { ApiAuthMode, ApiType, ModelTask } from "./provider-config";
 
@@ -304,6 +305,9 @@ function isValidConnection(connection: ApiProviderConnection): boolean {
 }
 
 function providerLabel(apiType: ApiType, apiBaseUrl: string): string {
+  if (apiType === "openai-compatible" && isCloudflareWorkersAIBaseUrl(apiBaseUrl)) {
+    return "Cloudflare Workers AI";
+  }
   const normalized = normalizedBaseUrl(apiBaseUrl);
   return (
     API_PROVIDER_PRESETS.find(
