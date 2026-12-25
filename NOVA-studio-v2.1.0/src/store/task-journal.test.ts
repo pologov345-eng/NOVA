@@ -116,6 +116,27 @@ describe("persistent task journal", () => {
           output: "PRIVATE OUTPUT",
         }],
       },
+      subagent: {
+        id: "task-subagent",
+        conversationId: "conversation-1",
+        kind: "subagent",
+        status: "completed",
+        phase: "finalizing",
+        startedAt: 1,
+        updatedAt: 2,
+        usage: {
+          requests: 2,
+          apiRequests: 1,
+          localCliRequests: 1,
+          inputTokens: 90,
+          outputTokens: 10,
+          totalTokens: 100,
+          cachedInputTokens: 5,
+          reasoningTokens: 3,
+          apiKey: "PRIVATE API KEY",
+        },
+        events: [],
+      },
       malformed: {
         id: "bad",
         conversationId: "conversation-1",
@@ -129,8 +150,18 @@ describe("persistent task journal", () => {
       broken: null,
     });
 
-    expect(Object.keys(sanitized)).toEqual(["task-good"]);
+    expect(Object.keys(sanitized)).toEqual(["task-good", "task-subagent"]);
     expect(sanitized["task-good"].lastSnapshotId).toBe("snapshot-validated");
+    expect(sanitized["task-subagent"].usage).toEqual({
+      requests: 2,
+      apiRequests: 1,
+      localCliRequests: 1,
+      inputTokens: 90,
+      outputTokens: 10,
+      totalTokens: 100,
+      cachedInputTokens: 5,
+      reasoningTokens: 3,
+    });
     expect(sanitized["task-good"].continuedFromTaskId).toBe("previous-task");
     expect(sanitized["task-good"].events[0]).toMatchObject({
       kind: "tool_completed",
@@ -181,6 +212,59 @@ describe("persistent task journal", () => {
     const task = useTaskJournalStore.getState().tasks["task-child"];
     expect(task.continuedFromTaskId).toBe("task-parent");
     expect(task.id).not.toBe(task.continuedFromTaskId);
+  });
+
+  it("stores delegated model usage after the child task has reached a terminal state", () => {
+    const store = useTaskJournalStore.getState();
+    store.startTask({
+      id: "task-subagent-usage",
+      conversationId: "conversation-1",
+      kind: "subagent",
+      label: "code-explorer",
+    });
+    store.finishTask("task-subagent-usage", "completed");
+    store.recordUsage("task-subagent-usage", {
+      requests: 2,
+      apiRequests: 1,
+      localCliRequests: 1,
+      inputTokens: 80,
+      outputTokens: 20,
+      totalTokens: 100,
+      cachedInputTokens: 10,
+      reasoningTokens: 4,
+    });
+
+    expect(useTaskJournalStore.getState().tasks["task-subagent-usage"]).toMatchObject({
+      kind: "subagent",
+      status: "completed",
+      usage: {
+        requests: 2,
+        apiRequests: 1,
+        localCliRequests: 1,
+        inputTokens: 80,
+        outputTokens: 20,
+        totalTokens: 100,
+        cachedInputTokens: 10,
+        reasoningTokens: 4,
+      },
+    });
+
+    store.startTask({
+      id: "task-root-usage",
+      conversationId: "conversation-1",
+      kind: "conversation",
+    });
+    store.recordUsage("task-root-usage", {
+      requests: 99,
+      apiRequests: 99,
+      localCliRequests: 0,
+      inputTokens: 999,
+      outputTokens: 999,
+      totalTokens: 1998,
+      cachedInputTokens: 0,
+      reasoningTokens: 0,
+    });
+    expect(useTaskJournalStore.getState().tasks["task-root-usage"].usage).toBeUndefined();
   });
 
   it("preserves the latest verified snapshot reference when a task is resumed", () => {

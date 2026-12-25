@@ -117,7 +117,20 @@ describe("subagent iteration policy", () => {
         const generator = new WebAppGenerator(config, events);
         vi.spyOn(generator, "generate").mockResolvedValue({
           files: config.initialFiles ?? {},
-          messages: [],
+          messages: [{
+            role: "assistant",
+            content: "Implemented with the routed model.",
+            metadata: {
+              modelUsage: {
+                runtime: "api",
+                provider: "openai-compatible",
+                model: "qwen3-coder-480b",
+                inputTokens: 70,
+                outputTokens: 18,
+                totalTokens: 88,
+              },
+            },
+          }],
           text: "Implemented with the routed model.",
           aborted: false,
           maxIterationsReached: false,
@@ -152,6 +165,16 @@ describe("subagent iteration policy", () => {
           kind: "subagent",
           label: "code-explorer",
           status: "completed",
+          usage: {
+            requests: 1,
+            apiRequests: 1,
+            localCliRequests: 0,
+            inputTokens: 70,
+            outputTokens: 18,
+            totalTokens: 88,
+            cachedInputTokens: 0,
+            reasoningTokens: 0,
+          },
         }),
       ]),
     );

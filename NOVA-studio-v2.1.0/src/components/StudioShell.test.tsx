@@ -311,11 +311,30 @@ describe("StudioShell chat-first workspace", () => {
       ],
     } as Conversation;
 
+    const journal = useTaskJournalStore.getState();
+    journal.startTask({
+      id: "usage-subagent",
+      conversationId: usageProject.id,
+      kind: "subagent",
+      label: "code-explorer",
+    });
+    journal.finishTask("usage-subagent", "completed");
+    journal.recordUsage("usage-subagent", {
+      requests: 1,
+      apiRequests: 1,
+      localCliRequests: 0,
+      inputTokens: 20,
+      outputTokens: 10,
+      totalTokens: 30,
+      cachedInputTokens: 0,
+      reasoningTokens: 0,
+    });
+
     renderShell(null, { [usageProject.id]: usageProject });
 
     const usageMetric = screen.getByTestId("nova-model-usage");
-    expect(usageMetric).toHaveTextContent("185");
-    expect(usageMetric).toHaveTextContent("2 ответов");
+    expect(usageMetric).toHaveTextContent("215");
+    expect(usageMetric).toHaveTextContent("3 ответов");
     expect(usageMetric).toHaveTextContent("стоимость не рассчитана");
   });
 

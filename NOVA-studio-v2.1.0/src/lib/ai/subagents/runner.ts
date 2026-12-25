@@ -7,6 +7,7 @@ import { CANCELLED_TOOL_OUTPUT_KIND } from "../run-guard";
 import { sanitizeToolExecutionOutputForHistory } from "../../utils/message-security";
 import type { ToolSet } from "ai";
 import { isProviderRequestFailure, WebAppGenerator } from "../generator";
+import { aggregateModelUsage } from "../model-usage";
 import { classifyGenerationError } from "../generation-error";
 import type {
   DispatchSubagentResult,
@@ -533,6 +534,7 @@ export async function runSubagent(
   };
 
   let inner: GenerationBackend | undefined;
+  let usageMessages: GenerateResult["messages"] | undefined;
   let providerFailureAlreadyRecorded = false;
   const onAbort = () => {
     settleLiveProgress();
@@ -560,6 +562,7 @@ export async function runSubagent(
     let innerResult: GenerateResult;
     try {
       innerResult = await inner.generate(generationPrompt);
+      usageMessages = innerResult.messages;
     } catch (requestError) {
       const failedConnection = selectedProviderConnection;
       const failure = isProviderRequestFailure(requestError)
@@ -633,6 +636,7 @@ export async function runSubagent(
       // The guard is deliberately not reset here: it was false at entry to
       // failover and remains false because no externally visible work escaped.
       innerResult = await inner.generate(generationPrompt);
+      usageMessages = innerResult.messages;
     }
     if (selectedProviderConnection && !innerResult.aborted) {
       // A completed child request also proves the selected connection is healthy.
@@ -768,6 +772,18 @@ export async function runSubagent(
     };
     return { text: JSON.stringify(failure) };
   } finally {
+    try {
+      if (journalTaskId) {
+        const usage = aggregateModelUsage(
+          usageMessages ?? inner?.getMessages() ?? [],
+        );
+        if (usage.requests > 0) {
+          useTaskJournalStore.getState().recordUsage(journalTaskId, usage);
+        }
+      }
+    } catch {
+      // Usage is diagnostic telemetry and must never change a subagent outcome.
+    }
     settleLiveProgress();
     opts.signal.removeEventListener("abort", onAbort);
   }

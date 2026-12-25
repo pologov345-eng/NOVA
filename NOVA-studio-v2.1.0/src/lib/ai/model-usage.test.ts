@@ -43,13 +43,74 @@ describe("model usage accounting", () => {
         localCli: { provider: "claude-code", usage: { inputTokens: 4, outputTokens: 1 } },
       } },
       { role: "assistant", metadata: {
-        modelUsage: { runtime: "api", provider: "openai", inputTokens: -10, outputTokens: 1 },
+        modelUsage: { runtime: "api", provider: "openai", inputTokens: -10 },
       } },
     ]);
     expect(totals).toEqual({
       requests: 3, apiRequests: 1, localCliRequests: 2,
       inputTokens: 132, outputTokens: 58, totalTokens: 190,
       cachedInputTokens: 0, reasoningTokens: 0,
+    });
+  });
+
+  it("includes only safe subagent usage summaries in project-wide totals", () => {
+    const totals = aggregateModelUsage(
+      [{
+        role: "assistant",
+        metadata: {
+          modelUsage: {
+            runtime: "api",
+            provider: "openai",
+            inputTokens: 100,
+            outputTokens: 20,
+            totalTokens: 120,
+          },
+        },
+      }],
+      [
+        {
+          kind: "subagent",
+          usage: {
+            requests: 2,
+            apiRequests: 1,
+            localCliRequests: 1,
+            inputTokens: 80,
+            outputTokens: 20,
+            totalTokens: 100,
+            cachedInputTokens: 10,
+            reasoningTokens: 5,
+            apiKey: "DO NOT STORE",
+          },
+        },
+        {
+          kind: "conversation",
+          usage: {
+            requests: 99,
+            apiRequests: 99,
+            localCliRequests: 0,
+            inputTokens: 999,
+            outputTokens: 999,
+            totalTokens: 1998,
+            cachedInputTokens: 0,
+            reasoningTokens: 0,
+          },
+        },
+        {
+          kind: "subagent",
+          usage: { requests: 1, inputTokens: -1 },
+        },
+      ],
+    );
+
+    expect(totals).toEqual({
+      requests: 3,
+      apiRequests: 2,
+      localCliRequests: 1,
+      inputTokens: 180,
+      outputTokens: 40,
+      totalTokens: 220,
+      cachedInputTokens: 10,
+      reasoningTokens: 5,
     });
   });
 

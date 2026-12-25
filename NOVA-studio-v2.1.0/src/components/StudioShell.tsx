@@ -216,8 +216,9 @@ export function StudioShell({
   const modelUsage = useMemo(
     () => aggregateModelUsage(
       Object.values(conversations).flatMap((conversation) => conversation.messages),
+      Object.values(journalTasks),
     ),
-    [conversations],
+    [conversations, journalTasks],
   );
   const formattedModelTokens = new Intl.NumberFormat("ru-RU", {
     notation: "compact",

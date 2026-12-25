@@ -19,6 +19,11 @@ export interface ModelUsageTotals {
   reasoningTokens: number;
 }
 
+export interface ModelUsageTask {
+  kind?: string;
+  usage?: unknown;
+}
+
 type UnknownRecord = Record<string, unknown>;
 
 function asRecord(value: unknown): UnknownRecord | undefined {
@@ -102,6 +107,28 @@ export function normalizeModelUsage(
   });
 }
 
+/** Accepts only a complete, bounded aggregate suitable for the task journal. */
+export function sanitizeModelUsageTotals(value: unknown): ModelUsageTotals | undefined {
+  const raw = asRecord(value);
+  if (!raw) return undefined;
+  const keys: Array<keyof ModelUsageTotals> = [
+    "requests",
+    "apiRequests",
+    "localCliRequests",
+    "inputTokens",
+    "outputTokens",
+    "totalTokens",
+    "cachedInputTokens",
+    "reasoningTokens",
+  ];
+  const values = Object.fromEntries(
+    keys.map((key) => [key, safeTokenCount(raw[key])]),
+  ) as Record<keyof ModelUsageTotals, number | undefined>;
+  if (keys.some((key) => values[key] === undefined)) return undefined;
+  if (values.apiRequests! + values.localCliRequests! > values.requests!) return undefined;
+  return Object.fromEntries(keys.map((key) => [key, values[key]])) as unknown as ModelUsageTotals;
+}
+
 function boundedSum(current: number, addition: number): number {
   return Math.min(Number.MAX_SAFE_INTEGER, current + addition);
 }
@@ -109,6 +136,7 @@ function boundedSum(current: number, addition: number): number {
 /** Aggregates current message records and backward-compatible Local CLI metadata. */
 export function aggregateModelUsage(
   messages: readonly ModelUsageMessage[],
+  subagentTasks: readonly ModelUsageTask[] = [],
 ): ModelUsageTotals {
   const totals: ModelUsageTotals = {
     requests: 0,
@@ -145,6 +173,20 @@ export function aggregateModelUsage(
     if (usage.reasoningTokens !== undefined) totals.reasoningTokens = boundedSum(totals.reasoningTokens, usage.reasoningTokens);
     const requestTotal = usage.totalTokens ?? ((usage.inputTokens ?? 0) + (usage.outputTokens ?? 0));
     totals.totalTokens = boundedSum(totals.totalTokens, requestTotal);
+  }
+
+  for (const task of subagentTasks) {
+    if (task.kind !== "subagent") continue;
+    const usage = sanitizeModelUsageTotals(task.usage);
+    if (!usage) continue;
+    totals.requests = boundedSum(totals.requests, usage.requests);
+    totals.apiRequests = boundedSum(totals.apiRequests, usage.apiRequests);
+    totals.localCliRequests = boundedSum(totals.localCliRequests, usage.localCliRequests);
+    totals.inputTokens = boundedSum(totals.inputTokens, usage.inputTokens);
+    totals.outputTokens = boundedSum(totals.outputTokens, usage.outputTokens);
+    totals.totalTokens = boundedSum(totals.totalTokens, usage.totalTokens);
+    totals.cachedInputTokens = boundedSum(totals.cachedInputTokens, usage.cachedInputTokens);
+    totals.reasoningTokens = boundedSum(totals.reasoningTokens, usage.reasoningTokens);
   }
 
   return totals;

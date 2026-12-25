@@ -3,6 +3,10 @@ import { persist, createJSONStorage } from "zustand/middleware";
 import localforage from "localforage";
 import { createLocalforageStorage } from "./utils/localforage-storage";
 import { runMigrations, type MigrationStep } from "./utils/migrate";
+import {
+  sanitizeModelUsageTotals,
+  type ModelUsageTotals,
+} from "../lib/ai/model-usage";
 
 export type JournalTaskKind = "conversation" | "subagent";
 export type JournalTaskStatus =
@@ -38,6 +42,8 @@ export interface JournalTask {
   phase: JournalTaskPhase;
   currentTool?: string;
   lastSnapshotId?: string;
+  /** Aggregate provider-reported token usage for delegated subagents only. */
+  usage?: ModelUsageTotals;
   startedAt: number;
   updatedAt: number;
   finishedAt?: number;
@@ -229,6 +235,9 @@ export function sanitizePersistedTasks(value: unknown): Record<string, JournalTa
     const continuedFromTaskId = safeStoredIdentifier(raw.continuedFromTaskId);
     const currentTool = sanitizeToolName(raw.currentTool);
     const lastSnapshotId = safeStoredIdentifier(raw.lastSnapshotId);
+    const usage = raw.kind === "subagent"
+      ? sanitizeModelUsageTotals(raw.usage)
+      : undefined;
     const finishedAt = raw.finishedAt === undefined
       ? undefined
       : finiteTimestamp(raw.finishedAt, updatedAt);
@@ -245,6 +254,7 @@ export function sanitizePersistedTasks(value: unknown): Record<string, JournalTa
       phase: raw.phase as JournalTaskPhase,
       ...(currentTool ? { currentTool } : {}),
       ...(lastSnapshotId ? { lastSnapshotId } : {}),
+      ...(usage ? { usage } : {}),
       startedAt,
       updatedAt,
       ...(finishedAt !== undefined ? { finishedAt } : {}),
@@ -263,6 +273,7 @@ interface TaskJournalState {
   setPhase: (id: string, phase: JournalTaskPhase) => void;
   recordEvent: (id: string, event: TaskEventInput) => void;
   recordSnapshot: (id: string, snapshotId: string) => void;
+  recordUsage: (id: string, usage: ModelUsageTotals) => void;
   finishTask: (id: string, status: Exclude<JournalTaskStatus, "running">) => void;
   interruptIfRunning: (id: string) => void;
   getTasksForConversation: (conversationId: string) => JournalTask[];
@@ -389,6 +400,23 @@ export const useTaskJournalStore = create<TaskJournalState>()(
             kind: "snapshot_saved",
             snapshotId: safeSnapshotId,
           }, now),
+        };
+        set((state) => ({ tasks: { ...state.tasks, [id]: updated } }));
+      },
+
+      recordUsage: (id, usage) => {
+        const current = get().tasks[id];
+        const safeUsage = sanitizeModelUsageTotals(usage);
+        if (
+          !current ||
+          current.kind !== "subagent" ||
+          !safeUsage ||
+          safeUsage.requests === 0
+        ) return;
+        const updated: JournalTask = {
+          ...current,
+          usage: safeUsage,
+          updatedAt: Date.now(),
         };
         set((state) => ({ tasks: { ...state.tasks, [id]: updated } }));
       },
