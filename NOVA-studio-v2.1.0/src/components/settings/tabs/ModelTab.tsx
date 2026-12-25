@@ -27,6 +27,9 @@ import {
   detectApiTypeForBaseUrl,
   testModelConnection,
   recommendModel,
+  buildCloudflareWorkersAIBaseUrl,
+  getCloudflareWorkersAIAccountId,
+  isCloudflareWorkersAIBaseUrl,
 } from "@/lib/ai/provider-config";
 import type { ApiType } from "@/lib/ai/provider-config";
 import { useT } from "../../../i18n";
@@ -63,6 +66,9 @@ const PRIMARY_PROVIDER_IDS = new Set([
   "openrouter",
   "deepseek",
   "groq",
+  "arena",
+  "cerebras",
+  "cloudflare-workers-ai",
 ]);
 
 type ModelFetchErrorMessages = {
@@ -196,6 +202,7 @@ export function ModelTab({
   const modelRequestControllerRef = useRef<AbortController | null>(null);
   const [profileName, setProfileName] = useState("");
   const [selectedProfileId, setSelectedProfileId] = useState("");
+  const [cloudflareAccountIdInput, setCloudflareAccountIdInput] = useState("");
   const apiProfiles = formData.apiProfiles ?? [];
 
   const inspectLocalCliHost = useCallback(
@@ -592,15 +599,121 @@ export function ModelTab({
     }
   };
 
-  const selectedProvider = API_PROVIDER_PRESETS.find(
-    (preset) =>
-      preset.apiType === formData.apiType &&
-      preset.baseUrl.replace(/\/+$/, "") === formData.apiBaseUrl.replace(/\/+$/, ""),
-  );
+  const selectedProvider = API_PROVIDER_PRESETS.find((preset) => {
+    if (preset.id === "cloudflare-workers-ai") {
+      return formData.apiType === preset.apiType &&
+        isCloudflareWorkersAIBaseUrl(formData.apiBaseUrl);
+    }
+    return preset.apiType === formData.apiType &&
+      preset.baseUrl.replace(/\/+$/, "") === formData.apiBaseUrl.replace(/\/+$/, "");
+  });
   const selectedProviderId = selectedProvider?.id ?? "custom";
   const isLocalProvider = selectedProvider?.category === "local";
   const showCustomApiDetails = !selectedProvider;
   const modelSelectionMode = formData.modelSelectionMode ?? "automatic";
+  const cloudflareAccountIdReady =
+    selectedProviderId !== "cloudflare-workers-ai" ||
+    Boolean(getCloudflareWorkersAIAccountId(formData.apiBaseUrl));
+
+  useEffect(() => {
+    if (selectedProviderId === "cloudflare-workers-ai") {
+      setCloudflareAccountIdInput(getCloudflareWorkersAIAccountId(formData.apiBaseUrl) ?? "");
+    } else {
+      setCloudflareAccountIdInput("");
+    }
+  }, [selectedProviderId, formData.apiBaseUrl]);
+
+  const handleConnectAndVerify = async () => {
+    if (!onSaveConnection || isSavingConnection || isKiloOAuthConnection) return;
+    setIsSavingConnection(true);
+    setConnectionSaveStatus(null);
+    setModelTestResult(null);
+    setModelTestError(null);
+
+    try {
+      if (!cloudflareAccountIdReady) {
+        throw new Error("Укажи 32-значный Account ID Cloudflare перед подключением.");
+      }
+
+      const apiKeyForRequest = formData.apiKey.trim();
+      let discoveredModels = models;
+      let catalogueError: unknown = null;
+
+      if (supportsModelCatalog(formData.apiType, formData.apiBaseUrl)) {
+        try {
+          discoveredModels = await fetchModelList(
+            formData.apiType,
+            formData.apiBaseUrl,
+            apiKeyForRequest,
+          );
+          setModels(discoveredModels);
+          setFetchFailed(discoveredModels.length === 0);
+          setFetchError(null);
+        } catch (error) {
+          catalogueError = error;
+          if (!formData.model.trim()) throw error;
+        }
+      }
+
+      const selectedModel = modelSelectionMode === "manual"
+        ? formData.model.trim()
+        : recommendModel(discoveredModels, formData.apiType, "coding") ??
+          formData.model.trim() ??
+          discoveredModels[0] ??
+          selectedProvider?.defaultModel ??
+          "";
+
+      if (!selectedModel) {
+        if (catalogueError) throw catalogueError;
+        throw new Error("NOVA не нашла доступную модель. Проверь ключ или введи идентификатор модели в расширенных настройках.");
+      }
+
+      // A tiny real generation request is the final connection check.
+      const testResult = await testModelConnection(
+        formData.apiType,
+        formData.apiBaseUrl,
+        apiKeyForRequest,
+        selectedModel,
+      );
+
+      const nextSettings = { ...formData, model: selectedModel };
+      const storage = formData.apiKey.trim()
+        ? await saveActiveApiSecret(formData.apiKey)
+        : null;
+      const saved = onSaveConnection(nextSettings);
+      if (!saved) {
+        throw new Error("Ключ проверен, но NOVA не приняла настройки подключения.");
+      }
+
+      setFormData(nextSettings);
+      setModels(discoveredModels);
+      setModelTestResult(testResult);
+      setModelTestError(null);
+      persistModelTestRecord({
+        apiType: nextSettings.apiType,
+        apiBaseUrl: nextSettings.apiBaseUrl.replace(/\/+$/, ""),
+        model: selectedModel,
+        success: true,
+        checkedAt: Date.now(),
+      });
+      setConnectionSaveStatus(
+        storage === "secure"
+          ? `Подключение работает: ${selectedModel} ответила. Ключ сохранён в Связке ключей macOS.`
+          : storage === "browser"
+            ? `Подключение работает: ${selectedModel} ответила. Ключ сохранён в локальном профиле браузера.`
+            : `Подключение работает: ${selectedModel} ответила.`,
+      );
+    } catch (error) {
+      const message = getModelFetchErrorMessage(
+        error,
+        t.settings.apiProfiles.modelErrors,
+      );
+      setModelTestError(message);
+      setConnectionSaveStatus(`Подключение не подтверждено: ${message}`);
+    } finally {
+      setIsSavingConnection(false);
+    }
+  };
 
   const handleProviderChange = (id: string) => {
     clearModelTestRecord();
@@ -760,6 +873,32 @@ export function ModelTab({
             ) : (
               <p className="nova-provider-hint">Выбери облачного провайдера или локальный сервер. NOVA сама настроит формат подключения.</p>
             )}
+            {selectedProvider?.hint ? (
+              <p className="nova-provider-hint">{selectedProvider.hint}</p>
+            ) : null}
+            {selectedProviderId === "cloudflare-workers-ai" ? (
+              <div className="space-y-2">
+                <Label htmlFor="cloudflareAccountId">Cloudflare Account ID</Label>
+                <Input
+                  id="cloudflareAccountId"
+                  value={cloudflareAccountIdInput}
+                  aria-invalid={Boolean(cloudflareAccountIdInput) && !/^[a-f0-9]{32}$/i.test(cloudflareAccountIdInput)}
+                  onChange={(event) => {
+                    const value = event.target.value.trim();
+                    setCloudflareAccountIdInput(value);
+                    setFormData({
+                      ...formData,
+                      apiBaseUrl: buildCloudflareWorkersAIBaseUrl(value),
+                    });
+                    clearModelTestRecord();
+                    setConnectionSaveStatus(null);
+                  }}
+                  placeholder="32 hexadecimal characters"
+                  maxLength={32}
+                />
+                <p className="nova-provider-hint">Account ID находится в Cloudflare Dashboard → Workers & Pages → Overview. NOVA использует его только в адресе API; токен остаётся в защищённом хранилище.</p>
+              </div>
+            ) : null}
             {selectedProvider?.apiKeyUrl && !isLocalProvider ? (
               <a
                 className="nova-provider-link"
@@ -793,40 +932,35 @@ export function ModelTab({
           </div>
 
           {!isLocalProvider && !isKiloOAuthConnection ? (
-            <details className="nova-manual-key-details">
-              <summary className="cursor-pointer text-sm text-muted-foreground">
-                <Key size={14} className="mr-2 inline" />
-                Расширенное подключение — у меня уже есть API-ключ
-              </summary>
-              <div className="mt-3 space-y-2">
-                <Label htmlFor="apiKey">Ключ API</Label>
-                <Input
-                  id="apiKey"
-                  type="password"
-                  value={formData.apiKey}
-                  aria-invalid={Boolean(errors.apiKey)}
-                  aria-describedby={errors.apiKey ? "apiKey-error" : "apiKey-hint"}
-                  onChange={(event) => {
-                    clearModelTestRecord();
-                    setConnectionSaveStatus(null);
-                    setModelTestResult(null);
-                    setModelTestError(null);
-                    setFormData({ ...formData, apiKey: event.target.value, authMode: "apiKey" });
-                  }}
-                  placeholder="Ключ провайдера"
-                />
-                <p id="apiKey-hint" className="nova-provider-hint">
-                  {secretStorageStatus === "secure"
-                    ? "Ключ сохранён и проверен в защищённом хранилище настольной NOVA."
-                    : secretStorageStatus === "browser"
-                      ? "Ключ хранится в локальном профиле этого браузера."
-                      : secretStorageStatus === "unavailable"
-                        ? "Хранилище сообщило об ошибке. Сохранение будет проверено повторным чтением."
-                        : "После сохранения NOVA проверит, что ключ действительно записан."}
-                  {" "}Не отправляй ключ в чат.</p>
-                {errors.apiKey && <p id="apiKey-error" role="alert" className="text-xs text-destructive">{errors.apiKey}</p>}
-              </div>
-            </details>
+            <div className="nova-manual-key-details space-y-2">
+              <Label htmlFor="apiKey">Ключ API</Label>
+              <Input
+                id="apiKey"
+                type="password"
+                value={formData.apiKey}
+                aria-invalid={Boolean(errors.apiKey)}
+                aria-describedby={errors.apiKey ? "apiKey-error" : "apiKey-hint"}
+                onChange={(event) => {
+                  clearModelTestRecord();
+                  setConnectionSaveStatus(null);
+                  setModelTestResult(null);
+                  setModelTestError(null);
+                  setFormData({ ...formData, apiKey: event.target.value, authMode: "apiKey" });
+                }}
+                placeholder="Вставь API-ключ сюда"
+              />
+              <p id="apiKey-hint" className="nova-provider-hint">
+                {secretStorageStatus === "secure"
+                  ? "Ключ хранится в защищённой Связке ключей macOS."
+                  : secretStorageStatus === "browser"
+                    ? "Ключ будет храниться в локальном профиле этого браузера."
+                    : secretStorageStatus === "unavailable"
+                      ? "Хранилище сообщило об ошибке. NOVA проверит сохранение повторным чтением."
+                      : "После проверки NOVA сохранит ключ в доступном защищённом хранилище."}
+                {" "}Не отправляй ключ в чат.
+              </p>
+              {errors.apiKey && <p id="apiKey-error" role="alert" className="text-xs text-destructive">{errors.apiKey}</p>}
+            </div>
           ) : null}
 
           {selectedProviderId === "kilo" ? (
@@ -984,28 +1118,18 @@ export function ModelTab({
               <Button
                 type="button"
                 size="sm"
-                onClick={async () => {
-                  setIsSavingConnection(true);
-                  setConnectionSaveStatus(null);
-                  try {
-                    const storage = await saveActiveApiSecret(formData.apiKey);
-                    const saved = onSaveConnection?.(formData) ?? false;
-                    setConnectionSaveStatus(
-                      saved
-                        ? storage === "secure"
-                          ? "Подключение сохранено. Ключ записан и проверен в системном хранилище."
-                          : "Подключение сохранено. Ключ записан и проверен в профиле этого браузера."
-                        : "Ключ записан, но настройки подключения не приняты. Проверь адрес и параметры."
-                    );
-                  } catch {
-                    setConnectionSaveStatus("Не удалось подтвердить сохранение ключа. Проверь хранилище и повтори попытку.");
-                  } finally {
-                    setIsSavingConnection(false);
-                  }
-                }}
-                disabled={isSavingConnection || !onSaveConnection || isKiloOAuthConnection || !formData.apiBaseUrl.trim() || (!formData.apiKey.trim() && !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))}
+                onClick={() => void handleConnectAndVerify()}
+                disabled={
+                  isSavingConnection ||
+                  !onSaveConnection ||
+                  isKiloOAuthConnection ||
+                  !formData.apiBaseUrl.trim() ||
+                  !cloudflareAccountIdReady ||
+                  (!formData.apiKey.trim() && !isApiKeyOptional(formData.apiType, formData.apiBaseUrl))
+                }
               >
-                <Key size={14} className="mr-2" /> {isSavingConnection ? "Сохраняю и проверяю…" : "Сохранить ключ и подключение"}
+                <Key size={14} className="mr-2" />
+                {isSavingConnection ? "Проверяю ключ и модель…" : "Подключить и проверить"}
               </Button>
             </div>
 

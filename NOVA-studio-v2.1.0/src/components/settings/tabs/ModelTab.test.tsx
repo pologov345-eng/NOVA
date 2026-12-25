@@ -543,7 +543,6 @@ describe("ModelTab local-agent capability", () => {
     await user.click(screen.getByText("Сохранённые подключения"));
     await user.click(screen.getByRole("combobox", { name: "Saved connections" }));
     await user.click(screen.getByRole("option", { name: "Existing profile" }));
-    await user.click(screen.getByText(/Расширенное подключение/));
     await user.clear(screen.getByLabelText("Ключ API"));
     await user.type(screen.getByLabelText("Ключ API"), "new-key");
     await user.click(screen.getByRole("button", { name: "Сохранить профиль" }));
@@ -561,9 +560,14 @@ describe("ModelTab local-agent capability", () => {
     );
   });
 
-  it("saves a provider key without requiring a model to be selected", async () => {
+  it("shows the key field immediately and verifies a real model response before saving", async () => {
     const user = userEvent.setup();
     const saveConnection = vi.fn(() => true);
+    const setFormData = vi.fn();
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({
+      choices: [{ message: { content: "model connection works" } }],
+    }));
+    vi.stubGlobal("fetch", fetchMock);
     useSettingsStore.setState({
       localCliObservationCache: hostCache("unsupported"),
     });
@@ -572,7 +576,7 @@ describe("ModelTab local-agent capability", () => {
       apiType: "openai-compatible",
       apiBaseUrl: "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
       apiKey: "test-key",
-      model: "",
+      model: "qwen-plus",
       modelSelectionMode: "automatic",
     };
 
@@ -580,15 +584,50 @@ describe("ModelTab local-agent capability", () => {
       <TooltipProvider>
         <ModelTab
           formData={draft}
-          setFormData={vi.fn()}
+          setFormData={setFormData}
           onSaveConnection={saveConnection}
         />
       </TooltipProvider>,
     );
 
-    await user.click(screen.getByRole("button", { name: "Сохранить ключ и подключение" }));
-    expect(saveConnection).toHaveBeenCalledWith(draft);
-    expect(screen.getByRole("status")).toHaveTextContent("Подключение сохранено");
+    expect(screen.getByLabelText("Ключ API")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Подключить и проверить" }));
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
+      expect.objectContaining({
+        method: "POST",
+        headers: expect.objectContaining({ Authorization: "Bearer test-key" }),
+      }),
+    );
+    expect(saveConnection).toHaveBeenCalledWith(
+      expect.objectContaining({ ...draft, model: "qwen-plus" }),
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("Подключение работает");
+  });
+
+  it("requires a Cloudflare Account ID and exposes the key input directly", async () => {
+    const user = userEvent.setup();
+    useSettingsStore.setState({
+      localCliObservationCache: hostCache("unsupported"),
+    });
+    function StatefulModelTab() {
+      const [formData, updateFormData] = useState<AISettings>(aiDefaults);
+      return <ModelTab formData={formData} setFormData={updateFormData} />;
+    }
+    render(
+      <TooltipProvider>
+        <StatefulModelTab />
+      </TooltipProvider>,
+    );
+
+    await user.click(screen.getByRole("combobox", { name: "Провайдер" }));
+    await user.click(screen.getByRole("option", { name: "Cloudflare Workers AI" }));
+    expect(screen.getByLabelText("Cloudflare Account ID")).toBeVisible();
+    await user.type(screen.getByLabelText("Cloudflare Account ID"), "023e105f4ecef8ad9ca31a8372d0c353");
+    expect(screen.getByLabelText("Cloudflare Account ID")).toHaveValue("023e105f4ecef8ad9ca31a8372d0c353");
+    expect(screen.getByLabelText("Ключ API")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Подключить и проверить" })).toBeDisabled();
   });
 
   it("shows an actionable message when the provider rejects the API key", async () => {
