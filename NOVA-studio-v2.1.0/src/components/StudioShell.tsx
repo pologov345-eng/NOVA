@@ -4,6 +4,7 @@ import {
 } from "lucide-react";
 import type { Conversation } from "../types";
 import { aggregateModelUsage } from "../lib/ai/model-usage";
+import { conversationBranchStates } from "../lib/conversation/branches";
 import { useModelUsageLedgerStore } from "../store/model-usage-ledger";
 import {
   buildProjectWorkContext,
@@ -231,15 +232,22 @@ export function StudioShell({
 
   const modelUsage = useMemo(
     () => aggregateModelUsage(
-      Object.values(conversations).flatMap((conversation) => conversation.messages),
+      Object.values(conversations).flatMap((conversation) =>
+        conversationBranchStates(conversation).flatMap((branch) => branch.messages),
+      ),
       [{ kind: "subagent", usage: subagentUsageTotals }],
     ),
     [conversations, subagentUsageTotals],
   );
-  const formattedModelTokens = new Intl.NumberFormat("ru-RU", {
+  const tokenFormatter = new Intl.NumberFormat("ru-RU", {
     notation: "compact",
     maximumFractionDigits: 1,
-  }).format(modelUsage.totalTokens);
+  });
+  const formattedModelTokens = modelUsage.totalTokens > 0
+    ? tokenFormatter.format(modelUsage.totalTokens)
+    : "—";
+  const formattedInputTokens = tokenFormatter.format(modelUsage.inputTokens);
+  const formattedOutputTokens = tokenFormatter.format(modelUsage.outputTokens);
   const memories = useMemoryStore((state) => state.memories);
   const addMemory = useMemoryStore((state) => state.add);
   const removeMemory = useMemoryStore((state) => state.remove);
@@ -500,7 +508,23 @@ export function StudioShell({
                 <div className="nova-metric"><span>ПРОЕКТЫ</span><strong>{String(projects.length).padStart(2, "0")}</strong><small>Сохранены в NOVA</small></div>
                 <div className="nova-metric"><span>ЗАМЕТКИ</span><strong>{String(memories.length).padStart(2, "0")}</strong><small>В библиотеке знаний</small></div>
                 <div className="nova-metric"><span>ФАЙЛЫ И РЕСУРСЫ</span><strong>{String(projects.reduce((sum, project) => sum + Object.keys(project.files).length + Object.keys(project.assets ?? {}).length, 0)).padStart(2, "0")}</strong><small>Во всех проектах</small></div>
-                <div className="nova-metric" data-testid="nova-model-usage"><span>AI-ТОКЕНЫ</span><strong>{formattedModelTokens}</strong><small>{modelUsage.requests > 0 ? `${modelUsage.requests} ответов · стоимость не рассчитана` : "Появится после первых ответов моделей"}</small></div>
+                <div
+                  className="nova-metric"
+                  data-testid="nova-model-usage"
+                  title={`Вход: ${modelUsage.inputTokens}; выход: ${modelUsage.outputTokens}; кэш: ${modelUsage.cachedInputTokens}; reasoning: ${modelUsage.reasoningTokens}. Стоимость не рассчитывается без подтверждённого тарифа.`}
+                >
+                  <span>AI-ТОКЕНЫ</span>
+                  <strong>{formattedModelTokens}</strong>
+                  {modelUsage.requests > 0 ? (
+                    <>
+                      <small>Учтено ответов: {modelUsage.requests} · API: {modelUsage.apiRequests} · локально: {modelUsage.localCliRequests}</small>
+                      <small className="nova-model-usage-detail">Вход: {formattedInputTokens} · выход: {formattedOutputTokens}</small>
+                      <small className="nova-model-usage-detail">Стоимость не рассчитана</small>
+                    </>
+                  ) : (
+                    <small>Появится после первых ответов моделей</small>
+                  )}
+                </div>
               </section>
 
               <section className="nova-section nova-task-section" aria-label="Последние задачи" data-testid="nova-task-journal">

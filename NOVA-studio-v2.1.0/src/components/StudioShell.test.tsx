@@ -347,8 +347,115 @@ describe("StudioShell chat-first workspace", () => {
 
     const usageMetric = screen.getByTestId("nova-model-usage");
     expect(usageMetric).toHaveTextContent("215");
-    expect(usageMetric).toHaveTextContent("3 ответов");
-    expect(usageMetric).toHaveTextContent("стоимость не рассчитана");
+    expect(usageMetric).toHaveTextContent("Учтено ответов: 3");
+    expect(usageMetric).toHaveTextContent("Вход: 148");
+    expect(usageMetric).toHaveTextContent("выход: 67");
+    expect(usageMetric).toHaveTextContent("Стоимость не рассчитана");
+  });
+
+  it("counts model usage across branches and forked projects without double counting", () => {
+    const sharedMessage = {
+      id: "shared-ai-response",
+      role: "assistant",
+      content: "Shared response",
+      metadata: {
+        modelUsage: {
+          runtime: "api",
+          provider: "openai",
+          inputTokens: 20,
+          outputTokens: 20,
+          totalTokens: 40,
+        },
+      },
+    };
+    const branchMessage = {
+      id: "branch-ai-response",
+      role: "assistant",
+      content: "Branch response",
+      metadata: {
+        modelUsage: {
+          runtime: "api",
+          provider: "openai",
+          inputTokens: 30,
+          outputTokens: 30,
+          totalTokens: 60,
+        },
+      },
+    };
+    const branchProject = {
+      ...savedProject,
+      id: "branch-project",
+      messages: [sharedMessage],
+      activeBranchId: "branch-1",
+      branches: {
+        "branch-1": {
+          id: "branch-1",
+          name: "1",
+          createdAt: 1,
+          updatedAt: 2,
+          state: {
+            messages: [sharedMessage],
+            files: {},
+            template: "vite-react-ts",
+            isProjectInitialized: false,
+          },
+        },
+        "branch-2": {
+          id: "branch-2",
+          name: "2",
+          parentBranchId: "branch-1",
+          createdAt: 2,
+          updatedAt: 3,
+          state: {
+            messages: [sharedMessage, branchMessage],
+            files: {},
+            template: "vite-react-ts",
+            isProjectInitialized: false,
+          },
+        },
+      },
+    } as Conversation;
+    const forkedProject = {
+      ...branchProject,
+      id: "forked-project-copy",
+      title: "Копия проекта",
+      branches: undefined,
+    } as Conversation;
+
+    renderShell(null, {
+      [branchProject.id]: branchProject,
+      [forkedProject.id]: forkedProject,
+    });
+
+    const usageMetric = screen.getByTestId("nova-model-usage");
+    expect(usageMetric).toHaveTextContent("100");
+    expect(usageMetric).toHaveTextContent("Учтено ответов: 2");
+    expect(usageMetric).toHaveTextContent("Вход: 50");
+    expect(usageMetric).toHaveTextContent("выход: 50");
+  });
+
+  it("does not display a false zero when a provider omits total token counts", () => {
+    const usageProject = {
+      ...savedProject,
+      messages: [{
+        id: "cache-only-response",
+        role: "assistant",
+        content: "Provider-reported cache detail only",
+        metadata: {
+          modelUsage: {
+            runtime: "api",
+            provider: "openai",
+            cachedInputTokens: 12,
+          },
+        },
+      }],
+    } as Conversation;
+
+    renderShell(null, { [usageProject.id]: usageProject });
+
+    const usageMetric = screen.getByTestId("nova-model-usage");
+    expect(usageMetric.querySelector("strong")).toHaveTextContent("—");
+    expect(usageMetric).toHaveTextContent("Учтено ответов: 1");
   });
 
   it("migrates recent subagent usage from the task journal into the durable ledger", async () => {

@@ -1,6 +1,8 @@
 import type { ModelUsage } from "./generator-types";
 
 export interface ModelUsageMessage {
+  /** Stable persisted ID lets forked/branched transcript copies count once. */
+  id?: string;
   role?: string;
   metadata?: {
     modelUsage?: unknown;
@@ -149,6 +151,7 @@ export function aggregateModelUsage(
     reasoningTokens: 0,
   };
 
+  const seenMessageIds = new Set<string>();
   for (const message of messages) {
     if (message.role !== "assistant" || !message.metadata) continue;
     const metadata = message.metadata;
@@ -163,10 +166,15 @@ export function aggregateModelUsage(
           )
         : undefined);
     if (!usage) continue;
+    if (message.id && seenMessageIds.has(message.id)) continue;
+    if (message.id) seenMessageIds.add(message.id);
 
-    totals.requests += 1;
-    if (usage.runtime === "api") totals.apiRequests += 1;
-    else totals.localCliRequests += 1;
+    totals.requests = boundedSum(totals.requests, 1);
+    if (usage.runtime === "api") {
+      totals.apiRequests = boundedSum(totals.apiRequests, 1);
+    } else {
+      totals.localCliRequests = boundedSum(totals.localCliRequests, 1);
+    }
     if (usage.inputTokens !== undefined) totals.inputTokens = boundedSum(totals.inputTokens, usage.inputTokens);
     if (usage.outputTokens !== undefined) totals.outputTokens = boundedSum(totals.outputTokens, usage.outputTokens);
     if (usage.cachedInputTokens !== undefined) totals.cachedInputTokens = boundedSum(totals.cachedInputTokens, usage.cachedInputTokens);

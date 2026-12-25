@@ -53,6 +53,53 @@ describe("model usage accounting", () => {
     });
   });
 
+  it("counts a persisted assistant response only once across branch and project copies", () => {
+    const shared = {
+      id: "shared-response",
+      role: "assistant",
+      metadata: {
+        modelUsage: {
+          runtime: "api",
+          provider: "openai",
+          inputTokens: 20,
+          outputTokens: 20,
+          totalTokens: 40,
+        },
+      },
+    };
+    const branchOnly = {
+      id: "branch-response",
+      role: "assistant",
+      metadata: {
+        modelUsage: {
+          runtime: "api",
+          provider: "openai",
+          inputTokens: 30,
+          outputTokens: 30,
+          totalTokens: 60,
+        },
+      },
+    };
+
+    const totals = aggregateModelUsage([
+      shared,
+      { ...shared },
+      branchOnly,
+      { ...shared },
+    ]);
+
+    expect(totals).toEqual({
+      requests: 2,
+      apiRequests: 2,
+      localCliRequests: 0,
+      inputTokens: 50,
+      outputTokens: 50,
+      totalTokens: 100,
+      cachedInputTokens: 0,
+      reasoningTokens: 0,
+    });
+  });
+
   it("includes only safe subagent usage summaries in project-wide totals", () => {
     const totals = aggregateModelUsage(
       [{
