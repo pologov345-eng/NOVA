@@ -54,9 +54,25 @@ const JOURNAL_STORE_VERSION = 1;
 const MAX_TASKS = 160;
 const MAX_EVENTS_PER_TASK = 120;
 const migrations: MigrationStep[] = [];
-const journalStorage = createLocalforageStorage(
-  localforage.createInstance({ name: "nova-task-journal" }),
-);
+function createMemoryJournalStorage() {
+  const values = new Map<string, string>();
+  return {
+    getItem: async (key: string) => values.get(key) ?? null,
+    setItem: async (key: string, value: string) => {
+      values.set(key, value);
+    },
+    removeItem: async (key: string) => {
+      values.delete(key);
+    },
+  };
+}
+
+const journalStorage =
+  import.meta.env.MODE === "test"
+    ? createMemoryJournalStorage()
+    : createLocalforageStorage(
+        localforage.createInstance({ name: "nova-task-journal" }),
+      );
 const terminalStatuses = new Set<JournalTaskStatus>([
   "completed", "failed", "aborted", "interrupted", "needs_attention",
 ]);
