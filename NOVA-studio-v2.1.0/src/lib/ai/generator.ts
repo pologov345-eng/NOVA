@@ -8,6 +8,7 @@ import { streamText, generateText } from "ai";
 import type { ToolSet } from "ai";
 import { getProviderModel, buildProviderOptions } from "./provider";
 import type { ApiType } from "./provider";
+import { normalizeModelUsage } from "./model-usage";
 import {
   messagesToModelMessages,
   untrustedReferenceToModelMessages,
@@ -67,6 +68,7 @@ import { attachmentPartsForModel } from "../attachments/model-context";
 import { sanitizeToolExecutionOutputForHistory } from "../utils/message-security";
 import type {
   Message,
+  ModelUsage,
   ToolCall,
   ContentPart,
   ProjectFiles,
@@ -1214,6 +1216,7 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
 
     let contentAccum = "";
     let thinkingAccum = "";
+    let resolvedModelId: string | undefined;
     const toolCallsAccum: ToolCall[] = [];
     const invalidHostToolCalls = new Map<string, string>();
 
@@ -1330,12 +1333,13 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
           throw new DOMException(part.reason ?? "Aborted", "AbortError");
 
         case "finish-step":
-          const resolvedModelId = part.response?.modelId;
+          const stepModelId = part.response?.modelId;
           if (
-            typeof resolvedModelId === "string" &&
-            resolvedModelId.trim()
+            typeof stepModelId === "string" &&
+            stepModelId.trim()
           ) {
-            this.events.onModelResolved?.(resolvedModelId);
+            resolvedModelId = stepModelId;
+            this.events.onModelResolved?.(stepModelId);
           }
           if (part.finishReason === "error") {
             throw Object.assign(
@@ -1356,11 +1360,26 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
       }
     }
 
+    // AI SDK v7 usage is aggregated across all SDK-managed steps for this request.
+    // Usage reporting is optional and must never fail an otherwise successful run.
+    let modelUsage: ModelUsage | undefined;
+    try {
+      modelUsage = normalizeModelUsage(
+        "api",
+        this.apiType,
+        resolvedModelId ?? this.model,
+        await result.usage,
+      );
+    } catch {
+      modelUsage = undefined;
+    }
+
     return {
       role: "assistant",
       content: contentAccum || null,
       tool_calls: toolCallsAccum.length > 0 ? toolCallsAccum : undefined,
       thinking: thinkingAccum || undefined,
+      ...(modelUsage ? { metadata: { modelUsage } } : {}),
     };
   }
 
@@ -1384,12 +1403,22 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
       this.events.onText?.(result.text);
     }
 
+    const resolvedModelId =
+      typeof result.response?.modelId === "string" && result.response.modelId.trim()
+        ? result.response.modelId
+        : this.model;
     if (
       typeof result.response?.modelId === "string" &&
       result.response.modelId.trim()
     ) {
-      this.events.onModelResolved?.(result.response.modelId);
+      this.events.onModelResolved?.(resolvedModelId);
     }
+    const modelUsage = normalizeModelUsage(
+      "api",
+      this.apiType,
+      resolvedModelId,
+      result.usage,
+    );
 
     const reasoning = (result as any).reasoning;
     if (reasoning) {
@@ -1414,6 +1443,7 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
       content: result.text || null,
       tool_calls: toolCalls.length > 0 ? toolCalls : undefined,
       thinking: reasoning || undefined,
+      ...(modelUsage ? { metadata: { modelUsage } } : {}),
     };
   }
 

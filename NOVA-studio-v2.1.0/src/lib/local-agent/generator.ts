@@ -1,5 +1,6 @@
 import type { ToolSet } from "ai";
 import { WebAppGenerator } from "../ai/generator";
+import { normalizeModelUsage } from "../ai/model-usage";
 import type {
   FileChange,
   GenerateResult,
@@ -1962,6 +1963,14 @@ export class LocalAgentGenerator implements GenerationBackend {
     if (!result.status && !result.usage && result.warnings.length === 0) {
       return;
     }
+    const modelUsage = result.usage
+      ? normalizeModelUsage(
+          "local_cli",
+          this.config.provider,
+          result.prepared?.actualModel ?? this.config.model,
+          result.usage,
+        )
+      : undefined;
     const messages = this.host.getMessages();
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       const message = messages[index];
@@ -1970,6 +1979,7 @@ export class LocalAgentGenerator implements GenerationBackend {
         ...message,
         metadata: {
           ...message.metadata,
+          ...(modelUsage ? { modelUsage } : {}),
           localCli: {
             provider: this.config.provider,
             ...(result.status ? { status: result.status } : {}),

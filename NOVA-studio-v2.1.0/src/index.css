@@ -458,7 +458,7 @@ body {
 .nova-hero-orbit { position:absolute; z-index:-1; top:50%; right:105px; width:235px; height:235px; transform:translateY(-50%) rotate(-24deg); border:1px solid rgba(255,255,255,.17); border-radius:50%; }
 .nova-orbit-two { right:78px; width:290px; height:290px; transform:translateY(-50%) rotate(54deg); border-color:rgba(255,255,255,.09); }
 .nova-hero-core { position:absolute; top:50%; right:222px; display:grid; place-items:center; width:58px; height:58px; transform:translateY(-50%); border:1px solid rgba(255,255,255,.4); border-radius:18px; background:rgba(255,255,255,.11); color:var(--nova-accent); box-shadow:0 0 48px rgba(255,255,255,.13); }
-.nova-metrics-row { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); margin:21px 0 37px; border:1px solid var(--nova-line); border-radius:12px; background:rgba(16,21,30,.82); }
+.nova-metrics-row { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin:21px 0 37px; border:1px solid var(--nova-line); border-radius:12px; background:rgba(16,21,30,.82); }
 .nova-metric { display:flex; min-width:0; flex-direction:column; padding:16px 21px; border-right:1px solid var(--nova-line); }
 .nova-metric:last-child { border-right:0; }
 .nova-metric>span { color:#697588; font-size:8px; font-weight:750; letter-spacing:.15em; }

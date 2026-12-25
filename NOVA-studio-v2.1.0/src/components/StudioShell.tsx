@@ -3,6 +3,7 @@ import {
   BookOpen, Bot, ChevronDown, ChevronRight, Code2, Folder, Home, Plus, Search, Settings2, ShieldCheck, Wrench, X,
 } from "lucide-react";
 import type { Conversation } from "../types";
+import { aggregateModelUsage } from "../lib/ai/model-usage";
 import {
   buildProjectWorkContext,
   formatProjectWorkContext,
@@ -212,6 +213,16 @@ export function StudioShell({
       .slice(0, 6),
     [journalTasks, conversations],
   );
+  const modelUsage = useMemo(
+    () => aggregateModelUsage(
+      Object.values(conversations).flatMap((conversation) => conversation.messages),
+    ),
+    [conversations],
+  );
+  const formattedModelTokens = new Intl.NumberFormat("ru-RU", {
+    notation: "compact",
+    maximumFractionDigits: 1,
+  }).format(modelUsage.totalTokens);
   const memories = useMemoryStore((state) => state.memories);
   const addMemory = useMemoryStore((state) => state.add);
   const removeMemory = useMemoryStore((state) => state.remove);
@@ -472,6 +483,7 @@ export function StudioShell({
                 <div className="nova-metric"><span>ПРОЕКТЫ</span><strong>{String(projects.length).padStart(2, "0")}</strong><small>Сохранены в NOVA</small></div>
                 <div className="nova-metric"><span>ЗАМЕТКИ</span><strong>{String(memories.length).padStart(2, "0")}</strong><small>В библиотеке знаний</small></div>
                 <div className="nova-metric"><span>ФАЙЛЫ И РЕСУРСЫ</span><strong>{String(projects.reduce((sum, project) => sum + Object.keys(project.files).length + Object.keys(project.assets ?? {}).length, 0)).padStart(2, "0")}</strong><small>Во всех проектах</small></div>
+                <div className="nova-metric" data-testid="nova-model-usage"><span>AI-ТОКЕНЫ</span><strong>{formattedModelTokens}</strong><small>{modelUsage.requests > 0 ? `${modelUsage.requests} ответов · стоимость не рассчитана` : "Появится после первых ответов моделей"}</small></div>
               </section>
 
               <section className="nova-section nova-task-section" aria-label="Последние задачи" data-testid="nova-task-journal">

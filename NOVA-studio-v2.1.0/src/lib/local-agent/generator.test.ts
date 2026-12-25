@@ -450,6 +450,12 @@ describe("LocalAgentGenerator", () => {
     expect(instance.getMessages().at(-1)).toMatchObject({
       role: "assistant",
       metadata: {
+        modelUsage: {
+          runtime: "local_cli",
+          provider: "codex",
+          inputTokens: 8,
+          outputTokens: 2,
+        },
         localCli: {
           provider: "codex",
           status: { state: "streaming" },

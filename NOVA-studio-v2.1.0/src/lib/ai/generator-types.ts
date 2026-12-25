@@ -85,8 +85,22 @@ export interface ProviderRouteHistoryEntry {
   recordedAt: number;
 }
 
+export interface ModelUsage {
+  runtime: "api" | "local_cli";
+  /** Provider family or approved local CLI identifier; never an endpoint URL. */
+  provider: string;
+  model?: string;
+  inputTokens?: number;
+  outputTokens?: number;
+  totalTokens?: number;
+  cachedInputTokens?: number;
+  reasoningTokens?: number;
+}
+
 export interface MessageMetadata {
   instructionId?: string;
+  /** Normalized token accounting reported by the active provider/CLI. */
+  modelUsage?: ModelUsage;
   /** Safe model-routing history; credentials, endpoints and prompt text are excluded. */
   providerRouteHistory?: ProviderRouteHistoryEntry[];
   /** Safe lifecycle telemetry captured from one local CLI run. Provider stderr

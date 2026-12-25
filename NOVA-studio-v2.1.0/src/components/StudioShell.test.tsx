@@ -287,6 +287,38 @@ describe("StudioShell chat-first workspace", () => {
     );
   });
 
+  it("shows persisted API and Local CLI token usage without guessing spend", () => {
+    const usageProject = {
+      ...savedProject,
+      messages: [
+        {
+          role: "assistant",
+          content: "API response",
+          metadata: {
+            modelUsage: {
+              runtime: "api", provider: "openai-compatible", model: "gpt-4.1",
+              inputTokens: 120, outputTokens: 55, totalTokens: 175,
+            },
+          },
+        },
+        {
+          role: "assistant",
+          content: "Local CLI response",
+          metadata: {
+            localCli: { provider: "codex", usage: { inputTokens: 8, outputTokens: 2 } },
+          },
+        },
+      ],
+    } as Conversation;
+
+    renderShell(null, { [usageProject.id]: usageProject });
+
+    const usageMetric = screen.getByTestId("nova-model-usage");
+    expect(usageMetric).toHaveTextContent("185");
+    expect(usageMetric).toHaveTextContent("2 ответов");
+    expect(usageMetric).toHaveTextContent("стоимость не рассчитана");
+  });
+
   it("explains the task history when no tasks have been recorded", () => {
     renderShell(null, {});
     expect(screen.getByTestId("nova-task-journal")).toHaveTextContent("Здесь появятся твои задачи");

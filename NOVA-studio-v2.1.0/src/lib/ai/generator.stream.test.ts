@@ -2,13 +2,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUILTIN_TOOLS, DESIGN_HOST_TOOLS } from "./tools-schema";
 import { DISPATCH_SUBAGENT_TOOL } from "../tools/subagent-tool";
 
-const { streamTextMock } = vi.hoisted(() => ({
+const { streamTextMock, generateTextMock } = vi.hoisted(() => ({
   streamTextMock: vi.fn(),
+  generateTextMock: vi.fn(),
 }));
 
 vi.mock("ai", async (importOriginal) => {
   const actual = await importOriginal<typeof import("ai")>();
-  return { ...actual, streamText: streamTextMock };
+  return { ...actual, streamText: streamTextMock, generateText: generateTextMock };
 });
 
 import {
@@ -17,11 +18,12 @@ import {
   WebAppGenerator,
 } from "./generator";
 
-function streamParts(parts: readonly unknown[]) {
+function streamParts(parts: readonly unknown[], usage?: unknown) {
   return {
     stream: (async function* () {
       for (const part of parts) yield part;
     })(),
+    ...(usage !== undefined ? { usage: Promise.resolve(usage) } : {}),
   };
 }
 
@@ -46,6 +48,7 @@ function createGenerator(
 
 afterEach(() => {
   streamTextMock.mockReset();
+  generateTextMock.mockReset();
   vi.restoreAllMocks();
 });
 
@@ -123,6 +126,66 @@ describe("WebAppGenerator bounded runs", () => {
       "anthropic/claude-sonnet-4.5",
     );
   });
+  it("persists provider-reported API token usage from the completed stream", async () => {
+    streamTextMock.mockReturnValueOnce(
+      streamParts(
+        [
+          { type: "text-delta", text: "Usage tracked." },
+          {
+            type: "finish-step",
+            finishReason: "stop",
+            response: { modelId: "provider/gpt-4.1" },
+          },
+          { type: "finish", finishReason: "stop" },
+        ],
+        {
+          inputTokens: 120,
+          outputTokens: 55,
+          totalTokens: 175,
+          inputTokenDetails: { cacheReadTokens: 30 },
+          outputTokenDetails: { reasoningTokens: 12 },
+        },
+      ),
+    );
+
+    const result = await createGenerator().generate("Track usage");
+    const assistant = result.messages.find(
+      (message) => message.role === "assistant",
+    );
+    expect(assistant?.metadata?.modelUsage).toEqual({
+      runtime: "api",
+      provider: "openai-compatible",
+      model: "provider/gpt-4.1",
+      inputTokens: 120,
+      outputTokens: 55,
+      totalTokens: 175,
+      cachedInputTokens: 30,
+      reasoningTokens: 12,
+    });
+  });
+
+  it("persists token usage from non-stream API responses", async () => {
+    generateTextMock.mockResolvedValueOnce({
+      text: "Non-stream response.",
+      toolCalls: [],
+      response: { modelId: "gpt-4.1-mini" },
+      usage: { inputTokens: 24, outputTokens: 8, totalTokens: 32 },
+    });
+
+    const result = await createGenerator({ stream: false }).generate("Track usage");
+    const assistant = result.messages.find(
+      (message) => message.role === "assistant",
+    );
+    expect(assistant?.metadata?.modelUsage).toEqual({
+      runtime: "api",
+      provider: "openai-compatible",
+      model: "gpt-4.1-mini",
+      inputTokens: 24,
+      outputTokens: 8,
+      totalTokens: 32,
+    });
+  });
+
   it("continues beyond 30 iterations within the default budget", async () => {
     let requests = 0;
     streamTextMock.mockImplementation(() => {
