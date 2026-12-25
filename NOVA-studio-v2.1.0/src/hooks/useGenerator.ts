@@ -2395,6 +2395,10 @@ export function useGenerator({
           setIsThinkingStreaming(true);
           outputSchedulerRef.current?.push("thinking", delta);
         },
+        onProviderToolCall: () => {
+          if (!isCurrentCandidate()) return;
+          runHasObservableOutputRef.current = true;
+        },
         onToolCall: (name, id) => {
           if (!isCurrentCandidate()) return;
           runHasObservableOutputRef.current = true;

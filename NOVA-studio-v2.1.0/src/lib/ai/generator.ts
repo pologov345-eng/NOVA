@@ -1275,7 +1275,9 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
           break;
 
         case "tool-input-start":
-          if (!this.toolRun.providerOwnedNames.has(part.toolName)) {
+          if (this.toolRun.providerOwnedNames.has(part.toolName)) {
+            this.events.onProviderToolCall?.(part.toolName, part.id);
+          } else {
             this.events.onToolCall?.(part.toolName, part.id);
           }
           break;

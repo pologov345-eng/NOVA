@@ -471,6 +471,8 @@ export interface GeneratorEvents {
   onModelResolved?: (modelId: string) => void;
   onThinking?: (delta: string) => void;
   onToolCall?: (name: string, toolCallId: string) => void;
+  /** Provider-executed tools are external work and must block unsafe request replay. */
+  onProviderToolCall?: (name: string, toolCallId: string) => void;
   onToolResult?: (
     name: string,
     args: unknown,

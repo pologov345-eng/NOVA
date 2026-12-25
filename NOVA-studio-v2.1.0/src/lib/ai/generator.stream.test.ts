@@ -629,6 +629,33 @@ describe("WebAppGenerator streaming failures", () => {
     );
   });
 
+  it("reports provider-owned tool starts before any later stream failure", async () => {
+    const onProviderToolCall = vi.fn();
+    streamTextMock.mockReturnValueOnce(
+      streamParts([
+        {
+          type: "tool-input-start",
+          id: "provider-tool-call",
+          toolName: "provider_tool",
+        },
+        { type: "text-delta", text: "done" },
+      ]),
+    );
+
+    await createGenerator(
+      {
+        tools: { provider_tool: BUILTIN_TOOLS.list_files },
+        providerToolNames: ["provider_tool"],
+      },
+      { onProviderToolCall },
+    ).generate("Build it");
+
+    expect(onProviderToolCall).toHaveBeenCalledWith(
+      "provider_tool",
+      "provider-tool-call",
+    );
+  });
+
   it("keeps provider-executed invalid tool errors fatal", async () => {
     const onError = vi.fn();
     streamTextMock.mockReturnValueOnce(
