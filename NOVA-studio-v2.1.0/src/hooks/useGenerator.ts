@@ -4066,6 +4066,7 @@ export function useGenerator({
       let selectedProviderRoute: ProviderRouteSelection | null = null;
       let clearAgnesAttachments = () => {};
       let agnesManifest = "";
+      let resolvedAttachmentsForRun: ResolvedAttachment[] = [];
       try {
         designRunRef.current = null;
         await options.prepareRun?.();
@@ -4101,6 +4102,7 @@ export function useGenerator({
         const resolvedAttachments = attachments?.length
           ? await resolveAttachmentsForModel(attachments)
           : [];
+        resolvedAttachmentsForRun = resolvedAttachments;
         clearAgnesAttachments = registerRunAttachments(
           runConversationId,
           resolvedAttachments,
@@ -4263,17 +4265,17 @@ export function useGenerator({
                   getLastDesignExpectedChangeModes(activeConversation.messages),
                 profile: runWorkspace.profile,
               });
-              fallbackGenerator.syncMessages(
-                appendAgnesManifestToLastUserMessage(
-                  await getMessagesForAPI(activeConversation),
-                  agnesManifest,
-                ),
-              );
+              if (previousConversation) {
+                fallbackGenerator.syncMessages(
+                  await getMessagesForAPI(previousConversation),
+                );
+              }
               await applyDynamicGeneratorState(
                 fallbackGenerator,
-                getLastForcedSkillIds(activeConversation.messages),
+                options.forcedSkillIds ?? [],
                 {
                   customSystemPromptSnapshot,
+                  taskPrompt: content,
                   promptWorkspaceMode: runWorkspace.promptWorkspaceMode,
                   mode: runWorkspace.mode,
                   profile: runWorkspace.profile,
@@ -4282,10 +4284,20 @@ export function useGenerator({
               );
               if (!isCurrentRun()) return;
 
-              // Reset the guard for the backup attempt. Any new text, tool
-              // request/result or file change makes another failover unsafe.
+              // Replay the original prepared request, including the selected
+              // design target and the same resolved attachments. The optimistic
+              // message already exists in the conversation store, so the new
+              // generator appends it only to its own model history.
               runHasObservableOutputRef.current = false;
-              let fallbackResult = await fallbackGenerator.retry();
+              let fallbackResult = await fallbackGenerator.generate(
+                agnesManifest
+                  ? `${modelPrompt}\n\n${agnesManifest}`
+                  : modelPrompt,
+                resolvedAttachmentsForRun.length
+                  ? resolvedAttachmentsForRun
+                  : undefined,
+                { currentMessageIndex },
+              );
               fallbackResult = await continueDesignTasks(
                 fallbackGenerator,
                 fallbackResult,
