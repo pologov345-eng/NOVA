@@ -85,3 +85,7 @@
 
 
 - [x] Закрыты RustSec medium-advisories для D-Bus: zbus 5.19.0 → 5.19.2, zvariant 5.15.1 → 5.15.2, zvariant_utils 4.2.0 → 4.2.1; zbus_macros обновлён до 5.19.2. API остаётся на zbus 5.x.
+
+
+- [x] HEAD d6e3415: browser CI и security scan прошли; Betterleaks, Trivy, zizmor и cargo-audit без блокирующих findings. RustSec предупреждения отмечены как informational.
+- [ ] Native ARM64 workflow для d6e3415 ожидает hosted macOS runner; до его завершения не отмечать macOS build/package как verified.

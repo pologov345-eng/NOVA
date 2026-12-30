@@ -201,3 +201,12 @@ Rust tests, подписание и создание macOS DMG пока не в�
 - В Cargo.lock обновлены zbus 5.19.2, zbus_macros 5.19.2, zvariant 5.15.2 и zvariant_utils 4.2.1 с официальными checksum из crates.io index. Операция не меняет major API и не затрагивает tauri/keyring manifest constraints.
 - RustSec также сообщает informational warnings для устаревших crate линий (glib, zbus_names, zvariant_derive, chrono, proc-macro-error) и yanked field-offset; они не являются тремя блокирующими vulnerability и требуют отдельного дерева обновления платформенных GTK зависимостей.
 - Источники: https://rustsec.org/advisories/RUSTSEC-2026-0724.html, https://rustsec.org/advisories/RUSTSEC-2026-0740.html, https://rustsec.org/advisories/RUSTSEC-2026-0741.html и upstream release PR https://github.com/z-galaxy/zbus/pull/2273.
+
+
+## Проверки HEAD d6e3415 — 29 декабря 2026
+
+- `NOVA checks` run `52692039917` (attempt 2): **success** — TypeScript, unit/component tests, Playwright Chromium, production browser build и smoke-test локального Vite server.
+- `NOVA security scan` run `52692040039`: **success** — Betterleaks без совпадений, cargo-audit без blocking vulnerabilities, Trivy без HIGH/CRITICAL findings, zizmor без блокирующих проблем.
+- RustSec оставляет 7 разрешённых informational warnings по устаревшим/yanked crates (включая GTK/D-Bus compatibility chain); они не скрыты и не отключены. Три medium vulnerabilities zbus/zvariant закрыты обновлённым lockfile.
+- `NOVA native checks` run `52692039862` остаётся в очереди GitHub Actions runner; на этом HEAD нет подтверждённого ARM64 artifact. Developer ID signing/notarization и запуск на физическом Mac не объявляются проверенными.
+- PR #2 открыт и Draft; base `main` не изменялся. HEAD: `d6e34153c0519a962bf81850eece13e2577cd14b`.
