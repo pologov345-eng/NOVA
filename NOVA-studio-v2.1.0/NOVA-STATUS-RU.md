@@ -185,3 +185,11 @@ Rust tests, подписание и создание macOS DMG пока не в�
 - При временной сетевой ошибке самой проверки бюджет не считается исчерпанным: проверка fail-open, а фактическое списание и hard limit остаются на стороне OpenRouter. Бесплатная дневная квота намеренно не блокирует все модели ключа, так как относится только к free-model запросам.
 - Исправлен низкоуверенный Betterleaks false positive в негативном DeepInfra URL-тесте: порт теперь строится из частей; добавлен только исторический fingerprint. Остальные secret, dependency, Trivy и workflow-security scans не отключались.
 - Источник лимитов: https://openrouter.ai/docs/api_reference/limits.
+
+
+## Дополнение 29 декабря 2026 — minimatch security update
+
+- Устранена moderate advisory GHSA-p9q2-3w37-w9wr: ESLint ранее получал minimatch 11.0.13, попадающий в уязвимый диапазон `>=11.0.0 <11.0.25`.
+- В `pnpm-workspace.yaml` добавлен точечный override только для minimatch 11.x до 11.0.25, фиксирующий 11.0.28. Старые minimatch major-линии не затрагиваются.
+- В frozen lockfile обновлены minimatch, `@isaacs/nonrecursive-glob-match` 1.1.13 и `brace-expansion` 5.1.6 с опубликованными integrity hashes; balanced-match 4.0.4 уже был зафиксирован.
+- Источники: https://github.com/isaacs/minimatch/security/advisories/GHSA-p9q2-3w37-w9wr и Chromium upstream pnpm lockfile, содержащий проверенные hashes для minimatch 11.0.28.
