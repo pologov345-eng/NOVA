@@ -255,12 +255,14 @@ export function ViewToolbar({
                         >
                           <DropdownMenuTrigger asChild>
                             <Button
-                              variant="ghost"
-                              size="icon-sm"
+                              variant="outline"
+                              size="sm"
+                              className="gap-2 px-2.5"
                               aria-label={t.annotation.title}
                               disabled={!!annotationUnavailableReason}
                             >
                               <ScanEye size={15} />
+                              <span>{t.annotation.title}</span>
                             </Button>
                           </DropdownMenuTrigger>
                         </span>
@@ -332,18 +334,26 @@ export function ViewToolbar({
                   </ToolbarIconButton>
                 )}
                 {designMode && designSelectionSupported && (
-                  <ToolbarIconButton
-                    selected={designSelectionActive}
-                    onClick={() => onToggleDesignSelection?.()}
-                    disabled={isGenerating}
-                    label={
+                  <Button
+                    variant={designSelectionActive ? "secondary" : "outline"}
+                    size="sm"
+                    className="gap-2 px-2.5"
+                    aria-pressed={designSelectionActive}
+                    aria-label={
                       designSelectionActive
                         ? t.toolbar.stopSelecting
                         : t.toolbar.selectElement
                     }
+                    onClick={() => onToggleDesignSelection?.()}
+                    disabled={isGenerating}
                   >
                     <MousePointerClick size={15} />
-                  </ToolbarIconButton>
+                    <span>
+                      {designSelectionActive
+                        ? t.toolbar.stopSelecting
+                        : t.toolbar.selectElement}
+                    </span>
+                  </Button>
                 )}
                 {designMode &&
                   !designSelectionSupported &&

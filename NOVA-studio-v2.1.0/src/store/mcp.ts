@@ -22,6 +22,7 @@ import {
   validateMcpServerEntry,
 } from "../lib/mcp/validation";
 import { createLocalforageStorage } from "./utils/localforage-storage";
+import { createMcpSecretAwareStorage } from "./utils/mcp-secret-storage";
 import {
   captureMcpLifecycleEpoch,
   isMcpLifecycleCurrent,
@@ -177,8 +178,10 @@ function assertCombinedToolLimit(
   }
 }
 
-const mcpStorage = createLocalforageStorage(
-  localforage.createInstance({ name: "open-builder-mcp" }),
+const mcpStorage = createMcpSecretAwareStorage(
+  createLocalforageStorage(
+    localforage.createInstance({ name: "open-builder-mcp" }),
+  ),
 );
 
 function revokeAgnesRuntime(): void {

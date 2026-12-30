@@ -176,9 +176,11 @@ describe("RemoteMcpClient timeout waiting with the real SDK", () => {
 describe("RemoteMcpClient with Streamable HTTP", () => {
   let server: Server;
   let endpoint: string;
+  const authorizationHeaders: string[] = [];
 
   beforeAll(async () => {
     server = createServer((request, response) => {
+      authorizationHeaders.push(String(request.headers.authorization ?? ""));
       const chunks: Buffer[] = [];
       request.on("data", (chunk) => chunks.push(Buffer.from(chunk)));
       request.on("end", () => {
@@ -259,11 +261,22 @@ describe("RemoteMcpClient with Streamable HTTP", () => {
       {
         name: "Fixture",
         transport: "streamable-http",
-        url: endpoint,
+        url: "https://mcp.example.test/mcp",
+        headers: { Authorization: "Bearer nova-test-token" },
       },
       { id: "fixture" },
     );
-    const client = new RemoteMcpClient(entry);
+    const client = new RemoteMcpClient(entry, {
+      // Keep validation on an HTTPS origin while routing the fixture through
+      // loopback HTTP; this test verifies SDK header propagation, not TLS.
+      fetch: (input, init) => {
+        const requestUrl = new URL(String(input));
+        requestUrl.protocol = "http:";
+        requestUrl.hostname = "127.0.0.1";
+        requestUrl.port = new URL(endpoint).port;
+        return fetch(requestUrl, init);
+      },
+    });
     const discovery = await client.connect();
     expect(discovery.instructions).toBe("Local remote fixture");
     expect(discovery.tools).toHaveLength(1);
@@ -276,6 +289,11 @@ describe("RemoteMcpClient with Streamable HTTP", () => {
       content: [{ type: "text", text: "hello" }],
       structuredContent: { echoed: "hello" },
     });
+    expect(authorizationHeaders.length).toBeGreaterThanOrEqual(3);
+    expect(authorizationHeaders).toEqual(
+      expect.arrayContaining(["Bearer nova-test-token"]),
+    );
+    expect(authorizationHeaders.every((value) => value === "Bearer nova-test-token")).toBe(true);
     await client.close();
   });
 });

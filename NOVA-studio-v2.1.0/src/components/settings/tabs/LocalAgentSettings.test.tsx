@@ -132,6 +132,18 @@ describe("LocalAgentSettings", () => {
     });
   });
 
+  it("explains that local CLIs run outside a NOVA security sandbox", async () => {
+    localAgentMocks.probe.mockResolvedValue(probe("ready"));
+    render(<Harness />);
+
+    expect(
+      screen.getByText(
+        "NOVA does not sandbox local CLIs. They run under your OS account and may access its files and network resources. The CLI may apply its own restrictions; only select CLIs you trust.",
+      ),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("Installed and ready")).toBeInTheDocument();
+  });
+
   it("blocks local CLI on unsupported platforms without probing", async () => {
     const { container } = render(<Harness supported={false} />);
 

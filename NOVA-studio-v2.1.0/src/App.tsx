@@ -4,9 +4,8 @@ import {
   reconcileConversation,
 } from "./lib/conversation/branches";
 import { lazy, Suspense, useCallback, useEffect, useRef } from "react";
-import { ExternalLink, Globe2 } from "lucide-react";
-import { Button } from "@/components/ui/button";
-import { AppLayout } from "./components/AppLayout";
+import { Monitor } from "lucide-react";
+import { StudioShell } from "./components/StudioShell";
 import { ChatInterface } from "./components/ChatInterface";
 import { AttachmentIntakeProvider } from "./components/chat/chat-input/AttachmentIntakeContext";
 import { CommandPalette } from "./components/command-palette/CommandPalette";
@@ -17,6 +16,9 @@ import { useTheme } from "./hooks/useTheme";
 import { useGlobalShortcuts } from "./hooks/useGlobalShortcuts";
 import { useCommandPaletteActions } from "./hooks/useCommandPaletteActions";
 import { useConversationStore } from "./store/conversation";
+import { useSnapshotStore } from "./store/snapshot";
+import { useTaskJournalStore, waitForTaskJournalHydration, type JournalTask } from "./store/task-journal";
+import { buildTaskContinuationPrompt } from "./lib/ai/task-continuation";
 import { useSettingsStore } from "./store/settings";
 import { useProjectTemplateLibraryUi } from "./store/project-template-library-ui";
 import { useT } from "./i18n";
@@ -57,6 +59,7 @@ const ProjectTemplateDialog = lazy(() =>
 
 export default function App() {
   const t = useT();
+  const appStartedAt = useRef(Date.now()).current;
   const activeId = useConversationStore((s) => s.activeId);
   const hasHydrated = useConversationStore((s) => s._hasHydrated);
   const conversations = useConversationStore((s) => s.conversations);
@@ -73,7 +76,6 @@ export default function App() {
   );
   const layout = useAppLayout();
   const isMobile = layout === "mobile";
-  const isTablet = layout === "tablet";
   useTheme();
 
   useEffect(() => {
@@ -207,6 +209,7 @@ export default function App() {
     invalidateGenerator,
     isThinkingStreaming,
     runtimeWaitMessage,
+    selectedModelSummary,
     generateUtilityText,
   } = useGenerator({
     settings,
@@ -436,6 +439,7 @@ export default function App() {
       options?: {
         forcedSkillIds?: string[];
         designSelection?: DesignSelectionContext;
+        continuedFromTaskId?: string;
       },
     ) => {
       const state = useConversationStore.getState();
@@ -596,6 +600,53 @@ export default function App() {
     [commitDesignSystemForConversation, generate, generateUtilityText],
   );
 
+  const handleContinueTask = useCallback(
+    async (task: JournalTask) => {
+      if (isGenerating || task.kind !== "conversation") return;
+      await waitForTaskJournalHydration();
+      const savedTask = useTaskJournalStore.getState().tasks[task.id];
+      if (
+        !savedTask ||
+        savedTask.kind !== "conversation" ||
+        !["interrupted", "needs_attention", "failed", "aborted"].includes(savedTask.status)
+      ) return;
+
+      const project = useConversationStore.getState().conversations[savedTask.conversationId];
+      if (!project || project.archived) return;
+
+      switchConversation(savedTask.conversationId);
+      if (project.workspaceMode === "design") {
+        await continueTask(savedTask.id);
+        return;
+      }
+
+      const snapshotStore = useSnapshotStore.getState();
+      if (!snapshotStore._hasHydrated) {
+        await useSnapshotStore.persist.rehydrate();
+      }
+      const latestTask = useTaskJournalStore.getState().tasks[savedTask.id];
+      if (
+        !latestTask ||
+        latestTask.updatedAt !== savedTask.updatedAt ||
+        !["interrupted", "needs_attention", "failed", "aborted"].includes(latestTask.status)
+      ) return;
+      const latestProject = useConversationStore.getState().conversations[latestTask.conversationId];
+      if (!latestProject || latestProject.archived) return;
+
+      const snapshotAvailable = Boolean(
+        latestTask.lastSnapshotId &&
+        useSnapshotStore.getState()
+          .getSnapshots(latestTask.conversationId)
+          .some((snapshot) => snapshot.id === latestTask.lastSnapshotId),
+      );
+      const continuationPrompt = buildTaskContinuationPrompt(latestTask, snapshotAvailable);
+      await handleGenerate(continuationPrompt, undefined, {
+        continuedFromTaskId: savedTask.id,
+      });
+    },
+    [continueTask, handleGenerate, isGenerating, switchConversation],
+  );
+
   const handleCompileDesignSystem = useCallback(
     (draft: CustomDesignSystemDraft): Promise<StagedDesignSystemImport> =>
       compileCustomDesignSystem(draft, generateUtilityText),
@@ -717,71 +768,8 @@ export default function App() {
       />
     </Suspense>
   ) : (
-    <div className="flex h-full w-full min-w-0 items-center justify-center bg-muted/30">
-      <div className="max-w-md px-6 text-center">
-        <img
-          className="mx-auto mb-6 size-16"
-          src="/logo.svg"
-          alt=""
-          aria-hidden="true"
-        />
-        <h2 className="mb-2 text-xl font-semibold text-foreground">
-          {t.app.startBuilding}
-        </h2>
-        <p className="text-sm leading-relaxed text-muted-foreground">
-          {isTablet ? t.app.startBuildingDescTablet : t.app.startBuildingDesc}
-        </p>
-        <nav
-          aria-label={t.app.resources}
-          className="mx-auto mt-6 grid max-w-sm grid-cols-2 gap-2"
-        >
-          <Button
-            asChild
-            variant="outline"
-            className="h-9 w-full gap-1.5 px-2 text-xs"
-          >
-            <a
-              href="/LICENSE"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <Globe2 size={16} aria-hidden="true" />
-              <span>{t.app.officialWebsite}</span>
-              <ExternalLink
-                size={13}
-                className="text-muted-foreground"
-                aria-hidden="true"
-              />
-            </a>
-          </Button>
-          <Button
-            asChild
-            variant="outline"
-            className="h-9 w-full gap-1.5 px-2 text-xs"
-          >
-            <a
-              href="https://github.com/Amery2010/open-builder"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <svg
-                viewBox="0 0 24 24"
-                className="size-4"
-                fill="currentColor"
-                aria-hidden="true"
-              >
-                <path d="M12 .297c-6.63 0-12 5.373-12 12c0 5.303 3.438 9.8 8.205 11.385c.6.113.82-.258.82-.577c0-.285-.01-1.04-.015-2.04c-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729c1.205.084 1.838 1.236 1.838 1.236c1.07 1.835 2.809 1.305 3.495.998c.108-.776.417-1.305.76-1.605c-2.665-.3-5.466-1.332-5.466-5.93c0-1.31.465-2.38 1.235-3.22c-.135-.303-.54-1.523.105-3.176c0 0 1.005-.322 3.3 1.23c.96-.267 1.98-.399 3-.405c1.02.006 2.04.138 3 .405c2.28-1.552 3.285-1.23 3.285-1.23c.645 1.653.24 2.873.12 3.176c.765.84 1.23 1.91 1.23 3.22c0 4.61-2.805 5.625-5.475 5.92c.42.36.81 1.096.81 2.22c0 1.606-.015 2.896-.015 3.286c0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
-              </svg>
-              <span>{t.app.openSourceProject}</span>
-              <ExternalLink
-                size={13}
-                className="text-muted-foreground"
-                aria-hidden="true"
-              />
-            </a>
-          </Button>
-        </nav>
-      </div>
+    <div className="flex h-full w-full min-w-0 items-center justify-center bg-muted/30" aria-label="Предпросмотр проекта">
+      <Monitor size={22} className="text-muted-foreground/50" aria-hidden="true" />
     </div>
   );
 
@@ -791,12 +779,16 @@ export default function App() {
       isGenerating={isGenerating}
       isThinkingStreaming={isThinkingStreaming}
       runtimeWaitMessage={runtimeWaitMessage}
+      selectedModelSummary={selectedModelSummary}
       hasConfiguredModelRuntime={hasConfiguredModelRuntime}
       localCliStatusNotice={localCliStatusNotice}
       onGenerate={handleGenerate}
       onEnqueueInstruction={enqueueInstruction}
       onStop={stop}
       onOpenSettings={() => setIsSettingsOpen(true)}
+      onOpenVisualEditor={() => {
+        if (activeId) useConversationStore.getState().setWorkspaceMode("design");
+      }}
       onSetFiles={(nextFiles) => setFiles(nextFiles)}
       onImportProject={handleImportProject}
       files={files}
@@ -822,10 +814,17 @@ export default function App() {
 
   return (
     <AttachmentIntakeProvider>
-      <AppLayout
-        layout={layout}
+      <StudioShell
+        activeId={activeId}
+        conversations={conversations}
+        onCreateProject={createConversation}
+        onOpenProject={switchConversation}
+        onOpenSettings={() => setIsSettingsOpen(true)}
+        onStartWorkTask={(prompt) => handleGenerate(prompt)}
+        onContinueTask={handleContinueTask}
+        isGenerating={isGenerating}
         chat={chatInterface}
-        workspace={projectWorkspace}
+        work={projectWorkspace}
       />
 
       <CommandPalette actions={paletteActions} />
@@ -848,6 +847,7 @@ export default function App() {
             onSaveAssetSearch={handleSaveAssetSearchSettings}
             systemSettings={systemSettings}
             onSaveSystem={handleSaveSystemSettings}
+            sessionStartedAt={appStartedAt}
             runtimeChangeLocked={isGenerating}
           />
         </Suspense>

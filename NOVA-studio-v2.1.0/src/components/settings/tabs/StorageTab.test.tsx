@@ -2,6 +2,7 @@
 
 import { render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
 import { useMemoryStore } from "../../../store/memory";
 import { useConversationStore } from "../../../store/conversation";
 import { useProjectTemplateStore } from "../../../store/project-templates";
@@ -10,6 +11,9 @@ import { systemDefaults } from "../../../store/settings/system";
 import { useSkillsStore } from "../../../store/skills";
 import { useSnapshotStore } from "../../../store/snapshot";
 import { StorageTab } from "./StorageTab";
+
+vi.mock("@tauri-apps/api/core", () => ({ invoke: vi.fn() }));
+vi.mock("../../../lib/mcp/tauri-host", () => ({ isTauriMcpHost: () => true }));
 
 vi.mock("../../../lib/storage/registry", () => ({
   estimateStorageDomains: vi.fn(async () => ({
@@ -57,6 +61,8 @@ vi.mock("../../../lib/utils/storage-governance", async (importOriginal) => {
 
 describe("StorageTab", () => {
   beforeEach(() => {
+    vi.mocked(invoke).mockReset();
+    vi.mocked(invoke).mockResolvedValue(null as never);
     useSettingsStore.setState({
       system: { ...systemDefaults, language: "en" },
     });
@@ -65,6 +71,20 @@ describe("StorageTab", () => {
     useMemoryStore.setState({ memories: [] });
     useSkillsStore.setState({ skills: {} });
     useProjectTemplateStore.setState({ templates: {} });
+  });
+
+  it("loads and updates the native project workspace folder", async () => {
+    vi.mocked(invoke).mockImplementation(async (command) => {
+      if (command === "project_workspace_get_root") return "/Users/test/NOVA";
+      if (command === "project_workspace_pick_root") return "/Volumes/Projects";
+      return null;
+    });
+    render(<StorageTab />);
+
+    expect(await screen.findByText("/Users/test/NOVA")).toBeInTheDocument();
+    await screen.getByRole("button", { name: "Choose folder" }).click();
+    expect(await screen.findByText("/Volumes/Projects")).toBeInTheDocument();
+    expect(invoke).toHaveBeenCalledWith("project_workspace_pick_root");
   });
 
   it("includes Design systems, project assets and archives in the item list and total", async () => {

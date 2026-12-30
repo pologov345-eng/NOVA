@@ -8,6 +8,7 @@ import { streamText, generateText } from "ai";
 import type { ToolSet } from "ai";
 import { getProviderModel, buildProviderOptions } from "./provider";
 import type { ApiType } from "./provider";
+import { normalizeModelUsage } from "./model-usage";
 import {
   messagesToModelMessages,
   untrustedReferenceToModelMessages,
@@ -67,6 +68,7 @@ import { attachmentPartsForModel } from "../attachments/model-context";
 import { sanitizeToolExecutionOutputForHistory } from "../utils/message-security";
 import type {
   Message,
+  ModelUsage,
   ToolCall,
   ContentPart,
   ProjectFiles,
@@ -82,6 +84,19 @@ import type {
   InitializedProjectPreparation,
   PreparedUserInstructionBatch,
 } from "./generator-types";
+
+export const DEFAULT_GENERATION_ITERATION_LIMIT = 64;
+export const MAX_GENERATION_ITERATION_LIMIT = 128;
+
+function resolveGenerationIterationLimit(value?: number): number {
+  if (value === undefined || !Number.isFinite(value) || value <= 0) {
+    return DEFAULT_GENERATION_ITERATION_LIMIT;
+  }
+  return Math.max(
+    1,
+    Math.min(Math.floor(value), MAX_GENERATION_ITERATION_LIMIT),
+  );
+}
 
 function diffProjectFiles(
   before: Readonly<ProjectFiles>,
@@ -152,6 +167,25 @@ function toolExecutionHasSideEffect(name: string): boolean {
   return true;
 }
 
+const providerRequestFailureErrors = new WeakSet<object>();
+
+export function isProviderRequestFailure(error: unknown): boolean {
+  return Boolean(
+    error && typeof error === "object" && providerRequestFailureErrors.has(error),
+  );
+}
+
+function markProviderRequestFailure(error: unknown): Error {
+  const normalized =
+    error instanceof Error
+      ? error
+      : new Error(typeof error === "string" ? error : "Provider request failed.", {
+          cause: error,
+        });
+  providerRequestFailureErrors.add(normalized);
+  return normalized;
+}
+
 export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
   // ── internal state ──
   private files: ProjectFiles;
@@ -162,7 +196,8 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
   // ── config (read-only) ──
   private readonly apiType: ApiType;
   private readonly apiBaseUrl: string;
-  private readonly apiKey: string;
+  private apiKey: string;
+  private readonly resolveApiKey?: GeneratorOptions["resolveApiKey"];
   private readonly model: string;
   private readonly systemPrompt: string;
   private readonly maxIterations: number;
@@ -195,6 +230,7 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
   private readonly commitDelegatedProjectFiles?: GeneratorOptions["commitDelegatedProjectFiles"];
   private readonly delegatedEdits = new DelegatedEditCoordinator();
   private readOnlyMode = false;
+  private readOnlyPolicyLock = false;
   private executionMode: ExecutionMode;
   private readonly runtimePlatform: RuntimePlatform;
   private readonly toolRuntime: ToolRunContext["runtime"];
@@ -218,9 +254,10 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
     this.apiType = options.apiType ?? "openai-compatible";
     this.apiBaseUrl = options.apiBaseUrl;
     this.apiKey = options.apiKey;
+    this.resolveApiKey = options.resolveApiKey;
     this.model = options.model;
     this.systemPrompt = options.systemPrompt ?? DEFAULT_SYSTEM_PROMPT;
-    this.maxIterations = options.maxIterations ?? Infinity;
+    this.maxIterations = resolveGenerationIterationLimit(options.maxIterations);
     this.useStream = options.stream ?? true;
     this.customToolSet = options.customTools ?? {};
     this.tools = options.tools
@@ -337,6 +374,13 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
     if (this.executionMode !== "subagent" && this.executionMode !== "auto_qa") {
       this.executionMode = readOnly ? "plan" : "chat";
     }
+    this.rebuildToolRun();
+  }
+
+  /** A user-selected or explicit task-level read-only policy that plan approval
+   *  and execution-mode transitions cannot disable for the current run. */
+  setReadOnlyPolicyLock(locked: boolean): void {
+    this.readOnlyPolicyLock = locked;
     this.rebuildToolRun();
   }
 
@@ -1074,10 +1118,19 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
   ): Promise<Message> {
     for (let attempt = 0; ; attempt++) {
       try {
+        if (this.resolveApiKey) {
+          const freshApiKey = await this.resolveApiKey();
+          if (!freshApiKey.trim()) {
+            throw new Error("The OAuth provider did not return an access token.");
+          }
+          // Resolve the credential before every provider iteration so rotating
+          // OAuth tokens remain valid through long multi-step work sessions.
+          this.apiKey = freshApiKey;
+        }
         return await this.requestAI(messages, instructions);
       } catch (err: any) {
         if (!this.isRetryableError(err) || attempt >= this.maxRetries)
-          throw err;
+          throw markProviderRequestFailure(err);
         this.events.onRetry?.(attempt + 1, this.maxRetries, err);
         const delay =
           this.retryDelay * Math.pow(2, attempt) + Math.random() * 500;
@@ -1163,6 +1216,7 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
 
     let contentAccum = "";
     let thinkingAccum = "";
+    let resolvedModelId: string | undefined;
     const toolCallsAccum: ToolCall[] = [];
     const invalidHostToolCalls = new Map<string, string>();
 
@@ -1224,16 +1278,20 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
           break;
 
         case "tool-input-start":
-          if (!this.toolRun.providerOwnedNames.has(part.toolName)) {
+          if (this.toolRun.providerOwnedNames.has(part.toolName)) {
+            this.events.onProviderToolCall?.(part.toolName, part.id);
+          } else {
             this.events.onToolCall?.(part.toolName, part.id);
           }
           break;
 
         case "tool-call":
           if (
-            !this.toolRun.providerOwnedNames.has(part.toolName) &&
-            part.providerExecuted !== true
+            this.toolRun.providerOwnedNames.has(part.toolName) ||
+            part.providerExecuted === true
           ) {
+            this.events.onProviderToolCall?.(part.toolName, part.toolCallId);
+          } else {
             toolCallsAccum.push({
               id: part.toolCallId,
               type: "function",
@@ -1253,6 +1311,12 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
 
         case "tool-error":
           if (
+            part.providerExecuted === true ||
+            this.toolRun.providerOwnedNames.has(part.toolName)
+          ) {
+            this.events.onProviderToolCall?.(part.toolName, part.toolCallId);
+          }
+          if (
             part.providerExecuted !== true &&
             !this.toolRun.providerOwnedNames.has(part.toolName) &&
             invalidHostToolCalls.get(part.toolCallId) === part.toolName
@@ -1269,6 +1333,22 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
           throw new DOMException(part.reason ?? "Aborted", "AbortError");
 
         case "finish-step":
+          const stepModelId = part.response?.modelId;
+          if (
+            typeof stepModelId === "string" &&
+            stepModelId.trim()
+          ) {
+            resolvedModelId = stepModelId;
+            this.events.onModelResolved?.(stepModelId);
+          }
+          if (part.finishReason === "error") {
+            throw Object.assign(
+              new Error("The model stream ended with an error."),
+              { isRetryable: true },
+            );
+          }
+          break;
+
         case "finish":
           if (part.finishReason === "error") {
             throw Object.assign(
@@ -1280,11 +1360,26 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
       }
     }
 
+    // AI SDK v7 usage is aggregated across all SDK-managed steps for this request.
+    // Usage reporting is optional and must never fail an otherwise successful run.
+    let modelUsage: ModelUsage | undefined;
+    try {
+      modelUsage = normalizeModelUsage(
+        "api",
+        this.apiType,
+        resolvedModelId ?? this.model,
+        await result.usage,
+      );
+    } catch {
+      modelUsage = undefined;
+    }
+
     return {
       role: "assistant",
       content: contentAccum || null,
       tool_calls: toolCallsAccum.length > 0 ? toolCallsAccum : undefined,
       thinking: thinkingAccum || undefined,
+      ...(modelUsage ? { metadata: { modelUsage } } : {}),
     };
   }
 
@@ -1307,6 +1402,23 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
     if (result.text) {
       this.events.onText?.(result.text);
     }
+
+    const resolvedModelId =
+      typeof result.response?.modelId === "string" && result.response.modelId.trim()
+        ? result.response.modelId
+        : this.model;
+    if (
+      typeof result.response?.modelId === "string" &&
+      result.response.modelId.trim()
+    ) {
+      this.events.onModelResolved?.(resolvedModelId);
+    }
+    const modelUsage = normalizeModelUsage(
+      "api",
+      this.apiType,
+      resolvedModelId,
+      result.usage,
+    );
 
     const reasoning = (result as any).reasoning;
     if (reasoning) {
@@ -1331,6 +1443,7 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
       content: result.text || null,
       tool_calls: toolCalls.length > 0 ? toolCalls : undefined,
       thinking: reasoning || undefined,
+      ...(modelUsage ? { metadata: { modelUsage } } : {}),
     };
   }
 
@@ -1391,10 +1504,12 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
         if (
           call.name === "dispatch_subagent" &&
           (call.input as { subagent?: string })?.subagent === "code-writer" &&
-          (this.executionMode !== "chat" || this.readOnlyMode)
+          (this.executionMode !== "chat" ||
+            this.readOnlyMode ||
+            this.readOnlyPolicyLock)
         )
           return "Developer subagents require an approved chat run.";
-        if (this.readOnlyMode && hasWriteEffect) {
+        if ((this.readOnlyMode || this.readOnlyPolicyLock) && hasWriteEffect) {
           return (
             `Tool "${call.name}" is not available while Plan Mode is active. ` +
             "Submit or revise the plan first; write tools are enabled only after approval."
@@ -1892,7 +2007,7 @@ export class WebAppGenerator implements GenerationBackend, AgentToolExecutor {
           if (
             this.runId !== parentRunId ||
             this.permissionAuthorityEpoch !== authorityEpoch ||
-            (writer && (this.executionMode !== "chat" || this.readOnlyMode)) ||
+            (writer && (this.executionMode !== "chat" || this.readOnlyMode || this.readOnlyPolicyLock)) ||
             this.projectPermissionSession?.authority().closed
           )
             throw new Error("The parent delegation authority changed.");

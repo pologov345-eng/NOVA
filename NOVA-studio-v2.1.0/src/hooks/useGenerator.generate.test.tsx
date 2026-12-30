@@ -6,12 +6,102 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_TITLE, useConversationStore } from "../store/conversation";
 import { useSnapshotStore } from "../store/snapshot";
 import { useInteractiveStore } from "../store/interactive";
+import { useTaskJournalStore, waitForTaskJournalHydration } from "../store/task-journal";
+import { useModelUsageLedgerStore, waitForModelUsageLedgerHydration } from "../store/model-usage-ledger";
 import { useSettingsStore } from "../store/settings";
+import { createSkillActiveContext } from "../lib/skills/active-context";
+import type { Message, ProjectFiles, GenerateResult } from "../lib/ai/generator-types";
+import type { ToolSet } from "ai";
 import { useGenerator } from "./useGenerator";
 
 const generateSmartTitle = vi.hoisted(() => vi.fn());
+const utilityGenerateTextMock = vi.hoisted(() => vi.fn());
+const createOpenAIGeneratorMock = vi.hoisted(() => vi.fn());
+const generateBackendMock = vi.hoisted(() => vi.fn());
+const isSkillsAvailableMock = vi.hoisted(() => vi.fn(() => true));
+const prepareForcedSkillsMock = vi.hoisted(() => vi.fn(async (_ids: string[]) => []));
+const getSkillRegistryMock = vi.hoisted(() => vi.fn(async () => ({
+  getAutoEnabled: () => [],
+  prepareForcedSkills: prepareForcedSkillsMock,
+})));
 
+vi.mock("ai", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("ai")>();
+  return { ...actual, generateText: utilityGenerateTextMock };
+});
 vi.mock("../lib/utils/smart-title", () => ({ generateSmartTitle }));
+vi.mock("../lib/ai/client", () => ({
+  createOpenAIGenerator: createOpenAIGeneratorMock,
+}));
+vi.mock("../lib/skills/fs", () => ({
+  isSkillsAvailable: isSkillsAvailableMock,
+}));
+vi.mock("../lib/skills/instance", () => ({
+  getSkillRegistry: getSkillRegistryMock,
+}));
+vi.mock("../lib/skills/tool-handler", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../lib/skills/tool-handler")>();
+  return {
+    ...actual,
+    // useGenerator builds tool handlers during setup even when the lifecycle
+    // tests only exercise optimistic message preparation. Provide the required
+    // factory explicitly so the mock keeps the same module contract.
+    createSkillToolHandler: vi.fn(() => async () => ""),
+    buildSkillsPromptSection: () => "",
+    buildForcedSkillsPromptSection: () => "",
+  };
+});
+
+function createLifecycleTestBackend(initialFiles: ProjectFiles = {}) {
+  let files = { ...initialFiles };
+  let messages: Message[] = [];
+  let customTools: ToolSet = {};
+  const skillContext = createSkillActiveContext();
+  const result = (): GenerateResult => ({
+    files: { ...files },
+    messages: [...messages],
+    text: "",
+    aborted: false,
+    maxIterationsReached: false,
+  });
+  return {
+    id: "lifecycle-test-generator",
+    getFiles: () => files,
+    setFiles: (next: ProjectFiles) => { files = { ...next }; },
+    getMessages: () => messages,
+    resetMessages: () => { messages = []; },
+    syncMessages: (next: Message[]) => { messages = [...next]; },
+    setSystemPromptSuffix: (_suffix: string) => {},
+    setUntrustedReferenceContext: (_reference: string) => {},
+    setTools: (_tools: ToolSet) => {},
+    setReadOnlyMode: (_readOnly: boolean) => {},
+    setReadOnlyPolicyLock: (_locked: boolean) => {},
+    setExecutionMode: (_mode: string) => {},
+    setAllowedMcpAliases: (_aliases: ReadonlySet<string>) => {},
+    setLocalToolAnnotations: (_annotations: ReadonlyMap<string, unknown>) => {},
+    setNativeSearchAllowed: (_allowed: boolean) => {},
+    setConversationContextAllowed: (_allowed: boolean) => {},
+    getSkillContext: () => skillContext,
+    getRunContext: () => ({
+      runId: "lifecycle-test-run",
+      conversationId: undefined,
+      mode: "chat",
+      platform: "web",
+      runtime: "api",
+      allowedMcpAliases: new Set<string>(),
+      activeSkillIds: new Set<string>(),
+      approvedSkillScriptHashes: new Set<string>(),
+      policyVersion: "test",
+    }),
+    getCustomToolSet: () => customTools,
+    setCustomToolSet: (next: ToolSet) => { customTools = next; },
+    setSystemPrompt: (_prompt: string) => {},
+    setCustomTools: (_tools: ToolSet) => {},
+    abort: () => {},
+    retry: async () => result(),
+    generate: async (prompt?: string) => generateBackendMock(prompt, result()),
+  };
+}
 
 function deferred() {
   let resolve!: () => void;
@@ -22,9 +112,58 @@ function deferred() {
 }
 
 describe("useGenerator optimistic request lifecycle", () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await waitForTaskJournalHydration();
+    await waitForModelUsageLedgerHydration();
+    useTaskJournalStore.setState({ tasks: {}, _hasHydrated: true });
+    useModelUsageLedgerStore.setState({
+      subagentTotals: {
+        requests: 0, apiRequests: 0, localCliRequests: 0,
+        inputTokens: 0, outputTokens: 0, totalTokens: 0,
+        cachedInputTokens: 0, reasoningTokens: 0,
+      },
+      recordedSubagentTaskIds: [],
+      auxiliaryTotals: {
+        requests: 0, apiRequests: 0, localCliRequests: 0,
+        inputTokens: 0, outputTokens: 0, totalTokens: 0,
+        cachedInputTokens: 0, reasoningTokens: 0,
+      },
+      recordedAuxiliaryUsageIds: [],
+      _hasHydrated: true,
+    });
+    utilityGenerateTextMock.mockReset();
+    generateBackendMock.mockReset();
+    generateBackendMock.mockImplementation((_prompt: string | undefined, defaultResult: GenerateResult) => defaultResult);
     generateSmartTitle.mockReset();
     generateSmartTitle.mockResolvedValue("First request title");
+    isSkillsAvailableMock.mockReturnValue(true);
+    prepareForcedSkillsMock.mockReset();
+    prepareForcedSkillsMock.mockResolvedValue([]);
+    getSkillRegistryMock.mockReset();
+    getSkillRegistryMock.mockResolvedValue({
+      getAutoEnabled: () => [],
+      prepareForcedSkills: prepareForcedSkillsMock,
+    });
+    createOpenAIGeneratorMock.mockReset();
+    createOpenAIGeneratorMock.mockImplementation(
+      (_config: unknown, _events: unknown, initialFiles?: ProjectFiles) =>
+        createLifecycleTestBackend(initialFiles),
+    );
+    useSettingsStore.setState({
+      ai: {
+        ...useSettingsStore.getState().ai,
+        runtime: "api",
+        apiType: "openai",
+        apiKey: "test-key",
+        apiBaseUrl: "https://api.openai.com",
+        model: "gpt-4.1",
+        modelSelectionMode: "manual",
+      },
+      system: {
+        ...useSettingsStore.getState().system,
+        autoQaEnabled: false,
+      },
+    });
     useConversationStore.setState({
       conversations: {},
       activeId: null,
@@ -37,12 +176,7 @@ describe("useGenerator optimistic request lifecycle", () => {
 
   function renderGenerator() {
     const settingsState = useSettingsStore.getState();
-    const settings = {
-      ...settingsState.ai,
-      runtime: "api" as const,
-      apiKey: "",
-      apiBaseUrl: "",
-    };
+    const settings = settingsState.ai;
     return renderHook(() => {
       const [isGenerating, setIsGenerating] = useState(false);
       const generator = useGenerator({
@@ -58,6 +192,101 @@ describe("useGenerator optimistic request lifecycle", () => {
       return { ...generator, isGenerating };
     });
   }
+
+  it("marks the task as needing attention when automatic QA fails", async () => {
+    const state = useConversationStore.getState();
+    const conversationId = state.createConversation();
+    state.setFiles({ "src/App.tsx": "export default function App() { return null; }" });
+    useSettingsStore.setState({
+      system: { ...useSettingsStore.getState().system, autoQaEnabled: true },
+    });
+    generateBackendMock.mockImplementation((prompt: string | undefined, defaultResult: GenerateResult) => {
+      if (prompt?.startsWith("Automatic QA round:")) {
+        throw new Error("QA service unavailable");
+      }
+      return defaultResult;
+    });
+
+    const hook = renderGenerator();
+    await act(async () => {
+      await hook.result.current.generate("Build the project");
+    });
+
+    const task = useTaskJournalStore.getState().getTasksForConversation(conversationId)[0];
+    expect(task.status).toBe("needs_attention");
+    expect(task.phase).toBe("verifying");
+    expect(task.events.map((event) => event.kind)).toContain("verification_started");
+    expect(task.events.map((event) => event.kind)).toContain("verification_failed");
+  });
+
+  it("keeps the task requiring attention when automatic QA reaches its iteration limit", async () => {
+    const state = useConversationStore.getState();
+    const conversationId = state.createConversation();
+    state.setFiles({ "src/App.tsx": "export default function App() { return null; }" });
+    useSettingsStore.setState({
+      system: { ...useSettingsStore.getState().system, autoQaEnabled: true },
+    });
+    generateBackendMock.mockImplementation((prompt: string | undefined, defaultResult: GenerateResult) => {
+      if (prompt?.startsWith("Automatic QA round:")) {
+        return { ...defaultResult, maxIterationsReached: true };
+      }
+      return defaultResult;
+    });
+
+    const hook = renderGenerator();
+    await act(async () => {
+      await hook.result.current.generate("Build the project");
+    });
+
+    const task = useTaskJournalStore.getState().getTasksForConversation(conversationId)[0];
+    expect(task.status).toBe("needs_attention");
+    expect(task.events.map((event) => event.kind)).toContain("verification_failed");
+  });
+
+  it("records automatic QA completion without claiming every check passed", async () => {
+    const state = useConversationStore.getState();
+    const conversationId = state.createConversation();
+    state.setFiles({ "src/App.tsx": "export default function App() { return null; }" });
+    useSettingsStore.setState({
+      system: { ...useSettingsStore.getState().system, autoQaEnabled: true },
+    });
+
+    const hook = renderGenerator();
+    await act(async () => {
+      await hook.result.current.generate("Build the project");
+    });
+
+    const task = useTaskJournalStore.getState().getTasksForConversation(conversationId)[0];
+    expect(task.status).toBe("completed");
+    expect(task.events.map((event) => event.kind)).toContain("verification_completed");
+    expect(task.events.map((event) => event.kind)).not.toContain("verification_passed");
+  });
+
+  it("starts a fresh task linked to the interrupted attempt instead of reusing its identity", async () => {
+    const conversationId = useConversationStore.getState().createConversation();
+    const previousTaskId = "previous-attempt";
+    useTaskJournalStore.getState().startTask({
+      id: previousTaskId,
+      conversationId,
+      kind: "conversation",
+    });
+    useTaskJournalStore.getState().finishTask(previousTaskId, "interrupted");
+
+    const hook = renderGenerator();
+    await act(async () => {
+      await hook.result.current.generate(
+        "Continue the interrupted project safely.",
+        undefined,
+        { continuedFromTaskId: previousTaskId },
+      );
+    });
+
+    const tasks = useTaskJournalStore.getState().getTasksForConversation(conversationId);
+    const continued = tasks.find((task) => task.continuedFromTaskId === previousTaskId);
+    expect(continued).toBeDefined();
+    expect(continued?.id).not.toBe(previousTaskId);
+    expect(continued?.status).toBe("completed");
+  });
 
   it("discards request preparation after a checkout within the same project", async () => {
     const state = useConversationStore.getState();
@@ -136,6 +365,7 @@ describe("useGenerator optimistic request lifecycle", () => {
     });
 
     expect(hook.result.current.isGenerating).toBe(false);
+    expect(prepareForcedSkillsMock).toHaveBeenCalledWith(["review-code"]);
     expect(
       useConversationStore.getState().conversations[conversationId].messages,
     ).toHaveLength(1);
@@ -194,7 +424,18 @@ describe("useGenerator optimistic request lifecycle", () => {
       expect.objectContaining({
         role: "user",
         content: "Apply the selected system",
-        metadata: { designExpectedChangeModes: ["migrate"] },
+        metadata: expect.objectContaining({
+          designExpectedChangeModes: ["migrate"],
+          providerRouteHistory: [
+            expect.objectContaining({
+              operation: "generate",
+              providerName: "OpenAI",
+              model: "gpt-4.1",
+              method: "manual",
+              selectionReason: "manual",
+            }),
+          ],
+        }),
       }),
     ]);
   });
@@ -299,7 +540,7 @@ describe("useGenerator optimistic request lifecycle", () => {
         }),
       ],
       expect.objectContaining({ model: expect.any(String) }),
-      undefined,
+      expect.any(Function),
     );
     await vi.waitFor(() =>
       expect(
@@ -314,6 +555,50 @@ describe("useGenerator optimistic request lifecycle", () => {
     });
 
     expect(generateSmartTitle).toHaveBeenCalledOnce();
+  });
+
+  it("records provider token usage from the hidden smart-title request", async () => {
+    const conversationId = useConversationStore.getState().createConversation();
+    generateSmartTitle.mockImplementation(
+      async (_messages, _config, generateTextOverride) => {
+        await generateTextOverride("Title instructions", "user: Build a dashboard");
+        return "Dashboard title";
+      },
+    );
+    utilityGenerateTextMock.mockResolvedValue({
+      text: "Dashboard title",
+      response: { modelId: "gpt-4.1" },
+      usage: {
+        inputTokens: 17,
+        outputTokens: 5,
+        totalTokens: 22,
+        inputTokenDetails: { cacheReadTokens: 3 },
+        outputTokenDetails: { reasoningTokens: 1 },
+      },
+    });
+
+    const hook = renderGenerator();
+    await act(async () => {
+      await hook.result.current.generate("Build a dashboard");
+    });
+
+    await vi.waitFor(() => {
+      expect(useModelUsageLedgerStore.getState().auxiliaryTotals.totalTokens).toBe(22);
+    });
+    expect(utilityGenerateTextMock).toHaveBeenCalledOnce();
+    expect(useModelUsageLedgerStore.getState().auxiliaryTotals).toMatchObject({
+      requests: 1,
+      apiRequests: 1,
+      localCliRequests: 0,
+      inputTokens: 17,
+      outputTokens: 5,
+      totalTokens: 22,
+      cachedInputTokens: 3,
+      reasoningTokens: 1,
+    });
+    expect(useModelUsageLedgerStore.getState().recordedAuxiliaryUsageIds).toHaveLength(1);
+    expect(useConversationStore.getState().conversations[conversationId].messages)
+      .not.toContainEqual(expect.objectContaining({ content: "Title instructions" }));
   });
 
   it("does not apply a late smart title after withdrawing the first request", async () => {
@@ -375,7 +660,7 @@ describe("useGenerator optimistic request lifecycle", () => {
         }),
       ],
       expect.objectContaining({ model: expect.any(String) }),
-      undefined,
+      expect.any(Function),
     );
     await vi.waitFor(() =>
       expect(

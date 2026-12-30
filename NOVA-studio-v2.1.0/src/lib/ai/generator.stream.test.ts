@@ -2,22 +2,28 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUILTIN_TOOLS, DESIGN_HOST_TOOLS } from "./tools-schema";
 import { DISPATCH_SUBAGENT_TOOL } from "../tools/subagent-tool";
 
-const { streamTextMock } = vi.hoisted(() => ({
+const { streamTextMock, generateTextMock } = vi.hoisted(() => ({
   streamTextMock: vi.fn(),
+  generateTextMock: vi.fn(),
 }));
 
 vi.mock("ai", async (importOriginal) => {
   const actual = await importOriginal<typeof import("ai")>();
-  return { ...actual, streamText: streamTextMock };
+  return { ...actual, streamText: streamTextMock, generateText: generateTextMock };
 });
 
-import { WebAppGenerator } from "./generator";
+import {
+  DEFAULT_GENERATION_ITERATION_LIMIT,
+  isProviderRequestFailure,
+  WebAppGenerator,
+} from "./generator";
 
-function streamParts(parts: readonly unknown[]) {
+function streamParts(parts: readonly unknown[], usage?: unknown) {
   return {
     stream: (async function* () {
       for (const part of parts) yield part;
     })(),
+    ...(usage !== undefined ? { usage: Promise.resolve(usage) } : {}),
   };
 }
 
@@ -42,11 +48,145 @@ function createGenerator(
 
 afterEach(() => {
   streamTextMock.mockReset();
+  generateTextMock.mockReset();
   vi.restoreAllMocks();
 });
 
-describe("WebAppGenerator unlimited runs", () => {
-  it("continues beyond 30 model iterations without a final-iteration instruction", async () => {
+describe("WebAppGenerator bounded runs", () => {
+  it("marks terminal provider request failures for connection health routing", async () => {
+    const providerError = Object.assign(new Error("Invalid API key"), {
+      statusCode: 401,
+    });
+    streamTextMock.mockReturnValueOnce(
+      streamParts([{ type: "error", error: providerError }]),
+    );
+
+    let failure: unknown;
+    try {
+      await createGenerator().generate("Check provider connection");
+    } catch (error) {
+      failure = error;
+    }
+
+    expect(failure).toBe(providerError);
+    expect(isProviderRequestFailure(failure)).toBe(true);
+  });
+
+  it("does not mark arbitrary errors as provider request failures", () => {
+    expect(isProviderRequestFailure(new Error("A project file operation failed."))).toBe(false);
+  });
+
+  it("resolves a fresh API key before every provider iteration", async () => {
+    const resolveApiKey = vi
+      .fn<() => Promise<string>>()
+      .mockResolvedValueOnce("oauth-access-token-first")
+      .mockResolvedValueOnce("oauth-access-token-second");
+    streamTextMock
+      .mockReturnValueOnce(
+        streamParts([{
+          type: "tool-call",
+          toolCallId: "read-files",
+          toolName: "list_files",
+          input: {},
+        }]),
+      )
+      .mockReturnValueOnce(
+        streamParts([{ type: "text-delta", text: "Finished with refreshed token." }]),
+      );
+
+    const result = await createGenerator({
+      resolveApiKey,
+      tools: { list_files: BUILTIN_TOOLS.list_files },
+    }).generate("Inspect the project");
+
+    expect(result.text).toBe("Finished with refreshed token.");
+    expect(resolveApiKey).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports the model ID returned by the provider for a streamed step", async () => {
+    const onModelResolved = vi.fn();
+    streamTextMock.mockReturnValueOnce(
+      streamParts([
+        { type: "text-delta", text: "Routed response." },
+        {
+          type: "finish-step",
+          finishReason: "stop",
+          response: { modelId: "anthropic/claude-sonnet-4.5" },
+        },
+      ]),
+    );
+
+    const result = await createGenerator(
+      {},
+      { onModelResolved },
+    ).generate("Write a response");
+
+    expect(result.text).toBe("Routed response.");
+    expect(onModelResolved).toHaveBeenCalledWith(
+      "anthropic/claude-sonnet-4.5",
+    );
+  });
+  it("persists provider-reported API token usage from the completed stream", async () => {
+    streamTextMock.mockReturnValueOnce(
+      streamParts(
+        [
+          { type: "text-delta", text: "Usage tracked." },
+          {
+            type: "finish-step",
+            finishReason: "stop",
+            response: { modelId: "provider/gpt-4.1" },
+          },
+          { type: "finish", finishReason: "stop" },
+        ],
+        {
+          inputTokens: 120,
+          outputTokens: 55,
+          totalTokens: 175,
+          inputTokenDetails: { cacheReadTokens: 30 },
+          outputTokenDetails: { reasoningTokens: 12 },
+        },
+      ),
+    );
+
+    const result = await createGenerator().generate("Track usage");
+    const assistant = result.messages.find(
+      (message) => message.role === "assistant",
+    );
+    expect(assistant?.metadata?.modelUsage).toEqual({
+      runtime: "api",
+      provider: "openai-compatible",
+      model: "provider/gpt-4.1",
+      inputTokens: 120,
+      outputTokens: 55,
+      totalTokens: 175,
+      cachedInputTokens: 30,
+      reasoningTokens: 12,
+    });
+  });
+
+  it("persists token usage from non-stream API responses", async () => {
+    generateTextMock.mockResolvedValueOnce({
+      text: "Non-stream response.",
+      toolCalls: [],
+      response: { modelId: "gpt-4.1-mini" },
+      usage: { inputTokens: 24, outputTokens: 8, totalTokens: 32 },
+    });
+
+    const result = await createGenerator({ stream: false }).generate("Track usage");
+    const assistant = result.messages.find(
+      (message) => message.role === "assistant",
+    );
+    expect(assistant?.metadata?.modelUsage).toEqual({
+      runtime: "api",
+      provider: "openai-compatible",
+      model: "gpt-4.1-mini",
+      inputTokens: 24,
+      outputTokens: 8,
+      totalTokens: 32,
+    });
+  });
+
+  it("continues beyond 30 iterations within the default budget", async () => {
     let requests = 0;
     streamTextMock.mockImplementation(() => {
       requests += 1;
@@ -109,6 +249,51 @@ describe("WebAppGenerator unlimited runs", () => {
         ([request]) => !request.instructions.includes("Final iteration"),
       ),
     ).toBe(true);
+  });
+
+  it("stops a default run at its finite iteration budget", async () => {
+    streamTextMock.mockImplementation(() =>
+      streamParts([
+        {
+          type: "tool-call",
+          toolCallId: `read-${streamTextMock.mock.calls.length}`,
+          toolName: "list_files",
+          input: {},
+        },
+      ]),
+    );
+
+    const result = await createGenerator({
+      tools: { list_files: BUILTIN_TOOLS.list_files },
+    }).generate("Run a task that never reaches a final answer");
+
+    expect(result.maxIterationsReached).toBe(true);
+    expect(streamTextMock).toHaveBeenCalledTimes(
+      DEFAULT_GENERATION_ITERATION_LIMIT,
+    );
+  });
+
+  it("uses the safe default for an infinite caller-supplied budget", async () => {
+    streamTextMock.mockImplementation(() =>
+      streamParts([
+        {
+          type: "tool-call",
+          toolCallId: `read-${streamTextMock.mock.calls.length}`,
+          toolName: "list_files",
+          input: {},
+        },
+      ]),
+    );
+
+    const result = await createGenerator({
+      maxIterations: Number.POSITIVE_INFINITY,
+      tools: { list_files: BUILTIN_TOOLS.list_files },
+    }).generate("Run a task with an invalid infinite budget");
+
+    expect(result.maxIterationsReached).toBe(true);
+    expect(streamTextMock).toHaveBeenCalledTimes(
+      DEFAULT_GENERATION_ITERATION_LIMIT,
+    );
   });
 
   it("keeps a Stop at the tool-result boundary across provider requests", async () => {
@@ -507,8 +692,36 @@ describe("WebAppGenerator streaming failures", () => {
     );
   });
 
+  it("reports provider-owned tool starts before any later stream failure", async () => {
+    const onProviderToolCall = vi.fn();
+    streamTextMock.mockReturnValueOnce(
+      streamParts([
+        {
+          type: "tool-input-start",
+          id: "provider-tool-call",
+          toolName: "provider_tool",
+        },
+        { type: "text-delta", text: "done" },
+      ]),
+    );
+
+    await createGenerator(
+      {
+        tools: { provider_tool: BUILTIN_TOOLS.list_files },
+        providerToolNames: ["provider_tool"],
+      },
+      { onProviderToolCall },
+    ).generate("Build it");
+
+    expect(onProviderToolCall).toHaveBeenCalledWith(
+      "provider_tool",
+      "provider-tool-call",
+    );
+  });
+
   it("keeps provider-executed invalid tool errors fatal", async () => {
     const onError = vi.fn();
+    const onProviderToolCall = vi.fn();
     streamTextMock.mockReturnValueOnce(
       streamParts([
         {
@@ -536,9 +749,13 @@ describe("WebAppGenerator streaming failures", () => {
     );
 
     await expect(
-      createGenerator({}, { onError }).generate("Build it"),
+      createGenerator({}, { onError, onProviderToolCall }).generate("Build it"),
     ).rejects.toThrow("provider tool input failed");
     expect(onError).toHaveBeenCalledOnce();
+    expect(onProviderToolCall).toHaveBeenCalledWith(
+      "ask_user_question",
+      "provider-call",
+    );
     expect(streamTextMock).toHaveBeenCalledOnce();
   });
 

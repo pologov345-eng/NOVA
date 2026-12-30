@@ -13,12 +13,15 @@
     "windows": [
       {
         "title": "NOVA — AI App Studio",
-        "width": 1024,
-        "height": 768
+        "width": 1280,
+        "height": 820,
+        "minWidth": 1100,
+        "minHeight": 720
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' 'unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*; font-src 'self' data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* proxy-http: proxy-https:; frame-src 'self' https: http://localhost:* http://127.0.0.1:* blob:; worker-src 'self' blob:;"
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https: http://localhost:* http://127.0.0.1:*; font-src 'self' data:; connect-src 'self' https: http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:* proxy-http: proxy-https:; frame-src 'self' https://*.codesandbox.io http://localhost:* http://127.0.0.1:* blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self';",
+      "freezePrototype": true
     }
   },
   "bundle": {

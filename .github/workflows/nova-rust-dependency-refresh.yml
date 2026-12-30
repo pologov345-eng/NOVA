@@ -1,0 +1,148 @@
+name: NOVA Rust dependency refresh
+
+on:
+  push:
+    branches:
+      - nova/russian-browser-api
+    paths:
+      - "NOVA-studio-v2.1.0/src-tauri/Cargo.toml"
+      - "NOVA-studio-v2.1.0/src-tauri/src/**"
+      - ".github/workflows/nova-rust-dependency-refresh.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nova-rust-dependency-refresh
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Verify Rust dependencies without write credentials
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    outputs:
+      lockfile_sha256: ${{ steps.lockfile.outputs.sha256 }}
+      manifest_blob_sha: ${{ steps.lockfile.outputs.manifest_blob_sha }}
+      lockfile_blob_sha: ${{ steps.lockfile.outputs.lockfile_blob_sha }}
+    steps:
+      - name: Checkout NOVA branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Install Linux dependencies for Tauri checks
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            build-essential \
+            curl \
+            file \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            libssl-dev \
+            libwebkit2gtk-4.1-dev \
+            libxdo-dev \
+            libgtk-3-dev \
+            pkg-config \
+            patchelf \
+            wget
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+
+      - name: Refresh all semver-compatible locked dependencies
+        run: |
+          unset GITHUB_ENV GITHUB_PATH GITHUB_OUTPUT GITHUB_STATE GITHUB_STEP_SUMMARY ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          cargo update --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml
+          cargo update --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml -p serde -p serde_core -p serde_derive -p pin-project-lite
+
+      - name: Verify Cargo.lock matches Cargo.toml
+        run: |
+          unset GITHUB_ENV GITHUB_PATH GITHUB_OUTPUT GITHUB_STATE GITHUB_STEP_SUMMARY ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          cargo metadata --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --format-version 1 --locked > /dev/null
+
+      - name: Compile Rust library on Linux
+        run: |
+          unset GITHUB_ENV GITHUB_PATH GITHUB_OUTPUT GITHUB_STATE GITHUB_STEP_SUMMARY ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          cargo check --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --lib --locked
+
+      - name: Run Rust library tests
+        run: |
+          unset GITHUB_ENV GITHUB_PATH GITHUB_OUTPUT GITHUB_STATE GITHUB_STEP_SUMMARY ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          cargo test --manifest-path NOVA-studio-v2.1.0/src-tauri/Cargo.toml --lib --locked
+
+      - name: Install pinned cargo-audit
+        run: |
+          unset GITHUB_ENV GITHUB_PATH GITHUB_OUTPUT GITHUB_STATE GITHUB_STEP_SUMMARY ACTIONS_RUNTIME_TOKEN ACTIONS_ID_TOKEN_REQUEST_TOKEN
+          cargo install cargo-audit --locked --version 0.23.0
+
+      - name: Enforce RustSec audit before publishing lockfile
+        run: bash NOVA-studio-v2.1.0/scripts/check-cargo-audit.sh
+
+      - name: Record verified Cargo.lock digest
+        id: lockfile
+        run: |
+          lockfile="NOVA-studio-v2.1.0/src-tauri/Cargo.lock"
+          sha="$(sha256sum "$lockfile" | awk '{print $1}')"
+          manifest_blob_sha="$(git rev-parse HEAD:NOVA-studio-v2.1.0/src-tauri/Cargo.toml)"
+          lockfile_blob_sha="$(git rev-parse HEAD:NOVA-studio-v2.1.0/src-tauri/Cargo.lock)"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+          echo "manifest_blob_sha=$manifest_blob_sha" >> "$GITHUB_OUTPUT"
+          echo "lockfile_blob_sha=$lockfile_blob_sha" >> "$GITHUB_OUTPUT"
+
+      - name: Upload verified Cargo.lock
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: verified-cargo-lock
+          path: NOVA-studio-v2.1.0/src-tauri/Cargo.lock
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    name: Publish verified lockfile with isolated write permission
+    needs: verify
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Download verified Cargo.lock
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: verified-cargo-lock
+          path: .verified
+
+      - name: Publish verified Cargo.lock update
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EXPECTED_SHA256: ${{ needs.verify.outputs.lockfile_sha256 }}
+          EXPECTED_MANIFEST_BLOB_SHA: ${{ needs.verify.outputs.manifest_blob_sha }}
+          EXPECTED_LOCKFILE_BLOB_SHA: ${{ needs.verify.outputs.lockfile_blob_sha }}
+        run: |
+          set -euo pipefail
+          lockfile_path="NOVA-studio-v2.1.0/src-tauri/Cargo.lock"
+          lockfile=".verified/Cargo.lock"
+          actual_sha256="$(sha256sum "$lockfile" | awk '{print $1}')"
+          test "$actual_sha256" = "$EXPECTED_SHA256"
+
+          manifest_path="NOVA-studio-v2.1.0/src-tauri/Cargo.toml"
+          remote_manifest_sha="$(gh api "repos/${GITHUB_REPOSITORY}/contents/${manifest_path}?ref=nova/russian-browser-api" --jq '.sha')"
+          test "$remote_manifest_sha" = "$EXPECTED_MANIFEST_BLOB_SHA"
+
+          remote="$(gh api "repos/${GITHUB_REPOSITORY}/contents/${lockfile_path}?ref=nova/russian-browser-api")"
+          remote_sha="$(printf '%s' "$remote" | jq -r '.sha')"
+          remote_file="$(mktemp)"
+          content_file="$(mktemp)"
+          payload_file="$(mktemp)"
+          trap 'rm -f "$remote_file" "$content_file" "$payload_file"' EXIT
+          printf '%s' "$remote" | jq -r '.content' | tr -d '\n' | base64 --decode > "$remote_file"
+          if cmp -s "$lockfile" "$remote_file"; then
+            echo "Cargo.lock is already current."
+            exit 0
+          fi
+          test "$remote_sha" = "$EXPECTED_LOCKFILE_BLOB_SHA"
+          base64 --wrap=0 "$lockfile" | tr -d '\n' > "$content_file"
+          jq -n --arg message "Refresh Rust dependencies and resolve security advisories" --arg sha "$remote_sha" --arg branch "nova/russian-browser-api" --rawfile content "$content_file" '{message: $message, content: $content, sha: $sha, branch: $branch}' > "$payload_file"
+          gh api --method PUT --input "$payload_file" "repos/${GITHUB_REPOSITORY}/contents/${lockfile_path}"

@@ -29,7 +29,7 @@ describe("SystemTab", () => {
     expect(screen.getByText("Language")).toBeInTheDocument();
     expect(screen.getByText("Appearance")).toBeInTheDocument();
     expect(screen.getByText("Reset System")).toBeInTheDocument();
-    expect(screen.getByText("Version")).toBeInTheDocument();
+    expect(screen.queryByText("Version")).not.toBeInTheDocument();
     expect(
       screen.queryByText("Developer Skill scripts"),
     ).not.toBeInTheDocument();

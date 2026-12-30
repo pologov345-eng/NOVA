@@ -5,6 +5,7 @@ import {
 import { validateDesignReviewScreenshots } from "../review";
 import { createIsolatedDesignReviewSession } from "./backend";
 import { createDesignReviewLogEntry } from "./logs";
+import { useModelUsageLedgerStore, waitForModelUsageLedgerHydration } from "../../../store/model-usage-ledger";
 import type {
   DesignReviewJobInput,
   DesignReviewProviderRef,
@@ -274,6 +275,14 @@ export class DesignReviewJobRunner {
                   { level: "info", toolName: name, count },
                 ),
               );
+          },
+          onUsage: (usage) => {
+            const operationId = `design-review:${job.runId}`;
+            void waitForModelUsageLedgerHydration()
+              .then(() => {
+                useModelUsageLedgerStore.getState().recordAuxiliaryUsage(operationId, usage);
+              })
+              .catch(() => undefined);
           },
           onReport: (report) => {
             if (reportLogged || this.cancelled.has(job.runId)) return;

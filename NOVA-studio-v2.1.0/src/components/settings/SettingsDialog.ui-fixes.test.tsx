@@ -56,7 +56,8 @@ describe("SettingsDialog UI recovery", () => {
       onSaveSystem,
     });
 
-    await user.click(screen.getByRole("tab", { name: "System" }));
+    await user.click(screen.getByRole("tab", { name: /Advanced|Дополнительно|Безопасность/i }));
+    await user.click(screen.getByText("Язык и внешний вид"));
     await user.click(
       within(screen.getByRole("group", { name: "Appearance" })).getByRole(
         "button",
@@ -82,14 +83,14 @@ describe("SettingsDialog UI recovery", () => {
       onSaveSystem,
     });
 
-    await user.click(screen.getByRole("tab", { name: "System" }));
+    await user.click(screen.getByRole("tab", { name: /Advanced|Дополнительно|Безопасность/i }));
     await user.click(
       within(screen.getByRole("group", { name: "Appearance" })).getByRole(
         "button",
         { name: "Dark" },
       ),
     );
-    await user.click(screen.getByRole("tab", { name: "Model" }));
+    await user.click(screen.getByRole("tab", { name: /Model|AI/i }));
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     expect(onSave).not.toHaveBeenCalled();
@@ -109,17 +110,17 @@ describe("SettingsDialog UI recovery", () => {
       }),
     });
 
-    await user.click(screen.getByRole("tab", { name: "Model" }));
-    await user.clear(screen.getByLabelText("API Key"));
-    await user.click(screen.getByRole("tab", { name: "System" }));
+    await user.click(screen.getByRole("tab", { name: /Model|AI/i }));
+    await user.clear(screen.getByLabelText("Ключ API"));
+    await user.click(screen.getByRole("tab", { name: /Advanced|Дополнительно|Безопасность/i }));
     await user.click(screen.getByRole("button", { name: "Save" }));
 
     await waitFor(() => {
-      expect(screen.getByRole("tab", { name: "Model" })).toHaveAttribute(
+      expect(screen.getByRole("tab", { name: /Model|AI/i })).toHaveAttribute(
         "data-state",
         "active",
       );
-      expect(screen.getByLabelText("API Key")).toHaveFocus();
+      expect(screen.getByLabelText("Ключ API")).toHaveFocus();
     });
   });
 

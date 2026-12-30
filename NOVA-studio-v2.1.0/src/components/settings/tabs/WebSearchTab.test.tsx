@@ -31,7 +31,7 @@ describe("WebSearchTab", () => {
       screen.getByRole("combobox", { name: "Web search" }),
     ).toHaveTextContent("Firecrawl");
     expect(screen.getByLabelText("Firecrawl API Key")).toBeVisible();
-    expect(screen.getByText(/IP-limited free allowance/i)).toBeVisible();
+    expect(screen.getByText(/A separate key is optional for the limited free allowance/i)).toBeVisible();
   });
 
   it("shows a required key field for Exa", () => {
@@ -44,7 +44,7 @@ describe("WebSearchTab", () => {
     );
 
     expect(screen.getByLabelText("Exa API Key")).toBeVisible();
-    expect(screen.getByText(/Required.*enable Exa/i)).toBeVisible();
+    expect(screen.getByText(/Requires a separate Exa API key/i)).toBeVisible();
   });
 
   it("shows built-in search for a capable local CLI with an OpenAI-compatible API type", async () => {

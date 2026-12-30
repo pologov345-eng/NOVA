@@ -111,7 +111,7 @@ export type ProjectPermissionAuditEvent =
       request: ProjectPermissionRequest;
       permitId: string;
       grantIds: readonly string[];
-      lifetime: "once" | "session";
+      lifetime: "once" | "session" | "bypass";
       authorityId: string;
       authorityRevision: number;
     }>
@@ -691,7 +691,7 @@ export function createProjectPermissionBroker(
               request,
               permitId: permit.id,
               grantIds: permit.grantIds,
-              lifetime: lifetime as "once" | "session",
+              lifetime,
               authorityId: authority.id,
               authorityRevision: authority.revision,
             }),
@@ -753,21 +753,6 @@ export function createProjectPermissionBroker(
             );
           }
 
-          if (bypassEnabled) {
-            bestEffortAudit(
-              Object.freeze({
-                type: "bypassed",
-                at: now(),
-                request,
-                reason: "broker_disabled",
-                grantIds: Object.freeze([]),
-                authorityId: currentAuthority.id,
-                authorityRevision: currentAuthority.revision,
-              }),
-            );
-            return issuePermit(request, [], "bypass", currentAuthority, false);
-          }
-
           if (input.signal.aborted) throw signalError(input.signal);
           if (input.authorityId !== currentAuthority.id) {
             throw new ProjectPermissionError(
@@ -781,6 +766,21 @@ export function createProjectPermissionBroker(
               "permission_authority_stale",
               "This tool call already consumed a permission authorization.",
             );
+          }
+
+          if (bypassEnabled) {
+            await requiredAudit(
+              Object.freeze({
+                type: "bypassed",
+                at: now(),
+                request,
+                reason: "broker_disabled",
+                grantIds: Object.freeze([]),
+                authorityId: currentAuthority.id,
+                authorityRevision: currentAuthority.revision,
+              }),
+            );
+            return issuePermit(request, [], "bypass", currentAuthority, true);
           }
 
           const denied = deniedByRun.get(request.runId);
@@ -1048,7 +1048,6 @@ export function createProjectPermissionBroker(
             return;
           }
           issuedPermits.delete(permit.id);
-          if (permit.lifetime === "bypass") return;
           bestEffortAudit(
             Object.freeze({
               type: "settled",

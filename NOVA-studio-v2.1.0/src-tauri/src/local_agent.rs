@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -814,17 +815,37 @@ fn write_overrides(app: &AppHandle, overrides: &ExecutableOverrides) -> Result<(
         .map_err(|_| "failed to create application config directory".to_string())?;
     let bytes = serde_json::to_vec(overrides)
         .map_err(|_| "failed to serialize local CLI settings".to_string())?;
-    let temporary = path.with_extension("json.tmp");
-    std::fs::write(&temporary, bytes)
-        .map_err(|_| "failed to write local CLI settings".to_string())?;
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&temporary, std::fs::Permissions::from_mode(0o600))
-            .map_err(|_| "failed to secure local CLI settings".to_string())?;
+    write_private_atomic(&path, &bytes)
+}
+
+fn write_private_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| "invalid application config path".to_string())?;
+    let temporary = parent.join(format!(".nova-{}.tmp", uuid::Uuid::new_v4()));
+    let result = (|| {
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options
+            .open(&temporary)
+            .map_err(|_| "failed to create private local CLI settings".to_string())?;
+        file.write_all(bytes)
+            .map_err(|_| "failed to write local CLI settings".to_string())?;
+        file.sync_all()
+            .map_err(|_| "failed to sync local CLI settings".to_string())?;
+        drop(file);
+        std::fs::rename(&temporary, path)
+            .map_err(|_| "failed to replace local CLI settings".to_string())
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temporary);
     }
-    std::fs::rename(&temporary, &path)
-        .map_err(|_| "failed to replace local CLI settings".to_string())
+    result
 }
 
 fn valid_executable_name(provider: LocalAgentProvider, path: &Path) -> bool {
@@ -1927,6 +1948,35 @@ pub fn local_agent_cancel_all(state: tauri::State<'_, LocalAgentState>) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    #[test]
+    fn private_atomic_settings_replace_symlinks_without_following_them() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+
+        let root = std::env::temp_dir().join(format!(
+            "nova-private-settings-{}",
+            uuid::Uuid::new_v4()
+        ));
+        std::fs::create_dir_all(&root).unwrap();
+        let target = root.join("outside.json");
+        let destination = root.join("local-agents.json");
+        std::fs::write(&target, b"do not overwrite").unwrap();
+        symlink(&target, &destination).unwrap();
+
+        write_private_atomic(&destination, br#"{"codex":null}"#).unwrap();
+
+        assert_eq!(std::fs::read(&target).unwrap(), b"do not overwrite");
+        assert_eq!(
+            std::fs::read(&destination).unwrap(),
+            br#"{"codex":null}"#
+        );
+        assert_eq!(
+            std::fs::metadata(&destination).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[tokio::test(start_paused = true)]
     async fn active_run_has_no_total_deadline_and_stop_still_bounds_cleanup() {

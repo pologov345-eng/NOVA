@@ -215,7 +215,15 @@ export function subscribePermissionActivity(listener: () => void): () => void {
 }
 
 function notifySubscribers(): void {
-  for (const listener of subscribers) listener();
+  // A UI subscriber must not turn a durable audit write into a reported
+  // storage failure or prevent other subscribers from refreshing.
+  for (const listener of subscribers) {
+    try {
+      listener();
+    } catch {
+      // Subscriber failures are isolated from permission and audit behavior.
+    }
+  }
 }
 
 export function recordPermissionActivity(input: PermissionActivityInput): void {

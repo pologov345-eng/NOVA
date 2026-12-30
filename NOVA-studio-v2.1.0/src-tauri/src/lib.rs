@@ -1,6 +1,8 @@
 #[cfg(desktop)]
 mod design;
 #[cfg(desktop)]
+mod workspace;
+#[cfg(desktop)]
 mod local_agent;
 #[cfg(desktop)]
 mod local_agent_adapter;
@@ -38,6 +40,8 @@ mod proxy;
 mod response_stream;
 #[cfg(desktop)]
 mod skills;
+#[cfg(desktop)]
+mod secure_secrets;
 mod sse;
 mod timeouts;
 
@@ -111,10 +115,19 @@ pub fn run() {
             greet,
             mcp_platform_capabilities,
             design::design_export_project,
+            workspace::project_workspace_get_root,
+            workspace::project_workspace_pick_root,
+            workspace::project_workspace_ensure_project,
+            workspace::project_workspace_write_file,
+            workspace::project_workspace_read_file,
+            workspace::project_workspace_delete_file,
             proxy::set_proxy_policy,
             skills::run_skill_script,
             skills::cancel_skill_script,
             skills::cancel_all_skill_scripts,
+            secure_secrets::get_app_secret,
+            secure_secrets::set_app_secret,
+            secure_secrets::delete_app_secret,
             sse::sse_connect,
             sse::sse_ack,
             sse::sse_disconnect,

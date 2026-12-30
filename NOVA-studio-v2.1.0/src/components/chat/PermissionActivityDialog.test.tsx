@@ -78,6 +78,33 @@ describe("PermissionActivityDialog", () => {
     expect(screen.getByText("Built-in tool")).toBeInTheDocument();
   });
 
+  it("shows redacted activity across all conversations in the global view", () => {
+    recordPermissionActivity({
+      conversationId: "conversation-a",
+      tool: "read_file",
+      source: "builtin",
+      mode: "chat",
+      platform: "web",
+      decision: "allowed",
+    });
+    recordPermissionActivity({
+      conversationId: "conversation-b",
+      tool: "write_file",
+      source: "builtin",
+      mode: "chat",
+      platform: "desktop",
+      decision: "denied",
+    });
+
+    render(
+      <PermissionActivityDialog open conversationId="" onClose={vi.fn()} />,
+    );
+
+    expect(screen.getByText("Read File")).toBeInTheDocument();
+    expect(screen.getByText("Write File")).toBeInTheDocument();
+    expect(screen.getByText("The latest redacted permission decisions across NOVA conversations, including active project grants.")).toBeInTheDocument();
+  });
+
   it("updates in the same window and keeps MCP identifiers in details", async () => {
     const user = userEvent.setup();
     render(
@@ -249,7 +276,7 @@ describe("PermissionActivityDialog", () => {
 
     expect(rotateHostAuthority).toHaveBeenCalledOnce();
     expect(
-      await screen.findByText("There are no active session grants."),
+      await screen.findByText("There are no active project grants."),
     ).toBeInTheDocument();
     authority = { ...authority, closed: true };
     publishProjectPermissionAuthority("conversation-a", session);

@@ -460,6 +460,17 @@ export function LocalAgentSettings({
         </Select>
       </div>
 
+      <div
+        role="note"
+        className="flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-900 dark:text-amber-100"
+      >
+        <AlertTriangle
+          className="mt-0.5 size-4 shrink-0"
+          aria-hidden="true"
+        />
+        <p>{t.settings.localCli.securityNotice}</p>
+      </div>
+
       <section
         className={cn(
           "rounded-lg border p-3.5",

@@ -1,42 +1,46 @@
 import { useSettingsStore } from "../store/settings";
 import { zh } from "./zh";
 import { en } from "./en";
+import { ru } from "./ru";
 
-export type Translations = typeof zh;
+export type Translations = typeof zh & {
+  settings: Omit<typeof zh.settings, "language"> & {
+    // Russian is an additional locale option; English and Chinese dictionaries
+    // remain valid translation objects without having to define this label.
+    language: typeof zh.settings.language & { ru?: string };
+  };
+};
+export type ResolvedLocale = "zh" | "en" | "ru";
 
-export type ResolvedLocale = "zh" | "en";
-
-/** Resolve a persisted language setting to the two locales supported by the UI. */
+/** Resolve a persisted language setting to a supported UI locale. */
 export function resolveLocale(lang: string): ResolvedLocale {
   if (lang === "zh") return "zh";
+  if (lang === "ru") return "ru";
   if (lang === "en") return "en";
-  // "system" — detect from browser
   if (typeof navigator !== "undefined") {
-    return navigator.language.startsWith("zh") ? "zh" : "en";
+    const browserLanguage = navigator.language.toLowerCase();
+    if (browserLanguage.startsWith("zh")) return "zh";
+    if (browserLanguage.startsWith("ru")) return "ru";
+    return "en";
   }
-  return "zh";
+  return "ru";
 }
 
-/** Read and resolve the current UI language without subscribing to React state. */
 export function getResolvedLocale(): ResolvedLocale {
   return resolveLocale(useSettingsStore.getState().system.language);
 }
 
-/** Non-reactive — reads current language from store directly.
- *  Use in non-React code (e.g. mergeMessages). */
 export function getT(): Translations {
   const lang = getResolvedLocale();
-  return lang === "zh" ? zh : en;
+  return (lang === "zh" ? zh : lang === "ru" ? ru : en) as Translations;
 }
 
-/** Reactive hook — the resolved UI locale, for locale-aware formatting. */
 export function useResolvedLocale(): ResolvedLocale {
   const language = useSettingsStore((s) => s.system.language);
   return resolveLocale(language);
 }
 
-/** Reactive hook — re-renders when language setting changes. */
 export function useT(): Translations {
   const lang = useResolvedLocale();
-  return lang === "zh" ? zh : en;
+  return lang === "zh" ? zh : lang === "ru" ? ru : en;
 }

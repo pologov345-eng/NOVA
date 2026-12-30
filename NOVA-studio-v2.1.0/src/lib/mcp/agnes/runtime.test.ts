@@ -131,6 +131,7 @@ describe("Agnes MCP runtime projection", () => {
   it("ties every managed tool-definition change to a version bump", () => {
     const approvedDefinitions: Record<number, string> = {
       1: "07376b3e935949054d846cda8213ec786de2821eab7c78efc1b6fb082bee29b5",
+      2: "b67055534eed17f28a966233958532e50305f8d416c7e13fe282448a8fc933dc",
     };
     const digest = createHash("sha256")
       .update(JSON.stringify(AGNES_TOOL_DEFINITIONS))

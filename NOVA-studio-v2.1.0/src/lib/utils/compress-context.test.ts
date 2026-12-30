@@ -73,7 +73,7 @@ describe("compressContext", () => {
 
     expect(result).toEqual({
       summary:
-        'Short summary.\n\nCurrent project files:\n- "package.json"\n- "src/App.tsx"',
+        'Short summary.\n\nCurrent project files:\n- "package.json"\n- "src/App.tsx"\n\nRepository symbol map (local static index; import-connected files ranked first):\n- "src/App.tsx": App',
       fromIndex: 3,
     });
     expect(mocks.getProviderModel).toHaveBeenCalledWith(cfg);

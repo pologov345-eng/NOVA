@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { Archive, Database, History, Trash2 } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
+import { Archive, Database, FolderOpen, History, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { requestConfirmation } from "@/lib/confirmation";
 import { useT } from "../../../i18n";
+import { isTauriMcpHost } from "../../../lib/mcp/tauri-host";
 import {
   analyzeStorage,
   formatBytes,
@@ -18,7 +20,7 @@ import { useProjectDesignWorkspaceStore } from "../../../store/project-design-wo
 const STORAGE_SNAPSHOT_LIMIT = 20;
 type ExtraStorageEstimate = { bytes: number; items: number; error?: string };
 
-export function StorageTab() {
+export function StorageTab({ runtimeChangeLocked = false }: { runtimeChangeLocked?: boolean } = {}) {
   const t = useT();
   const conversations = useConversationStore((s) => s.conversations);
   const activeId = useConversationStore((s) => s.activeId);
@@ -30,6 +32,10 @@ export function StorageTab() {
   const templates = useProjectTemplateStore((s) => s.templates);
   const canvasLayouts = useProjectDesignWorkspaceStore((s) => s.layouts);
   const [notice, setNotice] = useState<string | null>(null);
+  const [workspaceRoot, setWorkspaceRoot] = useState<string | null>(null);
+  const [workspaceLoading, setWorkspaceLoading] = useState(false);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const desktopHost = isTauriMcpHost();
   const [extraDomains, setExtraDomains] = useState<{
     mcp: ExtraStorageEstimate;
     designSystems: ExtraStorageEstimate;
@@ -66,6 +72,46 @@ export function StorageTab() {
       active = false;
     };
   }, [conversations, memories, skills, snapshots, templates, canvasLayouts]);
+
+  useEffect(() => {
+    if (!desktopHost) return;
+    let active = true;
+    setWorkspaceLoading(true);
+    void invoke<string | null>("project_workspace_get_root")
+      .then((root) => {
+        if (active) {
+          setWorkspaceRoot(root);
+          setWorkspaceError(null);
+        }
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setWorkspaceError(
+            error instanceof Error ? error.message : String(error),
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setWorkspaceLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [desktopHost]);
+
+  const chooseWorkspaceRoot = async () => {
+    if (!desktopHost || workspaceLoading) return;
+    setWorkspaceLoading(true);
+    setWorkspaceError(null);
+    try {
+      const root = await invoke<string | null>("project_workspace_pick_root");
+      if (root) setWorkspaceRoot(root);
+    } catch (error) {
+      setWorkspaceError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setWorkspaceLoading(false);
+    }
+  };
 
   const report = useMemo(
     () =>
@@ -217,6 +263,39 @@ export function StorageTab() {
         <Database size={16} className="inline mr-1" />
         {t.settings.storage.label}
       </Label>
+      <div className="rounded-md border border-border bg-muted/30 p-2 space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-xs font-medium">{t.settings.storage.workspaceTitle}</p>
+            <p className="text-[11px] text-muted-foreground">
+              {desktopHost
+                ? workspaceRoot || t.settings.storage.workspaceNotSelected
+                : t.settings.storage.workspaceDesktopOnly}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 shrink-0 px-2 text-xs"
+            onClick={chooseWorkspaceRoot}
+            disabled={!desktopHost || workspaceLoading}
+          >
+            <FolderOpen size={13} className="mr-1.5" />
+            {workspaceLoading
+              ? t.settings.storage.workspaceLoading
+              : t.settings.storage.workspaceChoose}
+          </Button>
+        </div>
+        <p className="text-[11px] text-muted-foreground">
+          {t.settings.storage.workspaceNotice}
+        </p>
+        {workspaceError && (
+          <p className="text-[11px] text-destructive" role="alert">
+            {t.settings.storage.workspaceError}: {workspaceError}
+          </p>
+        )}
+      </div>
       <div className="rounded-md border border-border bg-muted/30 p-2 space-y-3">
         <div className="flex items-center justify-between gap-2">
           <p className="text-xs text-muted-foreground">
@@ -277,7 +356,7 @@ export function StorageTab() {
             size="sm"
             className="h-8 justify-start px-2 text-xs"
             onClick={cleanArchived}
-            disabled={report.cleanup.archivedConversationIds.length === 0}
+            disabled={runtimeChangeLocked || report.cleanup.archivedConversationIds.length === 0}
           >
             <Archive size={13} className="mr-1.5" />
             {t.settings.storage.cleanupArchived}
@@ -288,7 +367,7 @@ export function StorageTab() {
             size="sm"
             className="h-8 justify-start px-2 text-xs"
             onClick={cleanEmpty}
-            disabled={report.cleanup.emptyConversationIds.length === 0}
+            disabled={runtimeChangeLocked || report.cleanup.emptyConversationIds.length === 0}
           >
             <Trash2 size={13} className="mr-1.5" />
             {t.settings.storage.cleanupEmpty}
@@ -299,7 +378,7 @@ export function StorageTab() {
             size="sm"
             className="col-span-2 h-8 justify-start px-2 text-xs"
             onClick={pruneOldSnapshots}
-            disabled={report.cleanup.prunableSnapshotCount === 0}
+            disabled={runtimeChangeLocked || report.cleanup.prunableSnapshotCount === 0}
           >
             <History size={13} className="mr-1.5" />
             {t.settings.storage.pruneSnapshots}

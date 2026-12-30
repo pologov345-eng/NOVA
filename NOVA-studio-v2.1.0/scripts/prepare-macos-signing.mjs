@@ -46,13 +46,15 @@ export function getMacosSigningEnvironment(env) {
   return signing;
 }
 
-export function verifyMacosCertificate(signing) {
+export function verifyMacosCertificate(signing, { requireDeveloperId = false } = {}) {
   if (!signing.APPLE_CERTIFICATE) return;
   const args = [
     "pkcs12",
     "-passin",
     "env:APPLE_CERTIFICATE_PASSWORD",
     "-nodes",
+    // Inspect only the end-entity signing certificate, never an intermediate CA.
+    "-clcerts",
   ];
   const options = {
     input: Buffer.from(signing.APPLE_CERTIFICATE, "base64"),
@@ -74,6 +76,52 @@ export function verifyMacosCertificate(signing) {
       "Cannot read the Apple signing certificate and private key. Export both as a .p12 file, Base64-encode it, and check APPLE_CERTIFICATE_PASSWORD. OpenSSL must be installed.",
     );
   }
+  const privateKey = result.stdout.match(/-----BEGIN (?:RSA |EC )?PRIVATE KEY-----[\s\S]+?-----END (?:RSA |EC )?PRIVATE KEY-----/)?.[0];
+  const leafCertificate = result.stdout.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/)?.[0];
+  if (!privateKey || !leafCertificate) {
+    throw new Error("The .p12 file must contain a matching private key and leaf certificate.");
+  }
+  const privatePublicKey = spawnSync("openssl", ["pkey", "-pubout", "-outform", "DER"], {
+    input: privateKey, stdio: ["pipe", "pipe", "ignore"],
+  });
+  const certificatePublicKey = spawnSync("openssl", ["x509", "-pubkey", "-noout"], {
+    input: leafCertificate, encoding: "utf8", stdio: ["pipe", "pipe", "ignore"],
+  });
+  const parsedCertificateKey = certificatePublicKey.status === 0
+    ? spawnSync("openssl", ["pkey", "-pubin", "-outform", "DER"], {
+        input: certificatePublicKey.stdout, stdio: ["pipe", "pipe", "ignore"],
+      })
+    : { status: 1, stdout: Buffer.alloc(0) };
+  if (
+    privatePublicKey.status !== 0 || parsedCertificateKey.status !== 0 ||
+    !Buffer.from(privatePublicKey.stdout).equals(Buffer.from(parsedCertificateKey.stdout))
+  ) {
+    throw new Error("The .p12 private key does not match its leaf signing certificate.");
+  }
+
+  const certificateSubject = spawnSync("openssl", ["x509", "-noout", "-subject", "-nameopt", "RFC2253"], {
+    input: leafCertificate, encoding: "utf8", stdio: ["pipe", "pipe", "ignore"],
+  });
+  const certificateCommonName = certificateSubject.status === 0
+    ? certificateSubject.stdout.match(/CN=([^,\n]+)/)?.[1]
+    : undefined;
+  if (!certificateCommonName) {
+    throw new Error("Cannot determine the signing certificate's leaf common name.");
+  }
+  if (signing.APPLE_SIGNING_IDENTITY && signing.APPLE_SIGNING_IDENTITY !== "-" &&
+      signing.APPLE_SIGNING_IDENTITY !== certificateCommonName) {
+    throw new Error("APPLE_SIGNING_IDENTITY does not match the leaf certificate common name.");
+  }
+  if (requireDeveloperId && !/^Developer ID Application:/.test(certificateCommonName)) {
+    throw new Error("Notarization requires a Developer ID Application certificate; Apple Development, Apple Distribution, and Developer ID Installer certificates cannot sign this app.");
+  }
+  if (requireDeveloperId) {
+    const certificateTeamId = certificateCommonName.match(/\(([^()]+)\)$/)?.[1];
+    if (!certificateTeamId || signing.APPLE_TEAM_ID !== certificateTeamId) {
+      throw new Error("APPLE_TEAM_ID does not match the Developer ID certificate team.");
+    }
+  }
+
 }
 
 export function writeSigningEnvironment(outputPath, signing) {
@@ -94,7 +142,7 @@ if (isDirectRun) {
   try {
     if (!process.env.GITHUB_ENV) throw new Error("GITHUB_ENV is required.");
     const signing = getMacosSigningEnvironment(process.env);
-    verifyMacosCertificate(signing);
+    verifyMacosCertificate(signing, { requireDeveloperId: Boolean(signing.APPLE_ID && signing.APPLE_PASSWORD && signing.APPLE_TEAM_ID) });
     writeSigningEnvironment(process.env.GITHUB_ENV, signing);
     console.log(
       signing.APPLE_CERTIFICATE

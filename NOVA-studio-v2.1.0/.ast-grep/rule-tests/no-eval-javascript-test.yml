@@ -1,0 +1,11 @@
+id: no-eval-javascript
+valid:
+  - |
+    const value = JSON.parse(input)
+  - |
+    function evaluate(input) { return input.trim() }
+invalid:
+  - |
+    const value = eval(input)
+  - |
+    eval("1 + 1")

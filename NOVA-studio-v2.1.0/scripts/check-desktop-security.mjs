@@ -63,6 +63,18 @@ const mcpStdio = readFileSync(
   new URL("../src-tauri/src/mcp_stdio.rs", import.meta.url),
   "utf8",
 );
+const secureStorage = readFileSync(
+  new URL("../src/lib/secure-storage.ts", import.meta.url),
+  "utf8",
+);
+const mcpSecretStorage = readFileSync(
+  new URL("../src/store/utils/mcp-secret-storage.ts", import.meta.url),
+  "utf8",
+);
+const secureSecrets = readFileSync(
+  new URL("../src-tauri/src/secure_secrets.rs", import.meta.url),
+  "utf8",
+);
 const localAgentBridge = readFileSync(
   new URL("../src-tauri/src/local_agent_bridge.rs", import.meta.url),
   "utf8",
@@ -593,11 +605,69 @@ if (permissions.includes('"$HOME/**"')) {
   failures.push("Desktop capabilities must not grant recursive $HOME access.");
 }
 
+if (
+  capabilities.permissions.some(
+    (permission) =>
+      typeof permission === "string" && permission.startsWith("keyring:"),
+  )
+) {
+  failures.push("The frontend must not receive direct OS Keychain plugin permissions.");
+}
+if (
+  tauriLib.includes("tauri_plugin_keyring::init()") ||
+  secureStorage.includes("plugin:keyring") ||
+  mcpSecretStorage.includes("plugin:keyring")
+) {
+  failures.push("OS Keychain access must go through NOVA-scoped Rust commands.");
+}
+if (
+  !secureSecrets.includes('const KEYRING_SERVICE: &str = "ai.nova.studio"') ||
+  !secureSecrets.includes('"nova.api.active"') ||
+  !secureSecrets.includes('"nova.api.profile."') ||
+  !secureSecrets.includes('"nova.mcp.server."')
+) {
+  failures.push("NOVA Keychain commands must restrict service and account namespaces.");
+}
+
 const csp = tauriConfig.app?.security?.csp ?? "";
 if (!csp.includes("proxy-http:") || !csp.includes("proxy-https:")) {
   failures.push(
     "Tauri CSP must use explicit proxy-http and proxy-https schemes.",
   );
+}
+
+const cspDirectives = Object.fromEntries(
+  csp.split(";").map((directive) => {
+    const [name, ...sources] = directive.trim().split(/\s+/);
+    return [name, sources.join(" ")];
+  }),
+);
+if (cspDirectives["script-src"]?.includes("'unsafe-eval'")) {
+  failures.push("Production Tauri CSP must not enable unsafe-eval.");
+}
+if (tauriConfig.app?.security?.devCsp?.includes("'unsafe-eval'")) {
+  failures.push("Development Tauri CSP must not enable unsafe-eval.");
+}
+if (tauriConfig.app?.security?.freezePrototype !== true) {
+  failures.push("Desktop WebViews must freeze Object.prototype before application code runs.");
+}
+const frameSrc = cspDirectives["frame-src"] ?? "";
+if (
+  !frameSrc.includes("https://*.codesandbox.io") ||
+  /(?:^|\s)https:(?:\s|$)/.test(frameSrc)
+) {
+  failures.push(
+    "Production Tauri frames must be restricted to the Sandpack Codesandbox origin family and local previews.",
+  );
+}
+for (const [directive, expected] of [
+  ["object-src", "'none'"],
+  ["base-uri", "'self'"],
+  ["form-action", "'self'"],
+]) {
+  if (cspDirectives[directive] !== expected) {
+    failures.push("Production Tauri CSP must include " + directive + " " + expected + ".");
+  }
 }
 
 const mobileHandler = tauriLib.match(

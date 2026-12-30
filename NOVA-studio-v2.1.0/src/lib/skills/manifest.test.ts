@@ -2,7 +2,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { parseSkillMd } from "./parser";
 import type { SkillManifest } from "./types";
-import { resolvePublicSkillUrl } from "./manifest";
+import {
+  downloadManifestSkillFiles,
+  resolvePublicSkillUrl,
+} from "./manifest";
 import { FORCED_SKILLS_MAX_BYTES } from "./registry";
 import bundledDesignSkills from "virtual:bundled-design-skills";
 
@@ -25,6 +28,53 @@ function readPublic(path: string): string {
 function readManifest(): SkillManifest {
   return JSON.parse(readPublic("manifest.json")) as SkillManifest;
 }
+
+describe("manifest skill downloads", () => {
+  const fixture = {
+    id: "fixture",
+    name: "fixture",
+    description: "fixture",
+    version: "1",
+    entry: "fixture/SKILL.md",
+    files: ["fixture/SKILL.md", "fixture/__proto__"],
+  };
+
+  it("downloads desktop files sequentially and keeps special property names as data", async () => {
+    let active = 0;
+    let maximumActive = 0;
+    const downloaded = await downloadManifestSkillFiles(
+      fixture,
+      "desktop",
+      async () => {
+        active += 1;
+        maximumActive = Math.max(maximumActive, active);
+        await Promise.resolve();
+        active -= 1;
+        return new Response("file contents", { status: 200 });
+      },
+    );
+
+    expect(maximumActive).toBe(1);
+    expect(Object.hasOwn(downloaded, "__proto__")).toBe(true);
+    expect(downloaded["__proto__"]).toBe("file contents");
+    expect(Object.getPrototypeOf(downloaded)).toBe(Object.prototype);
+  });
+
+  it("downloads only the entry file for the web platform", async () => {
+    const requested: string[] = [];
+    const downloaded = await downloadManifestSkillFiles(
+      fixture,
+      "web",
+      async (input) => {
+        requested.push(String(input));
+        return new Response("# Skill", { status: 200 });
+      },
+    );
+
+    expect(requested).toHaveLength(1);
+    expect(Object.keys(downloaded)).toEqual(["SKILL.md"]);
+  });
+});
 
 describe("public skills manifest", () => {
   it("bundles the current trusted Design manuals from the shipped source", () => {
@@ -51,6 +101,9 @@ describe("public skills manifest", () => {
       expect(parsed.version).toBe(skill.version);
       expect(parsed["allowed-tools"] ?? []).toEqual(skill.allowedTools ?? []);
       expect(parsed.tags ?? []).toEqual(skill.tags ?? []);
+      expect(parsed.license).toBe(skill.license);
+      expect(parsed.compatibility).toBe(skill.compatibility);
+      expect(parsed.metadata).toEqual(skill.metadata);
     }
   });
 

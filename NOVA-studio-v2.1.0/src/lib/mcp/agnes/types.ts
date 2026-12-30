@@ -5,7 +5,7 @@ import { TOOL_POLICY_VERSION } from "../../ai/tool-policy-version";
 // imported server cannot collide with this managed identity.
 export const AGNES_MCP_SERVER_ID = "managed:agnes";
 export const AGNES_MCP_SERVER_NAME = "Agnes AI";
-export const AGNES_MCP_DEFINITION_VERSION = 1;
+export const AGNES_MCP_DEFINITION_VERSION = 2;
 
 export const AGNES_IMAGE_MODEL = "agnes-image-2.1-flash";
 export const AGNES_VIDEO_MODEL = "agnes-video-2.5-flash";

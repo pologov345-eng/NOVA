@@ -23,6 +23,9 @@ const PRIVATE_FILE_NAMES = new Set([
   "id_rsa",
   "id_dsa",
   "id_ed25519",
+  // Android SDK paths and signing credentials are machine-local.
+  "local.properties",
+  "key.properties",
 ]);
 const PRIVATE_EXTENSIONS = [
   ".pem",

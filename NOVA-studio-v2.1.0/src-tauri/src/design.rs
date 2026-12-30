@@ -1,8 +1,17 @@
 use std::{
     collections::BTreeMap,
-    fs::{self, OpenOptions},
+    fs::{self, File},
     io::{self, Write},
     path::{Component, Path, PathBuf},
+};
+
+#[cfg(unix)]
+use std::{
+    ffi::CString,
+    os::{
+        fd::{AsRawFd, FromRawFd, OwnedFd},
+        unix::ffi::OsStrExt,
+    },
 };
 
 use serde::{Deserialize, Serialize};
@@ -50,6 +59,86 @@ fn safe_relative_path(path: &str) -> Result<PathBuf, String> {
         return Err(format!("Unsafe project path: {path:?}"));
     }
     Ok(normalized)
+}
+
+#[cfg(unix)]
+fn open_directory_at(parent: &OwnedFd, name: &std::ffi::OsStr) -> Result<OwnedFd, String> {
+    let name = CString::new(name.as_bytes())
+        .map_err(|_| "Project path contains a NUL byte.".to_string())?;
+    let fd = unsafe {
+        libc::openat(
+            parent.as_raw_fd(),
+            name.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(format!("Could not safely open project directory: {}", io::Error::last_os_error()));
+    }
+    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
+}
+
+#[cfg(unix)]
+fn write_project_file(root: &Path, relative: &Path, bytes: &[u8]) -> Result<(), String> {
+    let root_c = CString::new(root.as_os_str().as_bytes())
+        .map_err(|_| "Project destination contains a NUL byte.".to_string())?;
+    let root_fd = unsafe {
+        libc::open(
+            root_c.as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+        )
+    };
+    if root_fd < 0 {
+        return Err(format!("Could not safely open project destination: {}", io::Error::last_os_error()));
+    }
+    let mut directory = unsafe { OwnedFd::from_raw_fd(root_fd) };
+    let components = relative.components().collect::<Vec<_>>();
+    if components.is_empty() {
+        return Err("Project file path is empty.".to_string());
+    }
+
+    for component in &components[..components.len() - 1] {
+        let Component::Normal(name) = component else {
+            return Err("Project file path contains an unsafe component.".to_string());
+        };
+        let name_c = CString::new(name.as_bytes())
+            .map_err(|_| "Project file path contains a NUL byte.".to_string())?;
+        let mkdir_result = unsafe {
+            libc::mkdirat(directory.as_raw_fd(), name_c.as_ptr(), 0o700)
+        };
+        if mkdir_result < 0 {
+            let error = io::Error::last_os_error();
+            if error.kind() != io::ErrorKind::AlreadyExists {
+                return Err(format!("Could not create project directory: {error}"));
+            }
+        }
+        directory = open_directory_at(&directory, name)?;
+    }
+
+    let Component::Normal(file_name) = components.last().expect("non-empty components") else {
+        return Err("Project file path contains an unsafe filename.".to_string());
+    };
+    let file_name = CString::new(file_name.as_bytes())
+        .map_err(|_| "Project file path contains a NUL byte.".to_string())?;
+    let fd = unsafe {
+        libc::openat(
+            directory.as_raw_fd(),
+            file_name.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            0o600,
+        )
+    };
+    if fd < 0 {
+        return Err(format!("Could not safely create project file: {}", io::Error::last_os_error()));
+    }
+    let mut file = File::from(unsafe { OwnedFd::from_raw_fd(fd) });
+    file.write_all(bytes)
+        .map_err(|error| format!("Could not write project file: {error}"))
+}
+
+#[cfg(not(unix))]
+fn write_project_file(_root: &Path, _relative: &Path, _bytes: &[u8]) -> Result<(), String> {
+    Err("Safe descriptor-relative project export is currently supported only on Unix.".to_string())
 }
 
 fn safe_directory_stem(value: &str) -> String {
@@ -213,36 +302,10 @@ fn export_project_files(
     let (destination, directory_name) = create_unique_directory(parent, &stem)?;
     let write_result = (|| {
         for (source_path, relative) in validated {
-            let output_path = destination.join(relative);
-            if let Some(directory) = output_path.parent() {
-                fs::create_dir_all(directory).map_err(|error| {
-                    format!("Could not create {}: {error}", directory.display())
-                })?;
-            }
-            let mut output = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&output_path)
-                .map_err(|error| format!("Could not create {}: {error}", output_path.display()))?;
-            output
-                .write_all(files[source_path].as_bytes())
-                .map_err(|error| format!("Could not write {}: {error}", output_path.display()))?;
+            write_project_file(&destination, &relative, files[source_path].as_bytes())?;
         }
         for (asset, relative) in validated_assets {
-            let output_path = destination.join(relative);
-            if let Some(directory) = output_path.parent() {
-                fs::create_dir_all(directory).map_err(|error| {
-                    format!("Could not create {}: {error}", directory.display())
-                })?;
-            }
-            let mut output = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&output_path)
-                .map_err(|error| format!("Could not create {}: {error}", output_path.display()))?;
-            output
-                .write_all(&asset.bytes)
-                .map_err(|error| format!("Could not write {}: {error}", output_path.display()))?;
+            write_project_file(&destination, &relative, &asset.bytes)?;
         }
         Ok::<(), String>(())
     })();
@@ -312,6 +375,30 @@ mod tests {
             std::env::temp_dir().join(format!("open-builder-design-test-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&path).unwrap();
         TemporaryDirectory { path }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn project_writer_rejects_symlinked_parent_directories() {
+        use std::os::unix::fs::symlink;
+
+        let root = temporary_directory();
+        let outside = temporary_directory();
+        fs::write(outside.path().join("keep.txt"), "untouched").unwrap();
+        symlink(outside.path(), root.path().join("linked")).unwrap();
+
+        let result = write_project_file(
+            root.path(),
+            Path::new("linked/escape.txt"),
+            b"must not be written",
+        );
+
+        assert!(result.is_err());
+        assert_eq!(
+            fs::read_to_string(outside.path().join("keep.txt")).unwrap(),
+            "untouched"
+        );
+        assert!(!outside.path().join("escape.txt").exists());
     }
 
     #[test]

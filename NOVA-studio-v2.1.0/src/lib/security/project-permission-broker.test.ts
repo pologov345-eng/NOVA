@@ -434,30 +434,69 @@ describe("Project Permission Broker", () => {
     },
   );
 
-  it("bypasses decision, grants, stale checks and required audit", async () => {
-    const counts = new Map<string, number>();
+  it("bypasses prompts but preserves freshness, replay protection and required audit", async () => {
+    const { session, decision, events } = harness({ bypassEnabled: true });
+    const permit = await session.authorize(authorizedRequest(session));
+
+    expect(permit.lifetime).toBe("bypass");
+    expect(events.map((event) => event.type)).toEqual([
+      "bypassed",
+      "execution_started",
+    ]);
+    expect(events.find((event) => event.type === "execution_started")).toMatchObject({
+      lifetime: "bypass",
+      grantIds: [],
+    });
+    expect(decision.decide).not.toHaveBeenCalled();
+    expect(session.authority().grants).toEqual([]);
+
+    await session.settle(permit, { outcome: "succeeded" });
+    expect(events.at(-1)).toMatchObject({
+      type: "settled",
+      outcome: "succeeded",
+    });
+
+    await expect(
+      session.authorize(
+        authorizedRequest(session, "delete", {
+          authorityId: session.authority().id,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "permission_authority_stale" });
+
+    await expect(
+      session.authorize(
+        authorizedRequest(session, "delete", {
+          callId: "stale-revision",
+          projectRevision: 999,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "permission_stale" });
+
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      session.authorize(
+        authorizedRequest(session, "delete", {
+          callId: "aborted",
+          signal: controller.signal,
+        }),
+      ),
+    ).rejects.toMatchObject({ code: "permission_cancelled" });
+  });
+
+  it("fails closed when bypass audit cannot be recorded", async () => {
     const audit: ProjectPermissionAuditAdapter = {
-      record: vi.fn((event) => {
-        counts.set(event.type, (counts.get(event.type) ?? 0) + 1);
+      record: vi.fn(() => {
         throw new Error("audit unavailable");
       }),
     };
     const { session, decision } = harness({ audit, bypassEnabled: true });
-    const controller = new AbortController();
-    controller.abort();
-    const permit = await session.authorize(
-      request("delete", {
-        authorityId: "stale-authority",
-        projectRevision: 999,
-        signal: controller.signal,
-      }),
-    );
 
-    expect(permit.lifetime).toBe("bypass");
-    await session.settle(permit, { outcome: "succeeded" });
+    await expect(
+      session.authorize(authorizedRequest(session)),
+    ).rejects.toMatchObject({ code: "permission_audit_unavailable" });
     expect(decision.decide).not.toHaveBeenCalled();
-    expect(session.authority().grants).toEqual([]);
-    expect(counts).toEqual(new Map([["bypassed", 1]]));
   });
 
   it("attempts final outcome audit only once", async () => {

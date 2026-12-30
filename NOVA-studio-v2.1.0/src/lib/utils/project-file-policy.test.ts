@@ -47,6 +47,38 @@ describe("project file consumer policies", () => {
     expect(isSensitiveProjectPath(".env.example")).toBe(false);
   });
 
+  it("never exposes Android machine configuration or signing properties", () => {
+    const androidFiles = {
+      "settings.gradle.kts": "rootProject.name = \"Demo\"",
+      "local.properties": "sdk.dir=/Users/example/Library/Android/sdk",
+      "app/local.properties": "sdk.dir=/private/android/sdk",
+      "key.properties": "storePassword=signing-secret-sentinel",
+      "app/key.properties": "keyPassword=key-secret-sentinel",
+      "keystore/release.jks": "binary-keystore-placeholder",
+    };
+
+    for (const path of [
+      "local.properties",
+      "app/local.properties",
+      "key.properties",
+      "app/key.properties",
+      "keystore/release.jks",
+    ]) {
+      expect(isSensitiveProjectPath(path)).toBe(true);
+    }
+
+    expect(projectFilesForModel(androidFiles)).toEqual({
+      "settings.gradle.kts": "rootProject.name = \"Demo\"",
+    });
+    expect(projectFilesForPreview(androidFiles)).toEqual({
+      "settings.gradle.kts": "rootProject.name = \"Demo\"",
+    });
+    expect(pickSensitiveProjectFiles(androidFiles)).toMatchObject({
+      "local.properties": androidFiles["local.properties"],
+      "key.properties": androidFiles["key.properties"],
+    });
+  });
+
   it("redacts static credentials and service-account keys in ordinary files", () => {
     const sentinels = [
       "client-secret-sentinel-93f2",

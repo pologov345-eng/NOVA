@@ -107,7 +107,7 @@ export function PreviewAnnotation({
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 });
   const [tool, setTool] = useState<AnnotationTool>("arrow");
   const [style, setStyle] = useState<AnnotationStyle>({
-    color: "#ef4444",
+    color: "#737373",
     width: 3,
   });
   const [history, setHistory] = useState(createAnnotationHistory);

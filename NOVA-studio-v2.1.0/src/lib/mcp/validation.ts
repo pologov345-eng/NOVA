@@ -94,6 +94,18 @@ function validateUrl(
   }
 }
 
+export function hasCimdDotSegment(value: string): boolean {
+  const rawPath = value.match(/^https:\/\/[^/?#]*(\/[^?#]*)?/i)?.[1] ?? "";
+  return rawPath.split("/").some((segment) => {
+    try {
+      const decoded = decodeURIComponent(segment);
+      return decoded === "." || decoded === "..";
+    } catch {
+      return true;
+    }
+  });
+}
+
 export function isLoopbackMcpHost(hostname: string): boolean {
   const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   return (
@@ -139,6 +151,24 @@ function validateSecureOptionalUrl(
     errors,
     platform,
   );
+}
+
+function validateHttpsOptionalUrl(
+  raw: string | undefined,
+  path: string,
+  errors: McpValidationIssue[],
+): void {
+  if (raw === undefined) return;
+  const parsed = validateUrl(raw, path, errors);
+  if (parsed && parsed.protocol !== "https:") {
+    errors.push(
+      issue(
+        path,
+        "insecure_transport",
+        "OAuth authorization-server URLs must use HTTPS; loopback HTTP is allowed only for redirect URIs.",
+      ),
+    );
+  }
 }
 
 function requireHttpsForCredentials(
@@ -436,11 +466,10 @@ export function validateMcpServerConfig(
         ),
       );
     }
-    validateSecureOptionalUrl(
+    validateHttpsOptionalUrl(
       oauth.issuer,
       "oauth.issuer",
       errors,
-      options.platform,
     );
     if (oauth.type === "authorization-code") {
       if (oauth.clientRegistration === "cimd") {
@@ -449,23 +478,42 @@ export function validateMcpServerConfig(
           "oauth.clientMetadataUrl",
           errors,
         );
-        const isLoopback = metadataUrl
-          ? isLoopbackMcpHost(metadataUrl.hostname)
-          : false;
-        if (
-          metadataUrl &&
-          metadataUrl.protocol !== "https:" &&
-          !(
-            metadataUrl.protocol === "http:" &&
-            isLoopback &&
-            (options.platform === undefined || options.platform === "desktop")
-          )
-        ) {
+        if (metadataUrl && metadataUrl.protocol !== "https:") {
           errors.push(
             issue(
               "oauth.clientMetadataUrl",
               "invalid_protocol",
-              "CIMD metadata must use HTTPS; HTTP is allowed only for desktop loopback hosts.",
+              "CIMD metadata documents must use HTTPS.",
+            ),
+          );
+        }
+        if (metadataUrl && metadataUrl.pathname === "/") {
+          errors.push(
+            issue(
+              "oauth.clientMetadataUrl",
+              "invalid_path",
+              "CIMD metadata URLs must include a non-root path.",
+            ),
+          );
+        }
+        if (
+          metadataUrl &&
+          hasCimdDotSegment(oauth.clientMetadataUrl ?? "")
+        ) {
+          errors.push(
+            issue(
+              "oauth.clientMetadataUrl",
+              "invalid_path",
+              "CIMD metadata URLs must not contain dot path segments.",
+            ),
+          );
+        }
+        if (metadataUrl?.hash) {
+          errors.push(
+            issue(
+              "oauth.clientMetadataUrl",
+              "invalid_fragment",
+              "CIMD metadata URLs must not include a fragment.",
             ),
           );
         }
@@ -493,11 +541,10 @@ export function validateMcpServerConfig(
         errors,
         options.platform,
       );
-      validateSecureOptionalUrl(
+      validateHttpsOptionalUrl(
         oauth.registeredClient?.issuer,
         "oauth.registeredClient.issuer",
         errors,
-        options.platform,
       );
       if (
         oauth.pendingAuthorization &&

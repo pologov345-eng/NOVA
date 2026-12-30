@@ -226,6 +226,8 @@ class FakeBackend implements GenerationBackend {
 
   setReadOnlyMode(_readOnly: boolean): void {}
 
+  setReadOnlyPolicyLock(_locked: boolean): void {}
+
   setExecutionMode(mode: ExecutionMode): void {
     this.mode = mode;
   }
@@ -563,6 +565,80 @@ describe("useGenerator retry Design policy", () => {
     expect(calls).toBe(1);
     expect(hook.result.current.isGenerating).toBe(false);
   });
+
+  it.each(["retry", "continueTask"] as const)(
+    "appends %s provider routing history to the original user request",
+    async (operation) => {
+      const conversationId = useConversationStore.getState().createConversation();
+      useSettingsStore.setState((state) => ({
+        ai: {
+          ...state.ai,
+          modelSelectionMode: "manual",
+        },
+      }));
+      const previousHistory = [
+        {
+          operation: "generate" as const,
+          providerName: "OpenAI",
+          model: "test-model",
+          method: "manual" as const,
+          selectionReason: "manual" as const,
+          excludedProviders: [],
+          recordedAt: 1_000,
+        },
+      ];
+      useConversationStore.getState().setMessages([
+        {
+          role: "user",
+          content: "Build the project",
+          metadata: { providerRouteHistory: previousHistory },
+        },
+        ...(operation === "retry"
+          ? [
+              {
+                role: "assistant" as const,
+                content: "Temporary provider error",
+                isError: true,
+                errorRetryable: true,
+              },
+            ]
+          : []),
+      ]);
+      const hook = renderGenerator();
+
+      await act(async () => {
+        if (operation === "retry") {
+          await hook.result.current.retry();
+        } else {
+          await hook.result.current.continueTask();
+        }
+      });
+
+      const originalRequest = useConversationStore
+        .getState()
+        .conversations[conversationId].messages.find(
+          (message) => message.role === "user" && message.content === "Build the project",
+        );
+      expect(originalRequest?.metadata?.providerRouteHistory).toHaveLength(2);
+      expect(
+        originalRequest?.metadata?.providerRouteHistory?.map((entry) => entry.operation),
+      ).toEqual(["generate", operation === "retry" ? "retry" : "continue"]);
+      expect(originalRequest?.metadata?.providerRouteHistory?.[1]).toMatchObject({
+        providerName: expect.any(String),
+        model: "test-model",
+        method: "manual",
+        selectionReason: "manual",
+      });
+      expect(
+        originalRequest?.metadata?.providerRouteHistory?.[1].providerName,
+      ).not.toBe("");
+      expect(
+        useConversationStore.getState().conversations[conversationId].messages.filter(
+          (message) => message.role === "user",
+        ),
+      ).toHaveLength(1);
+    },
+  );
 
   it("rebuilds Design retry policy from current files and persisted migrate mode", async () => {
     const conversationId = useConversationStore.getState().createConversation();

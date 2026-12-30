@@ -29,6 +29,7 @@ function render(ui: ReactNode) {
 
 let sandpackProviderError: Error | null = null;
 const projectFilesForSandpackMock = vi.hoisted(() => vi.fn());
+const sandpackInitModeFixture = vi.hoisted(() => ({ value: "lazy" as string }));
 const getProjectAssetBlobMock = vi.hoisted(() => vi.fn());
 const canvasPreviewFixture = vi.hoisted(() => ({
   retry: vi.fn(),
@@ -101,12 +102,24 @@ vi.mock("@codesandbox/sandpack-react", async (importOriginal) => ({
   SANDBOX_TEMPLATES: (
     await importOriginal<typeof import("@codesandbox/sandpack-react")>()
   ).SANDBOX_TEMPLATES,
+  useSandpack: () => ({
+    sandpack: {
+      status: "running",
+      initMode: sandpackInitModeFixture.value,
+      environment: "node",
+      clients: {},
+      error: null,
+    },
+  }),
   SandpackProvider: ({
     children,
     files,
+    options,
   }: PropsWithChildren<{
     files: Record<string, { code: string }>;
+    options?: { initMode?: string };
   }>) => {
+    sandpackInitModeFixture.value = options?.initMode ?? "lazy";
     if (sandpackProviderError) throw sandpackProviderError;
     bridgeProjectionFixture.files = files;
     return <>{children}</>;
@@ -360,6 +373,7 @@ const automaticEvidence = (requestId: string) =>
 
 describe("CodeViewer preview scale", () => {
   beforeEach(() => {
+    sandpackInitModeFixture.value = "lazy";
     useSettingsStore.setState((state) => ({
       system: { ...state.system, autoQaEnabled: true },
     }));
@@ -476,6 +490,7 @@ describe("CodeViewer preview scale", () => {
       files: { "index.html": "<h1>Single</h1>" },
     };
     const { rerender } = render(<CodeViewer {...props} />);
+    expect(sandpackInitModeFixture.value).toBe("immediate");
     expect(screen.getByTestId("workspace-kind")).toHaveTextContent("preview");
     expect(screen.queryByTestId("design-canvas")).toBeNull();
     const single = JSON.parse(canvasBlueprint);

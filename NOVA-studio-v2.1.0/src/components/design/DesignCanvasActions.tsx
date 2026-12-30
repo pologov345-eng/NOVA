@@ -2,6 +2,7 @@ import {
   FolderOutput,
   MoreHorizontal,
   Palette,
+  ScanEye,
   ScanSearch,
   Shapes,
 } from "lucide-react";
@@ -16,6 +17,7 @@ import {
 import { PreviewDeviceSelector } from "../code-viewer/ViewToolbar";
 import { useT } from "../../i18n";
 import type { PreviewView } from "../../types";
+import type { PreviewCaptureScope } from "../../lib/design/preview-runtime";
 
 export function DesignCanvasActions({
   device,
@@ -24,6 +26,8 @@ export function DesignCanvasActions({
   onTokens,
   onReview,
   onExport,
+  onAnnotate,
+  annotationUnavailableReason,
   busy,
 }: {
   device: PreviewView;
@@ -32,6 +36,8 @@ export function DesignCanvasActions({
   onTokens: () => void;
   onReview?: () => void;
   onExport?: () => void;
+  onAnnotate?: (scope: PreviewCaptureScope) => void;
+  annotationUnavailableReason?: string;
   busy: boolean;
 }) {
   const t = useT();
@@ -82,8 +88,59 @@ export function DesignCanvasActions({
               {item.label}
             </DropdownMenuItem>
           ))}
+          {onAnnotate && (
+            <>
+              <DropdownMenuItem
+                disabled={busy || Boolean(annotationUnavailableReason)}
+                onSelect={() => onAnnotate("viewport")}
+              >
+                <ScanEye size={16} /> {t.annotation.viewport}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                disabled={busy || Boolean(annotationUnavailableReason)}
+                onSelect={() => onAnnotate("full-page")}
+              >
+                <ScanEye size={16} /> {t.annotation.fullPage}
+              </DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
+      {onAnnotate && (
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  className="hidden xl:inline-flex gap-2 px-2.5"
+                  size="sm"
+                  variant="outline"
+                  aria-label={t.annotation.title}
+                  disabled={busy || Boolean(annotationUnavailableReason)}
+                >
+                  <ScanEye size={16} />
+                  <span>{t.annotation.title}</span>
+                </Button>
+              </DropdownMenuTrigger>
+            </TooltipTrigger>
+            <TooltipContent>{annotationUnavailableReason || t.annotation.title}</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem
+              disabled={busy || Boolean(annotationUnavailableReason)}
+              onSelect={() => onAnnotate("viewport")}
+            >
+              <ScanEye size={15} /> {t.annotation.viewport}
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              disabled={busy || Boolean(annotationUnavailableReason)}
+              onSelect={() => onAnnotate("full-page")}
+            >
+              <ScanEye size={15} /> {t.annotation.fullPage}
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
       <PreviewDeviceSelector value={device} onChange={onDevice} />
     </>
   );

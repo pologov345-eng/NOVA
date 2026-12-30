@@ -22,33 +22,35 @@ xcode-select -p >/dev/null 2>&1 || fail "Не найдены Xcode Command Line 
 # NOVA требует Node 24 (package.json: >=24 <26). Если активен Node 26,
 # автоматически устанавливаем из официального дистрибутива в домашнюю папку,
 # не трогая системный Node и не требуя Homebrew/sudo.
-command -v node >/dev/null 2>&1 || fail "Node.js не найден. Установите Node.js 24.x или 25.x не подходит."
-NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])')"
+if command -v node >/dev/null 2>&1; then
+  NODE_MAJOR="$(node -p 'Number(process.versions.node.split(".")[0])')"
+else
+  NODE_MAJOR="0"
+fi
 if [[ "$NODE_MAJOR" -ne 24 ]]; then
-  printf "Обнаружен Node %s; NOVA требует Node 24.x. Подготавливаю отдельный Node 24 для NOVA...\\n" "$(node --version)"
+  printf "Подготавливаю отдельный Node.js 24 для NOVA...\\n"
   if command -v nvm >/dev/null 2>&1; then
     nvm install 24
     nvm use 24
   else
     command -v curl >/dev/null 2>&1 || fail "Не найден curl для загрузки Node.js 24."
     command -v tar >/dev/null 2>&1 || fail "Не найдена утилита tar."
-    DIST_INDEX="$(mktemp)"
-    trap 'rm -f "$DIST_INDEX"' EXIT
-    curl -fsSL https://nodejs.org/dist/index.json -o "$DIST_INDEX" || fail "Не удалось получить список версий Node.js с nodejs.org."
-    NODE_VERSION="$(node -e 'const fs=require("fs"); const a=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); const x=a.find(v=>v.version.startsWith("v24.") && !v.version.includes("-")); if(!x) process.exit(2); process.stdout.write(x.version)' "$DIST_INDEX")" || fail "Не удалось определить последнюю стабильную версию Node.js 24."
     case "$ARCH" in
       arm64) NODE_ARCH="arm64" ;;
       x86_64) NODE_ARCH="x64" ;;
       *) fail "Неизвестная архитектура Mac: $ARCH" ;;
     esac
+    NODE_TARBALL="$(curl -fsSL https://nodejs.org/dist/latest-v24.x/SHASUMS256.txt | awk -v arch="$NODE_ARCH" '$2 ~ ("^node-v24\\..*-darwin-" arch "\\.tar\\.gz$") {print $2; exit}')"
+    [[ -n "$NODE_TARBALL" ]] || fail "Не удалось определить официальный дистрибутив Node.js 24 для $NODE_ARCH."
+    NODE_VERSION="${NODE_TARBALL#node-}"
+    NODE_VERSION="${NODE_VERSION%-darwin-*}"
     NODE_HOME="$HOME/.local/share/nova/node-$NODE_VERSION"
     if [[ ! -x "$NODE_HOME/bin/node" ]]; then
       mkdir -p "$HOME/.local/share/nova"
-      NODE_TARBALL="node-$NODE_VERSION-darwin-$NODE_ARCH"
       TMP_DIR="$(mktemp -d)"
-      curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/$NODE_TARBALL.tar.gz" -o "$TMP_DIR/node.tar.gz" || fail "Не удалось скачать Node.js $NODE_VERSION."
+      curl -fsSL "https://nodejs.org/dist/$NODE_VERSION/$NODE_TARBALL" -o "$TMP_DIR/node.tar.gz" || fail "Не удалось скачать Node.js $NODE_VERSION."
       tar -xzf "$TMP_DIR/node.tar.gz" -C "$TMP_DIR" || fail "Не удалось распаковать Node.js."
-      mv "$TMP_DIR/$NODE_TARBALL" "$NODE_HOME"
+      mv "$TMP_DIR/${NODE_TARBALL%.tar.gz}" "$NODE_HOME"
       rm -rf "$TMP_DIR"
     fi
     export PATH="$NODE_HOME/bin:$PATH"

@@ -84,7 +84,7 @@ export function getProviderModel(config: ProviderConfig): LanguageModel {
       const provider = createOpenAICompatible({
         name: getHostname(baseURL),
         baseURL,
-        apiKey,
+        ...(apiKey.trim() ? { apiKey } : {}),
         headers,
       });
       lm = provider(model);
