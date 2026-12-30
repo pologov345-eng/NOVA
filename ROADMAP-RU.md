@@ -76,3 +76,6 @@
 - [x] Единые capability requirements для initial run, Retry, Continue и failover: каждая агентная задача требует tools, изображения/PDF учитываются по MIME вложений.
 
 - [x] DeepInfra: подключён официальный `models?filter=with_meta&sort_by=maf` catalog; используются только `chat`, `vision`, `reasoning` tags и `context_length`. Цена за миллион токенов не подставляется в per-token схему без отдельной нормализации.
+
+
+- [x] OpenRouter budget preflight через официальный `GET /api/v1/key`: ручные запросы блокируются при `limit_remaining <= 0` или `effective_budget.remaining_usd <= 0`; автоматическая маршрутизация исключает исчерпанный OpenRouter и проверяет другие профили. Ошибка проверки не приравнивается к нулевому бюджету.

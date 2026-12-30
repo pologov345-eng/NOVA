@@ -2,6 +2,7 @@ import {
   API_PROVIDER_PRESETS,
   fetchModelList,
   fetchProviderModelCapabilities,
+  fetchOpenRouterKeyLimits,
   supportsModelCapabilityCatalog,
   inferModelTaskFromPrompt,
   isApiKeyOptional,
@@ -9,8 +10,15 @@ import {
   scoreModelForTask,
   supportsModelCatalog,
   isCloudflareWorkersAIBaseUrl,
+  isOpenRouterBaseUrl,
 } from "./provider-config";
-import type { ApiAuthMode, ApiModelMetadata, ApiType, ModelTask } from "./provider-config";
+import type {
+  ApiAuthMode,
+  ApiModelMetadata,
+  ApiType,
+  ModelTask,
+  OpenRouterKeyLimits,
+} from "./provider-config";
 
 export interface ProviderRouterProfile {
   id: string;
@@ -60,7 +68,8 @@ export type ProviderRouteExclusionReason =
   | "authentication"
   | "cooldown"
   | "catalogue_unavailable"
-  | "no_compatible_model";
+  | "no_compatible_model"
+  | "budget_exhausted";
 
 export interface ProviderRouteExclusion {
   providerName: string;
@@ -167,6 +176,70 @@ type FetchModelCapabilities = (
   apiKey: string,
   signal?: AbortSignal,
 ) => Promise<ApiModelMetadata[]>;
+
+type FetchOpenRouterKeyLimits = (
+  apiType: ApiType,
+  apiBaseUrl: string,
+  apiKey: string,
+  signal?: AbortSignal,
+) => Promise<OpenRouterKeyLimits>;
+
+type OpenRouterBudgetCheck =
+  | { status: "available" | "unknown" }
+  | { status: "exhausted"; message: string };
+
+async function checkOpenRouterBudget(
+  connection: ApiProviderConnection,
+  fetchLimits: FetchOpenRouterKeyLimits,
+  signal?: AbortSignal,
+): Promise<OpenRouterBudgetCheck> {
+  if (!isOpenRouterBaseUrl(connection.apiType, connection.apiBaseUrl)) {
+    return { status: "available" };
+  }
+
+  let limits: OpenRouterKeyLimits;
+  try {
+    limits = await fetchLimits(
+      connection.apiType,
+      connection.apiBaseUrl,
+      connection.apiKey,
+      signal,
+    );
+  } catch (error) {
+    if (signal?.aborted || (error instanceof Error && error.name === "AbortError")) {
+      throw error;
+    }
+    // The provider remains authoritative. A temporary failure to inspect the
+    // budget must not be misreported as an exhausted account/key.
+    return { status: "unknown" };
+  }
+
+  const exhaustedReasons: string[] = [];
+  if (typeof limits.limitRemaining === "number" && limits.limitRemaining <= 0) {
+    exhaustedReasons.push(
+      limits.limitReset
+        ? `лимит API-ключа исчерпан (сброс: ${limits.limitReset})`
+        : "лимит API-ключа исчерпан",
+    );
+  }
+  if (
+    typeof limits.effectiveBudget?.remainingUsd === "number" &&
+    limits.effectiveBudget.remainingUsd <= 0
+  ) {
+    exhaustedReasons.push(
+      limits.effectiveBudget.scope
+        ? `исчерпан действующий бюджет (${limits.effectiveBudget.scope})`
+        : "исчерпан действующий бюджет",
+    );
+  }
+
+  return exhaustedReasons.length > 0
+    ? {
+        status: "exhausted",
+        message: `OpenRouter сообщает: ${exhaustedReasons.join("; ")}. Проверь лимит ключа или дождись сброса бюджета перед новым запросом.`,
+      }
+    : { status: "available" };
+}
 
 export interface ProviderRouteRequirements {
   /** Input modalities that must be explicitly present in the provider catalogue. */
@@ -492,6 +565,7 @@ export async function selectProviderForTask(input: {
   signal?: AbortSignal;
   fetchModels?: FetchModels;
   fetchModelCapabilities?: FetchModelCapabilities;
+  fetchOpenRouterKeyLimits?: FetchOpenRouterKeyLimits;
   requirements?: ProviderRouteRequirements;
   resolveKiloOAuthAccessToken?: () => Promise<string>;
   now?: () => number;
@@ -518,6 +592,17 @@ export async function selectProviderForTask(input: {
       active,
       input.resolveKiloOAuthAccessToken,
     );
+    const budget = await checkOpenRouterBudget(
+      resolvedActive,
+      input.fetchOpenRouterKeyLimits ?? fetchOpenRouterKeyLimits,
+      signal,
+    );
+    if (budget.status === "exhausted") {
+      throw Object.assign(
+        new Error(budget.message),
+        { statusCode: 402, retryable: false, providerBudgetExceeded: true },
+      );
+    }
     return {
       connection: resolvedActive,
       model: active.model,
@@ -539,6 +624,7 @@ export async function selectProviderForTask(input: {
   }
 
   const fetchModels = input.fetchModels ?? fetchModelList;
+  const fetchKeyLimits = input.fetchOpenRouterKeyLimits ?? fetchOpenRouterKeyLimits;
   const now = input.now?.() ?? Date.now();
   const excludedByConnectionId = new Map<string, ProviderRouteExclusion>();
   const excludeProvider = (
@@ -612,6 +698,12 @@ export async function selectProviderForTask(input: {
           return null;
         }
         throw error;
+      }
+
+      const budget = await checkOpenRouterBudget(resolvedConnection, fetchKeyLimits, signal);
+      if (budget.status === "exhausted") {
+        excludeProvider(connection, "budget_exhausted");
+        return null;
       }
 
       let models: string[] = [];
@@ -718,13 +810,22 @@ export async function selectProviderForTask(input: {
         provider.reason === "no_compatible_model" ||
         provider.reason === "catalogue_unavailable",
       );
+    const budgetExhausted = excludedProviders.some(
+      (provider) => provider.reason === "budget_exhausted",
+    );
     throw Object.assign(
       new Error(
-        capabilityCheckUnavailable
-          ? "NOVA could not verify a connected model that supports the required input modality and tools. Refresh the provider model catalogue or choose a compatible model manually."
-          : "NOVA could not find an available connected provider with a usable model. Check the saved provider connections and retry.",
+        budgetExhausted
+          ? "Все подключённые OpenRouter-ключи исчерпали доступный лимит или действующий бюджет. Увеличь лимит, дождись сброса или подключи другого провайдера."
+          : capabilityCheckUnavailable
+            ? "NOVA could not verify a connected model that supports the required input modality and tools. Refresh the provider model catalogue or choose a compatible model manually."
+            : "NOVA could not find an available connected provider with a usable model. Check the saved provider connections and retry.",
       ),
-      { statusCode: 503, retryable: true },
+      {
+        statusCode: budgetExhausted ? 402 : 503,
+        retryable: !budgetExhausted,
+        ...(budgetExhausted ? { providerBudgetExceeded: true } : {}),
+      },
     );
   }
   return best

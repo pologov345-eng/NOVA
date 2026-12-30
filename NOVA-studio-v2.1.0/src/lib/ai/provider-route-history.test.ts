@@ -50,6 +50,21 @@ describe("provider route history", () => {
     expect(JSON.stringify(entry)).not.toContain("secret-endpoint");
   });
 
+  it("retains a budget-exhausted exclusion without storing provider credentials", () => {
+    const entry = createProviderRouteHistoryEntry(
+      route({
+        excludedProviders: [
+          { providerName: "OpenRouter", reason: "budget_exhausted" },
+        ],
+      }),
+      "generate",
+      20,
+    );
+    expect(entry.excludedProviders).toEqual([
+      { providerName: "OpenRouter", reason: "budget_exhausted" },
+    ]);
+  });
+
   it("normalizes the selection reason for older route producers", () => {
     const entry = createProviderRouteHistoryEntry(
       route({ selectionReason: undefined, method: "fallback" }),

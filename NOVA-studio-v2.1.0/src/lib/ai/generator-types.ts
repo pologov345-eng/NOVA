@@ -66,7 +66,8 @@ export type ProviderRouteHistoryExclusionReason =
   | "authentication"
   | "cooldown"
   | "catalogue_unavailable"
-  | "no_compatible_model";
+  | "no_compatible_model"
+  | "budget_exhausted";
 
 export interface ProviderRouteHistoryExclusion {
   providerName: string;

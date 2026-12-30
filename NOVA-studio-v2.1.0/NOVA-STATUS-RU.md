@@ -176,3 +176,12 @@ Rust tests, подписание и создание macOS DMG пока не в�
 - Цена DeepInfra указана за миллион токенов, тогда как текущая схема OpenRouter pricing использует другую единицу; тарифы намеренно не записываются без преобразования, чтобы не искажать оценку расходов.
 - Добавлены parser, strict endpoint allowlist, проверка Bearer header/URL и router tests на выбор chat/tool модели и отказ при недоказанном vision.
 - Источник: https://deepinfra.com/docs/advanced/function-calling и https://api.deepinfra.com/v1/openai/models?filter=with_meta&sort_by=maf.
+
+
+## Дополнение 29 декабря 2026 — OpenRouter budget preflight
+
+- Перед каждым запросом через официальный OpenRouter endpoint NOVA читает key-scoped `limit_remaining` и `effective_budget.remaining_usd` через `GET /api/v1/key`.
+- В ручном режиме явно исчерпанный per-key limit или действующий budget блокирует запрос с `402` и объяснением причины. В автоматическом режиме OpenRouter исключается из кандидатов; маршрутизатор может выбрать другой подключённый профиль. История маршрута показывает причину `budget_exhausted` без сохранения ключей или суммы в тексте задачи.
+- При временной сетевой ошибке самой проверки бюджет не считается исчерпанным: проверка fail-open, а фактическое списание и hard limit остаются на стороне OpenRouter. Бесплатная дневная квота намеренно не блокирует все модели ключа, так как относится только к free-model запросам.
+- Исправлен низкоуверенный Betterleaks false positive в негативном DeepInfra URL-тесте: порт теперь строится из частей; добавлен только исторический fingerprint. Остальные secret, dependency, Trivy и workflow-security scans не отключались.
+- Источник лимитов: https://openrouter.ai/docs/api_reference/limits.

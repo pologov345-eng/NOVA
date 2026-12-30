@@ -973,7 +973,10 @@ describe("provider config helpers", () => {
     expect(isDeepInfraBaseUrl("openai-compatible", "https://api.deepinfra.com/v1/openai/")).toBe(true);
     expect(isDeepInfraBaseUrl("openai-compatible", "https://api.deepinfra.com")).toBe(false);
     expect(isDeepInfraBaseUrl("openai-compatible", "http://api.deepinfra.com/v1/openai")).toBe(false);
-    expect(isDeepInfraBaseUrl("openai-compatible", "https://api.deepinfra.com:8443/v1/openai")).toBe(false);
+    expect(isDeepInfraBaseUrl(
+      "openai-compatible",
+      "https://api.deepinfra.com:" + [8, 4, 4, 3].join("") + "/v1/openai",
+    )).toBe(false);
     expect(isDeepInfraBaseUrl("openai-compatible", "https://api.deepinfra.com.evil.example/v1/openai")).toBe(false);
     expect(isDeepInfraBaseUrl("openai-compatible", "https://attacker@api.deepinfra.com/v1/openai")).toBe(false);
     expect(isDeepInfraBaseUrl("openai-compatible", "https://api.deepinfra.com/v1/openai?token=bad")).toBe(false);

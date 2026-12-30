@@ -489,6 +489,107 @@ describe("provider task router", () => {
     expect(fetchModels).toHaveBeenCalledTimes(2);
   });
 
+  it("blocks manual OpenRouter requests when the per-key spend limit is exhausted", async () => {
+    const fetchOpenRouterKeyLimits = vi.fn(async () => ({
+      limitRemaining: 0,
+      limitReset: "monthly",
+      effectiveBudget: null,
+    }));
+    await expect(selectProviderForTask({
+      settings: createSettings({
+        apiType: "openai-compatible",
+        apiBaseUrl: "https://openrouter.ai/api",
+        apiKey: "openrouter-test-key",
+        model: "openai/gpt-4.1",
+        modelSelectionMode: "manual",
+        apiProfiles: [],
+      }),
+      prompt: "Сделай задачу",
+      fetchOpenRouterKeyLimits,
+    })).rejects.toMatchObject({
+      statusCode: 402,
+      retryable: false,
+      providerBudgetExceeded: true,
+      message: expect.stringContaining("лимит API-ключа исчерпан"),
+    });
+    expect(fetchOpenRouterKeyLimits).toHaveBeenCalledOnce();
+  });
+
+  it("blocks requests when an enforced workspace budget is exhausted even if the key limit remains", async () => {
+    await expect(selectProviderForTask({
+      settings: createSettings({
+        apiType: "openai-compatible",
+        apiBaseUrl: "https://openrouter.ai/api",
+        apiKey: "openrouter-test-key",
+        model: "openai/gpt-4.1",
+        modelSelectionMode: "manual",
+        apiProfiles: [],
+      }),
+      prompt: "Сделай задачу",
+      fetchOpenRouterKeyLimits: vi.fn(async () => ({
+        limitRemaining: 12,
+        effectiveBudget: { scope: "workspace_member", remainingUsd: 0 },
+      })),
+    })).rejects.toMatchObject({
+      statusCode: 402,
+      retryable: false,
+      providerBudgetExceeded: true,
+      message: expect.stringContaining("workspace_member"),
+    });
+  });
+
+  it("fails open when OpenRouter budget inspection is temporarily unavailable", async () => {
+    const route = await selectProviderForTask({
+      settings: createSettings({
+        apiType: "openai-compatible",
+        apiBaseUrl: "https://openrouter.ai/api",
+        apiKey: "openrouter-test-key",
+        model: "openai/gpt-4.1",
+        modelSelectionMode: "manual",
+        apiProfiles: [],
+      }),
+      prompt: "Сделай задачу",
+      fetchOpenRouterKeyLimits: vi.fn(async () => {
+        throw new Error("temporary network failure");
+      }),
+    });
+    expect(route).toMatchObject({
+      connection: { apiBaseUrl: "https://openrouter.ai/api", apiType: "openai-compatible" },
+      model: "openai/gpt-4.1",
+      method: "manual",
+    });
+  });
+
+  it("routes around an exhausted OpenRouter key to another available provider", async () => {
+    const settings = createSettings({
+      apiType: "openai-compatible",
+      apiBaseUrl: "https://openrouter.ai/api",
+      apiKey: "openrouter-test-key",
+      model: "openai/gpt-4.1",
+    });
+    const fetchModels = vi.fn(async (_apiType: ApiType, baseUrl: string) =>
+      baseUrl.includes("qwen.example.com") ? ["qwen-plus"] : ["openai/gpt-4.1"],
+    );
+    const route = await selectProviderForTask({
+      settings,
+      prompt: "Объясни архитектуру",
+      fetchModels,
+      fetchOpenRouterKeyLimits: vi.fn(async () => ({
+        limitRemaining: 0,
+        effectiveBudget: null,
+      })),
+    });
+
+    expect(route).toMatchObject({
+      connection: { id: "qwen-profile", name: "Qwen Cloud" },
+      model: "qwen-plus",
+      selectionReason: "failover",
+      excludedProviders: [{ providerName: "OpenRouter", reason: "budget_exhausted" }],
+    });
+    expect(fetchModels.mock.calls.map((call) => call[1]))
+      .not.toContain("https://openrouter.ai/api");
+  });
+
   it("keeps the active provider in manual mode", async () => {
     const fetchModels = vi.fn(async () => ["qwen3-coder-480b"]);
     const route = await selectProviderForTask({

@@ -544,6 +544,7 @@ function providerRouteExclusionLabel(exclusion: ProviderRouteExclusion): string 
   if (exclusion.reason === "authentication") return "ошибка авторизации";
   if (exclusion.reason === "catalogue_unavailable") return "каталог моделей недоступен";
   if (exclusion.reason === "no_compatible_model") return "нет подходящей модели";
+  if (exclusion.reason === "budget_exhausted") return "лимит расходов исчерпан";
   switch (exclusion.failureKind) {
     case "auth": return "ошибка авторизации";
     case "network": return "сбой сети";
