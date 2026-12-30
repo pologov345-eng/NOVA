@@ -193,3 +193,11 @@ Rust tests, подписание и создание macOS DMG пока не в�
 - В `pnpm-workspace.yaml` добавлен точечный override только для minimatch 11.x до 11.0.25, фиксирующий 11.0.28. Старые minimatch major-линии не затрагиваются.
 - В frozen lockfile обновлены minimatch, `@isaacs/nonrecursive-glob-match` 1.1.13 и `brace-expansion` 5.1.6 с опубликованными integrity hashes; balanced-match 4.0.4 уже был зафиксирован.
 - Источники: https://github.com/isaacs/minimatch/security/advisories/GHSA-p9q2-3w37-w9wr и Chromium upstream pnpm lockfile, содержащий проверенные hashes для minimatch 11.0.28.
+
+
+## Дополнение 30 декабря 2026 — обновление Rust D-Bus crates
+
+- RustSec 29 декабря выявил три medium vulnerabilities в транзитивных зависимостях D-Bus: RUSTSEC-2026-0724 и RUSTSEC-2026-0740 в zbus 5.19.0, RUSTSEC-2026-0741 в zvariant 5.15.1.
+- В Cargo.lock обновлены zbus 5.19.2, zbus_macros 5.19.2, zvariant 5.15.2 и zvariant_utils 4.2.1 с официальными checksum из crates.io index. Операция не меняет major API и не затрагивает tauri/keyring manifest constraints.
+- RustSec также сообщает informational warnings для устаревших crate линий (glib, zbus_names, zvariant_derive, chrono, proc-macro-error) и yanked field-offset; они не являются тремя блокирующими vulnerability и требуют отдельного дерева обновления платформенных GTK зависимостей.
+- Источники: https://rustsec.org/advisories/RUSTSEC-2026-0724.html, https://rustsec.org/advisories/RUSTSEC-2026-0740.html, https://rustsec.org/advisories/RUSTSEC-2026-0741.html и upstream release PR https://github.com/z-galaxy/zbus/pull/2273.

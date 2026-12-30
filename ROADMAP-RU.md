@@ -82,3 +82,6 @@
 
 
 - [x] Закреплён исправленный minimatch 11.0.28 только для уязвимой ветки 11.x; старые major-линии не переводятся на 11.x. Обновлены integrity и транзитивные зависимости в pnpm lockfile.
+
+
+- [x] Закрыты RustSec medium-advisories для D-Bus: zbus 5.19.0 → 5.19.2, zvariant 5.15.1 → 5.15.2, zvariant_utils 4.2.0 → 4.2.1; zbus_macros обновлён до 5.19.2. API остаётся на zbus 5.x.
