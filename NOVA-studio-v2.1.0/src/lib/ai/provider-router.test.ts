@@ -1030,14 +1030,17 @@ describe("provider task router", () => {
         }),
     );
 
+    const fetchOpenRouterKeyLimits = vi.fn();
     const routePromise = selectProviderForTask({
       settings,
       prompt: "Сделай код компонента",
       fetchModels,
+      fetchOpenRouterKeyLimits,
       signal: controller.signal,
     });
     await Promise.resolve();
     expect(started).toBe(4);
+    expect(fetchOpenRouterKeyLimits).not.toHaveBeenCalled();
 
     controller.abort();
     await expect(routePromise).rejects.toMatchObject({ name: "AbortError" });

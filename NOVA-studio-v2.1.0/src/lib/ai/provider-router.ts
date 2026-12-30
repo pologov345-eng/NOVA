@@ -592,16 +592,18 @@ export async function selectProviderForTask(input: {
       active,
       input.resolveKiloOAuthAccessToken,
     );
-    const budget = await checkOpenRouterBudget(
-      resolvedActive,
-      input.fetchOpenRouterKeyLimits ?? fetchOpenRouterKeyLimits,
-      signal,
-    );
-    if (budget.status === "exhausted") {
-      throw Object.assign(
-        new Error(budget.message),
-        { statusCode: 402, retryable: false, providerBudgetExceeded: true },
+    if (isOpenRouterBaseUrl(resolvedActive.apiType, resolvedActive.apiBaseUrl)) {
+      const budget = await checkOpenRouterBudget(
+        resolvedActive,
+        input.fetchOpenRouterKeyLimits ?? fetchOpenRouterKeyLimits,
+        signal,
       );
+      if (budget.status === "exhausted") {
+        throw Object.assign(
+          new Error(budget.message),
+          { statusCode: 402, retryable: false, providerBudgetExceeded: true },
+        );
+      }
     }
     return {
       connection: resolvedActive,
@@ -700,10 +702,12 @@ export async function selectProviderForTask(input: {
         throw error;
       }
 
-      const budget = await checkOpenRouterBudget(resolvedConnection, fetchKeyLimits, signal);
-      if (budget.status === "exhausted") {
-        excludeProvider(connection, "budget_exhausted");
-        return null;
+      if (isOpenRouterBaseUrl(resolvedConnection.apiType, resolvedConnection.apiBaseUrl)) {
+        const budget = await checkOpenRouterBudget(resolvedConnection, fetchKeyLimits, signal);
+        if (budget.status === "exhausted") {
+          excludeProvider(connection, "budget_exhausted");
+          return null;
+        }
       }
 
       let models: string[] = [];
